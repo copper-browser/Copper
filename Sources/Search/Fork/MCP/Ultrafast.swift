@@ -697,6 +697,8 @@ enum Ultrafast {
         if (e?.tagName==='INPUT' && String(e.getAttribute('type')||'').toLowerCase()==='password') return true;
         return /(^|\s)(current-password|new-password|one-time-code|cc-number|cc-csc)(\s|$)/i.test(e?.getAttribute?.('autocomplete')||'');
       } catch (_) { return false; } };
+      // Fork (jev-log): any card field too (cc-exp, cc-name…); only SEARCH_JEV_LOG reads it.
+      const sensitive = e => secret(e) || /(^|\s)cc-/i.test(e?.getAttribute?.('autocomplete')||'');
       const valueOf = e => secret(e) && e.value ? SECRET+'#'+String(e.value).length : e.value;
       // deep (cache.deep, set by each read): the page's open shadow roots and
       // same-origin frames are read too, as browser-use's ax.py does: every
@@ -883,6 +885,7 @@ enum Ultrafast {
           // button sends its form (never twice without the page answering).
           if (rname==='link' && e.href) base.href=e.href.split('#')[0];
           if (submitter(e)) base.submits=true;
+          if (sensitive(e)) base.sensitive=true;
           if (query(e)) base.query=true;
           else if (e.form || e.closest('form')) base.inForm=true;
           for (const key of ['checked','selected','expanded']) {
@@ -2200,6 +2203,8 @@ enum Ultrafast {
         let tab: Tab
         unowned let browser: Browser
         let started = Date()
+        /// Joins this run's SEARCH_JEV_LOG lines to its end (and to jev_run's JSON).
+        let runID = UUID().uuidString.lowercased()
         /// How much of the picture Jev gets (Vision), and which Jev; the
         /// defaults are this Mac's (intelligence.json), a run can say otherwise.
         let vision: Vision
@@ -2212,6 +2217,14 @@ enum Ultrafast {
         private(set) var observation: Observation?
         private(set) var shot: Shot?
         private(set) var answeredBy = ""
+        /// Fork (jev-log): text this run typed into a sensitive box (a password
+        /// Jev took from the goal): kept out of every SEARCH_JEV_LOG line. Memory only.
+        private var typedSensitive: [String] = []
+        /// Fork (jev-log): every sensitive value the run has read, and its
+        /// decisions' calls, written when the run ends (JevLog.finish).
+        private var seenSensitive: [String] = []
+        private var logLines: [[String: Any]] = []
+        private var logWritten = false
         private(set) var stale = 0
         /// The operation of each decision the page went stale under, in order.
         private(set) var staleOps: [String] = []
@@ -2348,9 +2361,21 @@ enum Ultrafast {
         func finishTrace(_ status: String? = nil, note: String? = nil, final: Bool = true) {
             guard !traced else { return }
             traced = final
+            if final { flushLog(status ?? self.status) }
             // cosmetic only: the run is over, take the layer off the page.
             Trail.clear(tab.web)
             Drive.shared.finish(Drive.Status(rawValue: status ?? self.status) ?? .error, note: note ?? self.note)
+        }
+
+        /// Fork (jev-log): the run's calls and its run line, once it is over: at its
+        /// final trace, or when a kept (paused) run is dropped (`sessions`), so a
+        /// value typed after a pause still leaves the lines before it.
+        func flushLog(_ status: String) {
+            guard JevLog.folder != nil, !logWritten else { return }
+            logWritten = true // one run line per run; a tick still out when its tab closed adds nothing
+            JevLog.finish(run: runID, goal: goal, status: status, steps: history.count, wallMs: elapsedMs, answer: answer,
+                          calls: logLines, hiding: typedSensitive + seenSensitive)
+            logLines = []
         }
 
         /// The hard stop, asked three times a tick: before the read, after
@@ -2368,13 +2393,29 @@ enum Ultrafast {
         func tick() async throws -> Step? {
             guard !finished else { return nil }
             do {
-                if tab.failure == nil { return try await advance() }
+                if tab.failure == nil { return try await logged() }
             } catch where tab.failure != nil {}
             // A load that failed under the run (or a dropped answer on the page it had):
             // nothing on this tab can be read or acted on, so the run hands it back.
             status = "blocked"
             note = Arrival.unloaded(tab.failure ?? "", asked: nil)
             return nil
+        }
+
+        private func logged() async throws -> Step? {
+            guard JevLog.folder != nil else { return try await advance() }
+            // Fork (jev-log): this decision's Jev calls are written once it is
+            // carried out (an action went in, or its DONE/BLOCKED ended the run) or dropped.
+            let log = JevLog.Tick(run: runID, step: decisions + 1, strategy: strategy.name)
+            do {
+                let step = try await JevLog.$tick.withValue(log) { try await advance() }
+                let claim = log.chosen?["operation"] as? String
+                logLines += JevLog.flush(log, executed: step != nil || (claim == "DONE" && status == "done") || (claim == "BLOCKED" && status == "blocked"))
+                return step
+            } catch {
+                logLines += JevLog.flush(log, executed: false)
+                throw error
+            }
         }
 
         private func advance() async throws -> Step? {
@@ -2438,6 +2479,13 @@ enum Ultrafast {
                 var raw = shown.raw
                 raw["actions"] = shown.actions.filter { a in (a["node"] as? NSNumber).map { !covered.contains($0.intValue) } ?? true }
                 shown = Observation(raw: raw)
+            }
+            if let log = JevLog.tick {
+                for value in shown.actions.filter({ ($0["sensitive"] as? Bool) == true })
+                    .flatMap({ [$0["value"] as? String, $0["current_value"] as? String].compactMap { $0 } }) where !seenSensitive.contains(value) {
+                    seenSensitive.append(value)
+                }
+                log.hide(typedSensitive + seenSensitive)
             }
             // What Jev sees this time: `auto` adds the numbered picture only
             // when the table alone can't tell the controls apart.
@@ -2537,6 +2585,7 @@ enum Ultrafast {
             spent.tokens += decision.inputTokens
             spent.requests += decision.requests
             if !decision.model.isEmpty { answeredBy = decision.model }
+            JevLog.tick?.chosen = ["operation": decision.operation, "target": decision.target ?? NSNull()]
             if strategy.llm || usedLLMFallback { spent.llmIn += decision.inputTokens; spent.llmOut += decision.outputTokens; spent.llmUsd += decision.costUsd; spent.llmModel = decision.model }
             // The ms column says how long Jev took; the box's fate is news.
             trace.close(phase: asking, detail: decision.boxHit.map { $0 ? "box hit" : "box missed" })
@@ -2766,6 +2815,8 @@ enum Ultrafast {
                     spent.waitMs += waitMs
                     trace.close(phase: pausing)
                 }
+                // A pixel action has no field to say it: what it types is kept out too.
+                if let text, (action["sensitive"] as? Bool) == true || action["pixel"] as? Bool == true { typedSensitive.append(text) }
                 netMark = NetLog.mark(web)
                 let acted = trace.phase(.act, Ultrafast.actTitle(action, label: label))
                 acting = acted
@@ -2791,6 +2842,7 @@ enum Ultrafast {
                         let started = Date()
                         do {
                             try await Task.sleep(nanoseconds: 30_000_000)
+                            if (other["sensitive"] as? Bool) == true { typedSensitive.append(value) }
                             try await Ultrafast.act(tab, other, obs, text: value, browser: browser, glide: glide, checked: false, paste: strategy.paste)
                         } catch is Stale { break }
                         var extra = Step(number: history.count + 2 + burstSteps.count, operation: "TYPE_TEXT", kind: "fill", label: otherLabel, text: value,
@@ -3050,7 +3102,7 @@ enum Ultrafast {
         /// The run as one JSON object, for a harness: status, timings,
         /// every step, the page it ended on.
         func json() -> [String: Any] {
-            var out: [String: Any] = ["status": status, "note": note, "goal": goal, "elapsed_ms": elapsedMs,
+            var out: [String: Any] = ["status": status, "note": note, "goal": goal, "elapsed_ms": elapsedMs, "run_id": runID,
                                       "actions": history.count, "decisions": decisions, "totals": totals,
                                       "steps": history.map(\.json),
                                       "page": ["url": tab.address?.absoluteString ?? "about:blank", "title": tab.title]]
@@ -3088,7 +3140,10 @@ enum Ultrafast {
     }
 
     /// One session per tab at a time; a new goal replaces the old one.
-    @MainActor static var sessions: [UUID: Session] = [:]
+    @MainActor static var sessions: [UUID: Session] = [:] {
+        // Fork (jev-log): a kept run that is replaced or goes with its tab writes its log.
+        didSet { for (id, old) in oldValue where sessions[id] !== old { old.flushLog(old.finished ? old.status : "abandoned") } }
+    }
 
     // MARK: - the tools
 
