@@ -29,6 +29,9 @@ enum JevLog {
         private var calls: [[String: Any]] = []
         private var hiddenValues: [String] = []
         var chosen: [String: Any]?
+        /// The whole decision's wall clock (retries, second asks included) and its retry/second-ask count.
+        var decideMs: Double?
+        var fallbacks = 0
 
         init(run: String?, step: Int, strategy: String) {
             self.run = run
@@ -70,7 +73,14 @@ enum JevLog {
     /// The decision is over: its calls, with what was chosen and whether it
     /// went into the page. The run keeps them until it ends (`finish`).
     static func flush(_ tick: Tick, executed: Bool) -> [[String: Any]] {
-        tick.take().map { var c = $0; c["chosen"] = tick.chosen ?? NSNull(); c["executed"] = executed; return c }
+        tick.take().map {
+            var c = $0
+            c["chosen"] = tick.chosen ?? NSNull()
+            c["executed"] = executed
+            c["decide_ms"] = tick.decideMs.map { ($0 * 10).rounded() / 10 } ?? NSNull()
+            c["fallbacks"] = tick.fallbacks
+            return c
+        }
     }
 
     /// A run's end: its calls and a run line joined by run_id, written only
