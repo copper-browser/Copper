@@ -195,7 +195,7 @@ struct SideBar: View {
         ZStack(alignment: .leading) {
             DragStrip()
             HStack(spacing: 0) {
-                Color.clear.frame(width: 4 + Metrics.sideLights)
+                Color.clear.frame(width: Metrics.sideLights - (28.ui - 15.ui) / 2)
                     .allowsHitTesting(false)
                 Door(icon: prefs.sideRight ? "sidebar.right" : "sidebar.left", help: "Hide Sidebar" + Shortcuts.hint(.foldSidebar), size: 28.ui, ink: tint.ink, glow: tint.hover, glyph: 15.ui) {
                     browser.toggleFold()
@@ -205,7 +205,8 @@ struct SideBar: View {
                     .padding(.trailing, 6)
             }
         }
-        .frame(height: 46)
+        // As tall as the band the lights are centred in, so the doors share their centre line.
+        .frame(height: Metrics.strip)
     }
 
     // MARK: - the favourites
