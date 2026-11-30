@@ -23,9 +23,22 @@ enum Signing {
     /// carry it, so a release never pins a certificate it isn't signed with.
     nonisolated static let releaseCertificate = "76264b1f74fbc16100eb71c855edd6d4165c4fbe"
 
-    /// The designated requirement every Copper release is signed with.
+    /// Any Developer ID Application certificate Apple issued to one of
+    /// Copper's Apple Developer teams: Exowatt Inc's, 62D5L6T44Y, which signs
+    /// every release from 1.0.20261126.125 on, and the one before it,
+    /// 95X7XYUVNX. The requirement Apple's own tools give such an app, so it
+    /// survives a certificate's renewal. One literal, so both teams are in the
+    /// binary as text (a short Swift string is stored inline, out of grep's reach).
+    nonisolated static let developerIDRequirement =
+        "anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] and certificate leaf[field.1.2.840.113635.100.6.1.13] and (certificate leaf[subject.OU] = \"62D5L6T44Y\" or certificate leaf[subject.OU] = \"95X7XYUVNX\")"
+
+    /// What the updater accepts from the release feed. The bridge
+    /// (1.0.20261126.123): it is signed with `releaseCertificate`
+    /// (release/designated-requirement.txt), so every Copper up to
+    /// 1.0.20261124.117 takes it, and it also takes the Developer ID releases,
+    /// which those Coppers refuse. Without it they stay on Retry Update.
     nonisolated static var releaseRequirement: String {
-        "identifier \"\(Fork.bundle)\" and certificate leaf = H\"\(releaseCertificate)\""
+        "identifier \"\(Fork.bundle)\" and (certificate leaf = H\"\(releaseCertificate)\" or (\(developerIDRequirement)))"
     }
 
     /// What a downloaded bundle must satisfy before it replaces a running app
