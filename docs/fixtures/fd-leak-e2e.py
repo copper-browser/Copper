@@ -307,18 +307,25 @@ try:
         time.sleep(0.25)
     check(not left, "and it is stopped when the port disconnects", " ".join(left))
 
+    def worker(js):
+        """The number a batch in the worker returns. WebKit unloads an idle worker now and then
+        and the bench then has no answer ("a result of an unsupported type"): asked once more."""
+        for _ in range(2):
+            got = bench("ext-worker", ext, js).stdout.strip()
+            if got.isdigit():
+                return int(got)
+        return 0
+
     was = settled()
     ended, answered, batch = 0, 0, 25
     for start in range(0, connects, batch):
         count = str(min(batch, connects - start))
-        got = bench("ext-worker", ext, connect.replace("COUNT", count)).stdout.strip()
-        ended += int(got) if got.isdigit() else 0
+        ended += worker(connect.replace("COUNT", count))
     mid = settled()
     print(f"  connectNative ×{connects} to a host that exits at once ({ended} ended)  pipes {was} → {mid}  ({mid - was:+d}; {pipes()[1]} open in all)", flush=True)
     for start in range(0, connects, batch):
         count = str(min(batch, connects - start))
-        got = bench("ext-worker", ext, send.replace("COUNT", count)).stdout.strip()
-        answered += int(got) if got.isdigit() else 0
+        answered += worker(send.replace("COUNT", count))
     now = settled()
     print(f"  sendNativeMessage ×{connects} ({answered} answered)  pipes {mid} → {now}  ({now - mid:+d})", flush=True)
     check(ended == connects and answered == connects, "every host ran, ended and answered", f"{ended} ended, {answered} answered of {connects}")
