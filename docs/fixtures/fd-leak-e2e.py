@@ -118,8 +118,11 @@ def check(ok, what, detail=""):
 
 
 def copper_pid():
+    """The probe's pid, 0 once it is gone (its lock file outlives a crash)."""
     try:
-        return int(open(os.path.join(folder, "instance.lock")).read().strip())
+        pid = int(open(os.path.join(folder, "instance.lock")).read().strip())
+        os.kill(pid, 0)
+        return pid
     except (OSError, ValueError):
         return 0
 
@@ -205,7 +208,8 @@ while not (health() and os.path.exists(os.path.join(folder, "agent.json")) and c
     if time.time() > limit:
         check(False, "probe world answers on its port", log)
     time.sleep(0.25)
-print(f"  {app} · world {world} · port {port} · pid {copper_pid()}", flush=True)
+probe = copper_pid()
+print(f"  {app} · world {world} · port {port} · pid {probe}", flush=True)
 
 
 def copper(*words, timeout=60):
@@ -275,6 +279,8 @@ try:
           let port;
           try { port = chrome.runtime.connectNative("dev.copper.fdleak.gone"); } catch (e) { done(); return; }
           port.onDisconnect.addListener(() => { void chrome.runtime.lastError; ended++; done(); });
+          // Said to a host that is already gone, as an extension greeting its app would.
+          try { port.postMessage({ hello: i }); } catch (e) {}
           setTimeout(done, 5000);
         });
       }
@@ -329,6 +335,7 @@ try:
     now = settled()
     print(f"  sendNativeMessage ×{connects} ({answered} answered)  pipes {mid} → {now}  ({now - mid:+d})", flush=True)
     check(ended == connects and answered == connects, "every host ran, ended and answered", f"{ended} ended, {answered} answered of {connects}")
+    check(copper_pid() == probe and health(), "Copper is still up after messages to hosts that had exited", f"pid {probe} → {copper_pid()}")
     check(abs(now - was) <= slack, f"{2 * connects} native hosts leave the pipe count flat (±{slack})", f"{was} → {now}")
     check(abs(now - before) <= slack, f"the pipe count is where it started (±{slack})", f"{before} → {now}")
 

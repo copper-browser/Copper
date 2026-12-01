@@ -172,8 +172,7 @@ final class HostPipe: @unchecked Sendable {
             self.reading.unlock()
             guard let chunk else { return }
             if chunk.isEmpty {
-                handle.readabilityHandler = nil
-                self.finish()
+                self.finish() // clears this handler, under the lock
                 return
             }
             self.take(chunk)
@@ -189,7 +188,10 @@ final class HostPipe: @unchecked Sendable {
             // an output a child of the host still holds open.
             DispatchQueue.global().asyncAfter(deadline: .now() + 1) { self?.finish() }
         }
-        // Fork (native-close): a host that never started has ended.
+        // Fork (native-close): a message written to a host that has just
+        // exited is an error for `write`'s caller, not a SIGPIPE for Copper.
+        _ = fcntl(input.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
+        // A host that never started has ended.
         do { try process.run() } catch { finish(); throw error }
         if NativeFrames.on { NativeFrames.event(name, "started \(process.processIdentifier) \(process.arguments?.joined(separator: " ") ?? "")") }
     }

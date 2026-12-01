@@ -50,4 +50,40 @@ struct DescriptorsTests {
         let after = try #require(Descriptors.count()).pipes
         #expect(abs(after - before) <= 10, "pipes \(before) → \(after) after \(kept.count) hosts")
     }
+
+    /// The host's end, a stop, a sweep's finish and a late write all at once,
+    /// from different threads: nothing reads or writes a closed descriptor
+    /// (Foundation throws an Objective-C exception for that, which ends the
+    /// process), and nothing is left open.
+    @Test func endingFromEverySideAtOnceIsSafe() async throws {
+        guard #available(macOS 15.4, *) else { return }
+        let rounds = Int(ProcessInfo.processInfo.environment["COPPER_FD_ROUNDS"] ?? "") ?? 200
+        let before = try #require(Descriptors.count()).pipes
+        let racing = DispatchGroup()
+        for round in 0..<rounds {
+            // `true` ends at once; `cat` stays until its input closes or it is stopped.
+            let program = round % 2 == 0 ? "/usr/bin/true" : "/bin/cat"
+            let pipe = HostPipe(program: URL(fileURLWithPath: program), origin: "chrome-extension://test/")
+            pipe.onMessage = { _ in _ = pipe.running }
+            do { try pipe.start() } catch { continue }
+            for side in 0..<4 {
+                racing.enter()
+                DispatchQueue.global().asyncAfter(deadline: .now() + .microseconds(Int.random(in: 0...3000))) {
+                    switch side {
+                    case 0: pipe.finish()
+                    case 1: pipe.stop()
+                    case 2: try? pipe.write(["n": round])
+                    default: pipe.stop(); pipe.finish()
+                    }
+                    racing.leave()
+                }
+            }
+        }
+        await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+            racing.notify(queue: .global()) { done.resume() }
+        }
+        try await Task.sleep(for: .seconds(2)) // the last hosts' termination handlers
+        let after = try #require(Descriptors.count()).pipes
+        #expect(abs(after - before) <= 10, "pipes \(before) → \(after) after \(rounds) hosts ended from every side")
+    }
 }
