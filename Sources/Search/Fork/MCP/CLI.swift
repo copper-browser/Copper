@@ -444,6 +444,9 @@ enum CLI {
         case "back", "forward":
             guard args.isEmpty else { return bad("\(command) takes no arguments") }
             return call(command == "back" ? "browser_navigate_back" : "browser_navigate_forward")
+        case "close":
+            guard args.isEmpty else { return bad("close takes no arguments; name the tab with --tab ID") }
+            return call("browser_close")
         case "hover":
             if args.first == "--selector" {
                 guard args.count == 2 else { return bad("hover --selector needs CSS") }
@@ -1811,6 +1814,7 @@ enum CLI {
       scroll [PIXELS] [--ref REF]               scroll the page (or within REF); --ref alone brings it into view
       wait TEXT | --gone TEXT | --time SECONDS  wait for text to appear or go, or for a time
       back | forward                            go back or forward in your tab
+      close                                     close your tab (or the one --tab names)
       upload PATH... | --cancel                 answer the file chooser your click opened (or arm the next one)
       dialog accept [TEXT] | dismiss            answer the page's alert, confirm or prompt
       pdf [PATH]                                save the page as a PDF (default: the downloads folder)
