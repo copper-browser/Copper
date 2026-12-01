@@ -112,6 +112,7 @@ release/release-local.sh --reuse-assets <commit>      # publish what a run that 
 release/release-local.sh --here …                     # everything on this Mac (what the pipeline runs)
 COPPER_RELEASE_REMOTE_DIR='~/sign-builds/copper' release/release-local.sh   # the mini's folder (the default)
 COPPER_RELEASE_BUILD_HERE=~/src/sign-builds/copper release/release-local.sh # build on this Mac (needs Xcode)
+COPPER_RELEASE_MINI=user@host release/release-local.sh                      # build and launch on another Mac than the mini
 release/bump-tap.sh [<version>]                       # point the tap at a release (default: the latest)
 ```
 
@@ -136,7 +137,8 @@ In order:
    (`EXO_MACSIGN_CONFIG_DIR`), mode 0600; the `.p12` must hold `release/exowatt-developer-id.cer`,
    and the requirement and the bundle must name its team. One run at a time per state folder.
 2. **Build on the mini** (`felipe-exowatt@100.112.175.26`, over Tailscale; `--here`: on this
-   Mac). The commit's tree goes to a job folder in `~/sign-builds/copper/` on the mini's internal
+   Mac; `COPPER_RELEASE_MINI=user@host`: on another Mac with the full Xcode, when the mini can't
+   be reached). The commit's tree goes to a job folder in `~/sign-builds/copper/` on the mini's internal
    disk, or wherever `COPPER_RELEASE_REMOTE_DIR` says (quoted, `~/` is the mini's home). A folder
    under `/Volumes` is refused: the external disk has hung whole sessions. The mini's disk is
    shared and nearly full, so the build starts only with 6 GB free there, checked once it holds

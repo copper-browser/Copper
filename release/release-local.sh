@@ -25,6 +25,8 @@
 #   COPPER_RELEASE_REMOTE_DIR='~/sign-builds/copper' release/release-local.sh …
 #                                               the folder on the mini (with --here, on
 #                                               this Mac) for the build and the launch check
+#   COPPER_RELEASE_MINI=user@host release/release-local.sh …
+#                                               another Mac to build and launch on
 #   COPPER_RELEASE_OUT=<folder>                 where runs keep their state and assets
 #                                               (<out>; default build/release-local)
 #
@@ -73,7 +75,12 @@
 set -euo pipefail
 
 REPO=copper-browser/Copper
-MINI=felipe-exowatt@100.112.175.26
+# The Mac that builds and runs the launch check; COPPER_RELEASE_MINI names
+# another (user@host, with the full Xcode) when this one can't be reached.
+MINI="${COPPER_RELEASE_MINI:-felipe-exowatt@100.112.175.26}"
+case "$MINI" in
+  "" | -* | *[!A-Za-z0-9._@-]*) echo "release-local: COPPER_RELEASE_MINI must be user@host, got: $MINI" >&2; exit 1 ;;
+esac
 # Where the job folder goes on the mini: its internal disk (quoted, so ~ is
 # the mini's). The external one, /Volumes/Farm, can hang a shell that only
 # lists it while macOS waits on a removable-volume prompt nobody sees.
@@ -96,7 +103,7 @@ LAUNCH_FREE_GB=1
 SIGNING="${EXO_MACSIGN_CONFIG_DIR:-$HOME/.config/exowatt-apple-signing}"
 BUNDLE_ID=com.collinrijock.copper
 
-usage() { sed -n '2,31p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,33p' "$0" | sed 's/^# \{0,1\}//'; }
 step() { printf '\n==> [%s] %s\n' "$(date +%H:%M:%S)" "$*"; }
 note() { printf '    %s\n' "$*"; }
 fail() { printf 'release-local: %s\n' "$*" >&2; exit 1; }
