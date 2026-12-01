@@ -21,7 +21,7 @@ with the user's tab left where it was:
   7. browser_spaces — listed; the agent's tab moved to another space and
      still answering; the user's tab refused.
   8. The CLI verbs (copper pdf, downloads, upload, back, scroll, wait,
-     hover, select) reach the same tools.
+     hover, select) reach the same tools; 9. copper close closes the tab.
 
 A fresh SEARCH_PROBE world of the development build, headless, pages from a
 local server: no network, no real Copper world touched. Ports: MCP on
@@ -363,6 +363,9 @@ try:
         code, out = cli(*words)
         expect(code == 0, f"copper {' '.join(words)}: {out}")
     print("ok 8 CLI: pdf, upload, select, hover, scroll, wait, downloads, back, forward")
+    code, out = cli("close")  # last: it closes the agent's tab
+    expect(code == 0 and out.startswith("Closed"), f"copper close: {out}")
+    print("ok 9 CLI: close")
     print("PASS")
 finally:
     cleanup()
