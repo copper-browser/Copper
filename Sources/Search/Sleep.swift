@@ -43,7 +43,9 @@ import WebKit
 // itself goes at the half hour too, once the agent is done with it.
 //
 // When macOS says memory is short, the half hour shrinks: to five minutes on
-// a warning, to nothing when it is critical.
+// a warning, to nothing when it is critical. Fork (pins-short): and for ten
+// minutes after, a big pin left two hours may doze ("Let big pins sleep") —
+// never on the clock alone.
 //
 // Fork (idle-memory): the budget counts bytes too. The pages that may sleep
 // — every loaded page but the pins — keep at most `footprintBudget` between
@@ -105,6 +107,7 @@ extension Browser {
         source.setEventHandler { [weak self] in
             MainActor.assumeIsolated {
                 guard let self, let event = self.pressure?.data else { return }
+                PinsAwake.shortUntil = Date().addingTimeInterval(10 * 60) // Fork (pins-short): big pins may doze now, and for ten minutes
                 _ = self.sleepIdle(within: event.contains(.critical) ? 0 : 5 * 60)
             }
         }
@@ -211,6 +214,7 @@ extension Browser {
                     done?(reason)
                     return
                 }
+                if tab.pin != nil { Breadcrumbs.note("pin-doze", [("host", tab.address?.host() ?? "-"), ("mb", String((tab.weighed ?? 0) / 1_048_576))]) }
                 tab.sleep(picture: picture, doze: tab.pin != nil) // Fork (covers): a pin got here only if it may doze
                 done?("asleep")
             }

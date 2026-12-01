@@ -163,18 +163,24 @@ struct BigPinsTests {
         #expect(PinsAwake.bigPinsSleep(stored: true))
     }
 
-    @Test("Off: a pin never dozes, however big or long left")
+    @Test("Off: a pin never dozes, however big or long left, even when memory is short")
     func offNever() {
-        #expect(!PinRule.mayDoze(on: false, hidden: 99 * 3600, bytes: 4000 * mb, after: 7200, least: 300 * mb))
+        #expect(!PinRule.mayDoze(on: false, short: true, hidden: 99 * 3600, bytes: 4000 * mb, after: 7200, least: 300 * mb))
         #expect(!PinRule.mayUnload(pinned: true, .sleep))
     }
 
-    @Test("On: over 300 MB and two hours unlooked-at, and only then")
+    @Test("On: over 300 MB, two hours unlooked-at and memory short, and only then")
     func onBigAndLeft() {
-        #expect(PinRule.mayDoze(on: true, hidden: 7200, bytes: 300 * mb, after: 7200, least: 300 * mb))
-        #expect(!PinRule.mayDoze(on: true, hidden: 7199, bytes: 900 * mb, after: 7200, least: 300 * mb))
-        #expect(!PinRule.mayDoze(on: true, hidden: 9 * 3600, bytes: 299 * mb, after: 7200, least: 300 * mb))
+        #expect(PinRule.mayDoze(on: true, short: true, hidden: 7200, bytes: 300 * mb, after: 7200, least: 300 * mb))
+        #expect(!PinRule.mayDoze(on: true, short: true, hidden: 7199, bytes: 900 * mb, after: 7200, least: 300 * mb))
+        #expect(!PinRule.mayDoze(on: true, short: true, hidden: 9 * 3600, bytes: 299 * mb, after: 7200, least: 300 * mb))
         #expect(PinRule.mayUnload(pinned: true, .doze))
+    }
+
+    @Test("Memory to spare: Slack and YouTube left all day stay loaded")
+    func notOnTheClock() {
+        #expect(!PinRule.mayDoze(on: true, short: false, hidden: 9 * 3600, bytes: 1200 * mb, after: 7200, least: 300 * mb))
+        #expect(!PinRule.mayDoze(on: true, short: false, hidden: 7200, bytes: 740 * mb, after: 7200, least: 300 * mb))
     }
 }
 
@@ -183,23 +189,20 @@ struct BigPinsTests {
 struct BigPinsLaunchTests {
     private let mb: UInt64 = 1_048_576
 
-    private func rule(on: Bool = true, covered: Bool = true, dozed: Bool = false, hidden: TimeInterval = 0, bytes: UInt64 = 0) -> Bool {
-        PinRule.asleepAtLaunch(on: on, covered: covered, dozed: dozed, hidden: hidden, bytes: bytes, after: 7200, least: 300 * mb)
+    private func rule(on: Bool = true, covered: Bool = true, dozed: Bool = false) -> Bool {
+        PinRule.asleepAtLaunch(on: on, covered: covered, dozed: dozed)
     }
 
-    @Test("Dozed, or big and left two hours, with a picture: stays asleep; recent or small: loads")
+    @Test("Dozed at the quit, with a picture: stays asleep; only left long: loads")
     func launchRule() {
         #expect(rule(dozed: true))
-        #expect(rule(hidden: 3 * 3600, bytes: 900 * mb))
-        #expect(!rule(hidden: 60, bytes: 900 * mb))
-        #expect(!rule(hidden: 9 * 3600, bytes: 100 * mb))
+        #expect(!rule(dozed: false))
         #expect(!rule(covered: false, dozed: true))
     }
 
     @Test("Setting off: every pin loads, whatever the session said")
     func offLoads() {
         #expect(!rule(on: false, dozed: true))
-        #expect(!rule(on: false, hidden: 9 * 3600, bytes: 900 * mb))
     }
 
     @Test("Weight and dozed go into the session and come back")

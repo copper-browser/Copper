@@ -11,9 +11,9 @@
     {
      "file": "ads.json.xz",
      "rules": 84134,
-     "sha": "747150406785ec1f",
-     "bytes": 16021139,
-     "packed": 1160332
+     "sha": "19ff4a122f214d57",
+     "bytes": 16312908,
+     "packed": 1162524
     }
    ],
    "source": 107112,
@@ -29,9 +29,9 @@
     {
      "file": "trackers.json.xz",
      "rules": 68695,
-     "sha": "234dd161fd80f656",
-     "bytes": 8598692,
-     "packed": 605688
+     "sha": "0e93ba06989af059",
+     "bytes": 8600983,
+     "packed": 605148
     }
    ],
    "source": 58594,
@@ -47,9 +47,9 @@
     {
      "file": "cookies.json.xz",
      "rules": 30848,
-     "sha": "31b13888fd225944",
-     "bytes": 6360664,
-     "packed": 755796
+     "sha": "17ad979d6b6fd3cd",
+     "bytes": 6827477,
+     "packed": 760060
     }
    ],
    "source": 51477,
@@ -67,9 +67,9 @@
     {
      "file": "alb-0.json.xz",
      "rules": 163,
-     "sha": "beac1a92cc76b909",
-     "bytes": 61616,
-     "packed": 4784
+     "sha": "77e2c1a207618980",
+     "bytes": 65125,
+     "packed": 4812
     }
    ],
    "source": 305,
@@ -88,9 +88,9 @@
     {
      "file": "ara-0.json.xz",
      "rules": 1250,
-     "sha": "8c8a80ea6e06101e",
-     "bytes": 169499,
-     "packed": 21164
+     "sha": "4a5347c8447e1b13",
+     "bytes": 175908,
+     "packed": 21252
     }
    ],
    "source": 1602,
@@ -109,9 +109,9 @@
     {
      "file": "bgr-0.json.xz",
      "rules": 893,
-     "sha": "930397d1e2e7716b",
-     "bytes": 126570,
-     "packed": 15772
+     "sha": "099636992c0ecc54",
+     "bytes": 131993,
+     "packed": 15820
     }
    ],
    "source": 1150,
@@ -130,9 +130,9 @@
     {
      "file": "chn-0.json.xz",
      "rules": 15507,
-     "sha": "850a12418d4c0959",
-     "bytes": 2036429,
-     "packed": 199748
+     "sha": "08eb6587760f1ed2",
+     "bytes": 2123139,
+     "packed": 200212
     }
    ],
    "source": 20747,
@@ -151,9 +151,9 @@
     {
      "file": "cze-0.json.xz",
      "rules": 434,
-     "sha": "2de66fe8cd819792",
-     "bytes": 58952,
-     "packed": 7772
+     "sha": "967aeaac1ad71007",
+     "bytes": 64404,
+     "packed": 7824
     }
    ],
    "source": 731,
@@ -175,9 +175,9 @@
     {
      "file": "deu-0.json.xz",
      "rules": 4064,
-     "sha": "0cca9074dd38ec25",
-     "bytes": 707179,
-     "packed": 77180
+     "sha": "baa9168671e59a3d",
+     "bytes": 758132,
+     "packed": 77656
     }
    ],
    "source": 6047,
@@ -195,9 +195,9 @@
     {
      "file": "est-0.json.xz",
      "rules": 333,
-     "sha": "d0f78abfe6eebe63",
-     "bytes": 43963,
-     "packed": 4976
+     "sha": "7e0afd6f935252ff",
+     "bytes": 46109,
+     "packed": 5016
     }
    ],
    "source": 459,
@@ -215,9 +215,9 @@
     {
      "file": "fin-0.json.xz",
      "rules": 657,
-     "sha": "9ba37b636094aa94",
-     "bytes": 128747,
-     "packed": 19016
+     "sha": "66942e53397126c5",
+     "bytes": 142087,
+     "packed": 19164
     }
    ],
    "source": 1209,
@@ -242,9 +242,9 @@
     {
      "file": "fra-0.json.xz",
      "rules": 12759,
-     "sha": "6ec727d3d5bc4c40",
-     "bytes": 2036080,
-     "packed": 157948
+     "sha": "f0f358afe1d41c11",
+     "bytes": 2074708,
+     "packed": 158224
     }
    ],
    "source": 16203,
@@ -262,9 +262,9 @@
     {
      "file": "grc-0.json.xz",
      "rules": 696,
-     "sha": "e43eafa4efe95da7",
-     "bytes": 110555,
-     "packed": 15356
+     "sha": "16f266a4ff860136",
+     "bytes": 116558,
+     "packed": 15404
     }
    ],
    "source": 1267,
@@ -284,9 +284,9 @@
     {
      "file": "hrv-0.json.xz",
      "rules": 315,
-     "sha": "505a08281b7c972e",
-     "bytes": 55481,
-     "packed": 7704
+     "sha": "98bdc19ef8bfb244",
+     "bytes": 60556,
+     "packed": 7760
     }
    ],
    "source": 507,
@@ -304,9 +304,9 @@
     {
      "file": "hun-0.json.xz",
      "rules": 897,
-     "sha": "08d788d63c1bf516",
-     "bytes": 148230,
-     "packed": 19956
+     "sha": "b526a80c9d471857",
+     "bytes": 162208,
+     "packed": 20092
     }
    ],
    "source": 2016,
@@ -325,9 +325,9 @@
     {
      "file": "idn-0.json.xz",
      "rules": 5185,
-     "sha": "9e6fb08e0a7678ee",
-     "bytes": 1321402,
-     "packed": 87220
+     "sha": "d57d131321e57616",
+     "bytes": 1345182,
+     "packed": 87472
     }
    ],
    "source": 10373,
@@ -357,9 +357,9 @@
     {
      "file": "ind-0.json.xz",
      "rules": 9226,
-     "sha": "91c16e6b639eae4a",
-     "bytes": 1497404,
-     "packed": 169468
+     "sha": "a027c16064dab808",
+     "bytes": 1606705,
+     "packed": 170680
     }
    ],
    "source": 10741,
@@ -379,9 +379,9 @@
     {
      "file": "irn-0.json.xz",
      "rules": 1782,
-     "sha": "8022d904604a7381",
-     "bytes": 259866,
-     "packed": 23964
+     "sha": "d9d7ef4eaeeb4d7d",
+     "bytes": 273960,
+     "packed": 24100
     }
    ],
    "source": 2692,
@@ -399,9 +399,9 @@
     {
      "file": "isl-0.json.xz",
      "rules": 43,
-     "sha": "810afcc29dece023",
-     "bytes": 6100,
-     "packed": 1380
+     "sha": "36a91c576ff3ea6b",
+     "bytes": 6999,
+     "packed": 1400
     }
    ],
    "source": 83,
@@ -419,9 +419,9 @@
     {
      "file": "isr-0.json.xz",
      "rules": 808,
-     "sha": "068e5681d5816857",
-     "bytes": 159899,
-     "packed": 19068
+     "sha": "bfdb31da17fdd7fe",
+     "bytes": 169295,
+     "packed": 19136
     }
    ],
    "source": 1573,
@@ -442,9 +442,9 @@
     {
      "file": "ita-0.json.xz",
      "rules": 2890,
-     "sha": "a8df9a044862aa9f",
-     "bytes": 450378,
-     "packed": 57592
+     "sha": "1b6d9c9964caf4d3",
+     "bytes": 500722,
+     "packed": 58076
     }
    ],
    "source": 4212,
@@ -462,9 +462,9 @@
     {
      "file": "jpn-1.json.xz",
      "rules": 6472,
-     "sha": "2eef62d9f1c5100b",
-     "bytes": 1214139,
-     "packed": 159452
+     "sha": "82d977d13a657374",
+     "bytes": 1333793,
+     "packed": 160700
     }
    ],
    "source": 12331,
@@ -482,9 +482,9 @@
     {
      "file": "kor-1.json.xz",
      "rules": 1,
-     "sha": "0756819b7a6ec22f",
-     "bytes": 154,
-     "packed": 204
+     "sha": "11d5073d92585c6f",
+     "bytes": 183,
+     "packed": 220
     }
    ],
    "source": 228,
@@ -502,9 +502,9 @@
     {
      "file": "ltu-0.json.xz",
      "rules": 920,
-     "sha": "28859efa4e3bc7c3",
-     "bytes": 133694,
-     "packed": 18988
+     "sha": "d0e15a84da763675",
+     "bytes": 142945,
+     "packed": 19084
     }
    ],
    "source": 1197,
@@ -522,9 +522,9 @@
     {
      "file": "lva-0.json.xz",
      "rules": 271,
-     "sha": "cfc6f49df5c3a2fd",
-     "bytes": 37921,
-     "packed": 5556
+     "sha": "e8b54ef9954f00da",
+     "bytes": 40096,
+     "packed": 5580
     }
    ],
    "source": 430,
@@ -542,9 +542,9 @@
     {
      "file": "mkd-0.json.xz",
      "rules": 458,
-     "sha": "785eca2384cf0c4d",
-     "bytes": 100794,
-     "packed": 24812
+     "sha": "45e0005aee134ed4",
+     "bytes": 105318,
+     "packed": 24848
     }
    ],
    "source": 816,
@@ -564,9 +564,9 @@
     {
      "file": "nld-0.json.xz",
      "rules": 1299,
-     "sha": "d9b4915223ccea6b",
-     "bytes": 202248,
-     "packed": 25756
+     "sha": "42e57ea68d90a785",
+     "bytes": 223302,
+     "packed": 25972
     }
    ],
    "source": 1971,
@@ -588,9 +588,9 @@
     {
      "file": "nor-0.json.xz",
      "rules": 2127,
-     "sha": "4f77dacb81551ad0",
-     "bytes": 1219774,
-     "packed": 54896
+     "sha": "c4f796459ca6490c",
+     "bytes": 1244105,
+     "packed": 54972
     }
    ],
    "source": 2872,
@@ -609,9 +609,9 @@
     {
      "file": "pol-0.json.xz",
      "rules": 3965,
-     "sha": "5fef4f156abcb029",
-     "bytes": 685081,
-     "packed": 95388
+     "sha": "97b6edf4219f5937",
+     "bytes": 767818,
+     "packed": 96264
     }
    ],
    "source": 5989,
@@ -650,9 +650,9 @@
     {
      "file": "rou-1.json.xz",
      "rules": 1147,
-     "sha": "8d6280823793bcea",
-     "bytes": 187547,
-     "packed": 22652
+     "sha": "52dc35507b2bd4e9",
+     "bytes": 204135,
+     "packed": 22816
     }
    ],
    "source": 1992,
@@ -674,9 +674,9 @@
     {
      "file": "rus-0.json.xz",
      "rules": 24607,
-     "sha": "f0c8cb49bf990d26",
-     "bytes": 3629339,
-     "packed": 317812
+     "sha": "9305566a9e917187",
+     "bytes": 3807138,
+     "packed": 319308
     }
    ],
    "source": 32370,
@@ -703,9 +703,9 @@
     {
      "file": "spa-0.json.xz",
      "rules": 1783,
-     "sha": "dd0406cbc6088986",
-     "bytes": 299617,
-     "packed": 38860
+     "sha": "74bf1b0d70b0270d",
+     "bytes": 330792,
+     "packed": 39144
     }
    ],
    "source": 2657,
@@ -733,9 +733,9 @@
     {
      "file": "spa-1.json.xz",
      "rules": 3003,
-     "sha": "3edc863a67edd8aa",
-     "bytes": 616581,
-     "packed": 74188
+     "sha": "c9e0688261837c7e",
+     "bytes": 666519,
+     "packed": 74772
     }
    ],
    "source": 5739,
@@ -753,9 +753,9 @@
     {
      "file": "svn-0.json.xz",
      "rules": 280,
-     "sha": "ceb2e40f7882e265",
-     "bytes": 41876,
-     "packed": 6656
+     "sha": "5e67120f0e7c61f1",
+     "bytes": 46255,
+     "packed": 6700
     }
    ],
    "source": 506,
@@ -773,9 +773,9 @@
     {
      "file": "swe-1.json.xz",
      "rules": 2732,
-     "sha": "4c61635e4838a63b",
-     "bytes": 432730,
-     "packed": 57488
+     "sha": "cca5ffd6040fe231",
+     "bytes": 460860,
+     "packed": 57868
     }
    ],
    "source": 3792,
@@ -793,9 +793,9 @@
     {
      "file": "tha-0.json.xz",
      "rules": 997,
-     "sha": "e23967f99e566b42",
-     "bytes": 121479,
-     "packed": 13876
+     "sha": "b8735b8b8aa12360",
+     "bytes": 127453,
+     "packed": 13928
     }
    ],
    "source": 1389,
@@ -813,9 +813,9 @@
     {
      "file": "tur-0.json.xz",
      "rules": 3727,
-     "sha": "6941c6603ce50cb2",
-     "bytes": 1179718,
-     "packed": 95556
+     "sha": "14c02be017e07bf3",
+     "bytes": 1235224,
+     "packed": 96324
     }
    ],
    "source": 6849,
@@ -833,9 +833,9 @@
     {
      "file": "ukr-0.json.xz",
      "rules": 4289,
-     "sha": "f7157d77b0d9f29a",
-     "bytes": 1123198,
-     "packed": 58560
+     "sha": "a48d66e9aa47bdf8",
+     "bytes": 1145615,
+     "packed": 58820
     }
    ],
    "source": 5542,
@@ -853,9 +853,9 @@
     {
      "file": "vie-1.json.xz",
      "rules": 734,
-     "sha": "87cb0fdb0c2448a0",
-     "bytes": 110953,
-     "packed": 15328
+     "sha": "ecee4f5331cb8e62",
+     "bytes": 120697,
+     "packed": 15432
     }
    ],
    "source": 1190,

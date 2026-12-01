@@ -52,6 +52,17 @@ A space switch costs ~100 ms of main-thread time, nearly all SwiftUI making the 
 - Answer WebKit's first navigation policy before the first frame (the restored page's request goes out when the launch's first run-loop pass ends, ~350 ms).
 - Read favicons for tabs not in the current space after the launch rather than during the restore.
 
+## YouTube and Slack, three ways (December 2026)
+
+`perf/sites.py run WORLD` times YouTube and Slack until each is usable (the site's own marker on the page, not just a paint): a new tab, back to its pin with the page loaded, back to it after it was left "two hours" with memory to spare (`left`, must not reload), and after macOS said memory is short (`short`). `sites.py cold APP WORLD` launches onto each. `webkitbase.swift` is the control: a bare WKWebView (Safari's engine) parked off screen the way headless Copper is.
+
+```sh
+python3 perf.py seed abw && open -n -g -a build/Copper.app --env SEARCH_PROBE=abw --env SEARCH_MEASURE=1 --env SEARCH_HEADLESS=1 --env SEARCH_MCP_PORT=4198
+python3 perf/sites.py run abw 3
+```
+
+Collin's laptop, 2026-12-01, 1.0.20261201.127 → this branch (medians, a copy of his session, signed out): YouTube in a new tab 1,736 → 1,236 ms (bare WebKit 1,080); back to the YouTube pin after it was left 1,108 ms (a full reload, every time) → 42 ms. Two causes: big pins dozed on a two-hour clock whatever the Mac's memory (Fork/PinsAwake.swift, now only while memory is short), and the block lists' ~33,000 element-hiding rules were weighed again for every image, font and stylesheet a page loads (now documents only, tools/shield/refresh.py `document_only`; with a site's blocking paused the same load is ~780 ms). Signed in, in his own Copper, Slack takes ~4 s to load from scratch: what each return to a dozed Slack pin cost.
+
 ## The Wikipedia game: what Jev sees (October 2026)
 
 `perf/wikigame.py` plays ten Wikipedia games (start article → target article, links only, no search) through `jev_run` on a running Copper, one arm per way of seeing the page — `off` (the element table and visible text, the original loop), `screenshot` (plus a JPEG of the viewport in the state), `marks` (the JPEG with every element's index drawn on it) and `box` (the JPEG, and Jev 1.14's Box question pointing at the target instead of an indexed choice) — alternating arms within each game. It reads the world's `agent.json` for the port and token, opens a tab of its own per run and closes it after, and writes one JSON line per run plus a Markdown table of per-arm pass rates, medians and token counts.

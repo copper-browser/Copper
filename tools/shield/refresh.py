@@ -22,6 +22,11 @@ What it does to the lists, beyond fetching them:
   list's fixes for its sites included). Regional lists keep only their own.
 - A list over WebKit's 150,000-rule limit is split in halves (each with all
   the exceptions) until every shard fits: `ads.json.xz`, `ads.2.json.xz`, ...
+- Element hiding (`css-display-none`) is asked for on documents only
+  (`document_only`). Without a resource type WebKit weighs every one of those
+  rules again for each image, font and stylesheet a page loads: ~300 ms of a
+  YouTube load (1,345 → 1,050 ms, perf/sites.py), with the same things hidden.
+  `--retype` does just this to the lists already here, with no fetch.
 """
 import hashlib, json, lzma, os, platform, re, subprocess, sys, tempfile, time, urllib.request
 from urllib.parse import urljoin
@@ -126,9 +131,42 @@ def convert(tool, safari, lines):
     return a + b, result
 
 
+def document_only(text):
+    """The rules' JSON with every css-display-none rule held to documents (see above)."""
+    rules = json.loads(text)
+    for rule in rules:
+        if rule["action"]["type"] == "css-display-none":
+            rule["trigger"].setdefault("resource-type", ["document"])
+    return json.dumps(rules, separators=(",", ":"), ensure_ascii=False)
+
+
+def pack(raw):
+    """xz with a CRC32 check: what NSData's .lzma reads; a third smaller than DEFLATE here."""
+    return lzma.compress(raw, format=lzma.FORMAT_XZ, check=lzma.CHECK_CRC32, preset=9 | lzma.PRESET_EXTREME)
+
+
+def retype():
+    """`--retype`: document_only on every bundled shard, index.json's sizes and hashes with it."""
+    index_path = os.path.join(OUT, "index.json")
+    index = json.load(open(index_path))
+    for entry in index["lists"]:
+        for file in entry["files"]:
+            path = os.path.join(OUT, file["file"])
+            raw = document_only(lzma.decompress(open(path, "rb").read()).decode()).encode()
+            packed = pack(raw)
+            open(path, "wb").write(packed)
+            file.update(sha=hashlib.sha256(raw).hexdigest()[:16], bytes=len(raw), packed=len(packed))
+            print(f"{file['file']:18} {file['rules']:7} rules", file=sys.stderr)
+    with open(index_path, "w") as f:
+        json.dump(index, f, indent=1, ensure_ascii=False)
+        f.write("\n")
+
+
 def main(argv):
     if "--check" in argv:
         return check()
+    if "--retype" in argv:
+        return retype()
     spec = json.load(open(os.path.join(HERE, "lists.json")))
     wanted = [a for a in argv if not a.startswith("-")]
     tool = converter(spec["converter"])
@@ -163,9 +201,8 @@ def main(argv):
         files = []
         for n, (text, count) in enumerate(shards):
             name = f"{lid}.json.xz" if n == 0 else f"{lid}.{n + 1}.json.xz"
-            raw = text.encode()
-            # xz with a CRC32 check: what NSData's .lzma reads; a third smaller than DEFLATE here
-            packed = lzma.compress(raw, format=lzma.FORMAT_XZ, check=lzma.CHECK_CRC32, preset=9 | lzma.PRESET_EXTREME)
+            raw = document_only(text).encode()
+            packed = pack(raw)
             with open(os.path.join(OUT, name), "wb") as f:
                 f.write(packed)
             files.append({"file": name, "rules": count, "sha": hashlib.sha256(raw).hexdigest()[:16],
@@ -201,6 +238,11 @@ def check():
     finally:
         fetch = real
     assert exception("@@||ok.test^") and exception("example.com#@#.ad") and not exception("##.ad")
+    held = json.loads(document_only('[{"trigger":{"url-filter":".*","if-domain":["*a.test"]},"action":{"type":"css-display-none","selector":".ad"}},'
+                                    '{"trigger":{"url-filter":"ad","resource-type":["image"]},"action":{"type":"css-display-none","selector":"#x"}},'
+                                    '{"trigger":{"url-filter":"ad"},"action":{"type":"block"}}]'))
+    assert held[0]["trigger"]["resource-type"] == ["document"] and held[1]["trigger"]["resource-type"] == ["image"]
+    assert "resource-type" not in held[2]["trigger"]
     print("refresh.py self-check: ok")
 
 

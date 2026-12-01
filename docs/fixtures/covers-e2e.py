@@ -6,7 +6,8 @@ lived in memory only.
 
   1. A tab put to sleep by the idle sweep leaves its picture in covers/ (≤150 KB).
   2. `copper pins sleep off`: pins never sleep (`sleep PIN` → "pinned", `copper pins` says off).
-  3. `copper pins sleep on` (+ the bench's 1 s / 1 MB thresholds): the sweep puts
+  3. `copper pins sleep on` (+ the bench's 1 s / 1 MB thresholds): with memory to spare the
+     sweep leaves them (pins-short); after `sleep pressure` it puts
      both pins to sleep, they stay asleep (the background loader leaves a dozed pin
      alone), and their pages' memory is given back. Going to one wakes it under its
      picture.
@@ -302,8 +303,14 @@ try:
     for key, kind, value in [("pins.sleep.after", "-float", "1"), ("pins.sleep.mb", "-int", "1")]:
         subprocess.run(["defaults", "write", domain, key, kind, value], check=True)
     time.sleep(1.5)
+    # Memory to spare: big pins left long stay loaded (pins-short) …
+    idle = ask({"do": "sleep", "id": "sweep", "seconds": 0})
+    if M in idle["chosen"] or C in idle["chosen"]:
+        fail(f"a big pin dozed with memory to spare: {idle}")
+    # … and doze once macOS says memory is short.
+    ask({"do": "sleep", "id": "pressure"})
     swept = ask({"do": "sleep", "id": "sweep", "seconds": 0})
-    print(f"  copper pins sleep on → {state}; sweep chose {swept['chosen']}")
+    print(f"  copper pins sleep on → {state}; with memory to spare the sweep chose {idle['chosen']}; short, {swept['chosen']}")
     if not state["bigPinsSleep"] or M not in swept["chosen"] or C not in swept["chosen"]:
         fail(f"the pins were not chosen: {swept}")
     until("both pins asleep", lambda: (lambda p: p if p["M"]["asleep"] and p["C"]["asleep"] and p["M"]["dozed"] else None)(pins()), 10)

@@ -413,6 +413,14 @@ final class Bench {
             wait(for: tab, until: limit, answer)
 
         case "sleep":
+            // Fork (pins-short): `sleep pressure` is macOS saying memory is short, for
+            // the big pins (Fork/PinsAwake.swift `memoryShort`): ten minutes, test worlds only.
+            if request["id"] as? String == "pressure" {
+                guard Store.testing else { answer(["error": "sleep pressure only works in a test world"]); return }
+                PinsAwake.shortUntil = Date().addingTimeInterval(10 * 60)
+                answer(["memoryShort": PinsAwake.memoryShort])
+                return
+            }
             // Fork (perf): `sleep sweep` runs the idle sweep now and says what
             // it chose, against the budget.
             if request["id"] as? String == "sweep" {

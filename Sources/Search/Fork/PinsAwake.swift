@@ -60,18 +60,21 @@ enum PinRule {
     /// Fork (covers): Settings › Tabs › "Let big pins sleep". On by
     /// default; off, pins never sleep. On, a pin whose page holds at least
     /// `least` bytes and that nobody has looked at for `after` seconds
-    /// sleeps like any tab, and wakes under its last picture.
-    static func mayDoze(on: Bool, hidden: TimeInterval, bytes: UInt64, after: TimeInterval, least: UInt64) -> Bool {
-        on && hidden >= after && bytes >= least
+    /// sleeps like any tab, and wakes under its last picture — only while
+    /// macOS says memory is short (`short`). On a timer alone, Slack and
+    /// YouTube (600–1,200 MB each) dozed nearly every time they were left
+    /// two hours, and each trip back to one was a full reload, 2.5–4.5 s.
+    static func mayDoze(on: Bool, short: Bool, hidden: TimeInterval, bytes: UInt64, after: TimeInterval, least: UInt64) -> Bool {
+        on && short && hidden >= after && bytes >= least
     }
 
     /// Fork (covers, council R6): at launch, whether a pin stays asleep under
     /// its kept picture until it is looked at: it was asleep when the
-    /// session was written, or it is big and was left long enough — and
-    /// there is a picture to show. Off, never.
-    static func asleepAtLaunch(on: Bool, covered: Bool, dozed: Bool, hidden: TimeInterval, bytes: UInt64,
-                               after: TimeInterval, least: UInt64) -> Bool {
-        on && covered && (dozed || mayDoze(on: true, hidden: hidden, bytes: bytes, after: after, least: least))
+    /// session was written (so memory was short then), and there is a
+    /// picture to show. Left long alone is not enough: that reloaded Slack
+    /// and YouTube after every relaunch (pins-short). Off, never.
+    static func asleepAtLaunch(on: Bool, covered: Bool, dozed: Bool) -> Bool {
+        on && covered && dozed
     }
 
     /// A pin with somewhere to be and no page there: asleep, or with no view
@@ -194,23 +197,25 @@ final class PinsAwake {
     }
 
     /// A pin brought back from the session (Spaces.restore).
-    static func restored(_ tab: Tab, from entry: Session.Entry, now: Date = Date()) {
-        let seen = entry.seen.map { Date(timeIntervalSince1970: $0) }
-        let bytes = entry.mb.map { UInt64(max(0, $0)) * 1_048_576 }
+    static func restored(_ tab: Tab, from entry: Session.Entry) {
         var covered = false
         if Covers.keeps(tab), let jar = tab.jar, let url = tab.pending ?? tab.address {
             covered = FileManager.default.fileExists(atPath: Covers.store.file(for: url, jar: jar).path)
         }
-        let asleep = PinRule.asleepAtLaunch(on: bigPinsSleep, covered: covered, dozed: entry.dozed == true,
-                                            hidden: seen.map { now.timeIntervalSince($0) } ?? 0, bytes: bytes ?? 0,
-                                            after: dozeAfter, least: dozeBytes)
-        tab.restorePin(seen: seen, weighed: bytes, dozed: asleep)
+        let asleep = PinRule.asleepAtLaunch(on: bigPinsSleep, covered: covered, dozed: entry.dozed == true)
+        tab.restorePin(seen: entry.seen.map { Date(timeIntervalSince1970: $0) },
+                       weighed: entry.mb.map { UInt64(max(0, $0)) * 1_048_576 }, dozed: asleep)
     }
+
+    /// Until when macOS last said memory is short (Browser.watchForSleep), or
+    /// the bench said so (`sleep pressure`): ten minutes from each warning.
+    static var shortUntil = Date.distantPast
+    static var memoryShort: Bool { Date() < shortUntil }
 
     /// Whether this pin may sleep now (Browser.awake(because:)).
     static func mayDoze(_ tab: Tab, now: Date = Date()) -> Bool {
-        guard bigPinsSleep, now.timeIntervalSince(tab.touched) >= dozeAfter else { return false }
-        return PinRule.mayDoze(on: true, hidden: now.timeIntervalSince(tab.touched), bytes: Heat.shared.weight(of: tab)?.bytes ?? 0,
+        guard bigPinsSleep, memoryShort, now.timeIntervalSince(tab.touched) >= dozeAfter else { return false }
+        return PinRule.mayDoze(on: true, short: true, hidden: now.timeIntervalSince(tab.touched), bytes: Heat.shared.weight(of: tab)?.bytes ?? 0,
                                after: dozeAfter, least: dozeBytes)
     }
 
@@ -373,7 +378,7 @@ struct BigPinsLine: View {
     @AppStorage("pins.sleep", store: Store.settings) private var on = true
 
     var body: some View {
-        Line("Let big pins sleep", "A pinned page over 300 MB that you haven't looked at for two hours sleeps, and comes back under its last picture. Turn it off and pins never sleep.") {
+        Line("Let big pins sleep", "When your Mac runs short of memory, a pinned page over 300 MB that you haven't looked at for two hours sleeps, and comes back under its last picture. Turn it off and pins never sleep.") {
             Switch(on: $on)
         }
     }

@@ -80,7 +80,8 @@ Copper open their page (`Fork/LinkRelay.swift`).
 A pinned tab (a favourite, in the grid every space shows) keeps its page loaded from the
 moment it is pinned, or from launch, until it is unpinned — except under Settings › Tabs ›
 Let big pins sleep (on by default), which lets a pin over 300 MB you haven't looked at for
-two hours sleep under its picture (`Fork/PinsAwake.swift`).
+two hours sleep under its picture while macOS says memory is short — never on the clock
+alone, which reloaded Slack and YouTube on nearly every return (`Fork/PinsAwake.swift`).
 
 - **Nothing puts one to sleep.** The idle sweep and memory pressure pass over pins
   (`Browser.awake(because:)` says "pinned"), and `Tab.sleep(picture:)` and `Tab.rest()`
