@@ -1117,7 +1117,8 @@ else
   step "Publish $tag"
   # The build took a while; another run may have taken this number since. A
   # tag or draft of this commit's release that was there at the start is ours.
-  now_tag="$(gh api "repos/$REPO/git/ref/tags/$tag" --jq .object.sha 2> /dev/null || true)"
+  # (gh prints a 404's JSON body on stdout: only a successful answer counts.)
+  now_tag="$(gh api "repos/$REPO/git/ref/tags/$tag" --jq .object.sha 2> /dev/null)" || now_tag=""
   now_release="$(gh api "repos/$REPO/releases?per_page=100" --jq ".[] | select(.tag_name == \"$tag\") | \"\(.target_commitish) \(.draft) \(.id)\"" | head -1)"
   if [ -n "$now_tag" ] && ! $tag_ok; then
     fail "$tag appeared in $REPO during the build; nothing uploaded — run again for the next number"
