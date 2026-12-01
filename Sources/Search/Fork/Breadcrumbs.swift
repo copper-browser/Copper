@@ -113,8 +113,9 @@ enum Breadcrumbs {
                 return (all.count, all.filter { $0.built != nil }.count, weighed.values.reduce(0) { $0 + $1.0 },
                         heaviest.map { "\($0.1):\($0.0 / 1_048_576)MB" } ?? "-")
             }
+            // Fork (descriptors): and what it holds open — Fork/Descriptors.swift.
             note("pulse", [("mem", footprint().map { "\($0 / 1_048_576)MB" } ?? "-"), ("tabs", String(tabs)), ("views", String(views)),
-                           ("web", "\(web / 1_048_576)MB"), ("top", top)])
+                           ("web", "\(web / 1_048_576)MB"), ("top", top)] + Descriptors.pulse())
         }
         timer.resume()
         pulse = timer

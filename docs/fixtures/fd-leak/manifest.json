@@ -1,0 +1,8 @@
+{
+  "manifest_version": 3,
+  "name": "Copper fd-leak fixture",
+  "version": "1.0",
+  "description": "Test fixture for docs/fixtures/fd-leak-e2e.py: runs native messaging hosts over and over, the way Bitwarden's extension does while its desktop app is closed.",
+  "permissions": ["nativeMessaging"],
+  "background": { "service_worker": "background.js" }
+}

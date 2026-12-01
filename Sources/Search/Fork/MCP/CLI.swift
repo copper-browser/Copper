@@ -1490,6 +1490,19 @@ enum CLI {
 
     private static let notRunningMessage = "Copper isn't running (or Settings › Agents is off). Start it with `open -a Copper`, or pass --launch."
 
+    /// Fork (descriptors): why nothing answered. A Copper that holds this
+    /// world's lock and whose last pulse is at its limit of open files
+    /// (Fork/Descriptors.swift) is running, and waiting won't help. Anything
+    /// else keeps the words scripts already wait on.
+    private static func down() -> String {
+        guard let pid = Instance.isRunning(worldFolder: Store.folder),
+              let pulse = Breadcrumbs.read(in: Breadcrumbs.folder).last(where: { $0.pid == pid && $0.event == "pulse" }),
+              let open = Int(pulse.fields["fds"] ?? ""), let limit = Int(pulse.fields["limit"] ?? ""),
+              Descriptors.spent(open, of: limit)
+        else { return notRunningMessage }
+        return "Copper is out of file handles (\(open) of \(limit) open), so it can't answer. Restart it: quit Copper, then `open -a Copper`."
+    }
+
     private static func readConfig() -> Config? {
         guard let data = try? Data(contentsOf: Store.file("agent.json")),
               var config = try? JSONDecoder().decode(Config.self, from: data)
@@ -1524,7 +1537,7 @@ enum CLI {
     private static func ensureRunning(_ config: inout Config, launchRequested: Bool) -> Bool {
         guard health(config.port)?.running != true else { return true }
         guard launchRequested else {
-            error(notRunningMessage)
+            error(down())
             return false
         }
 
@@ -1542,7 +1555,7 @@ enum CLI {
         if let fresh = readConfig() { config = fresh }
         guard config.enabled, !config.token.isEmpty,
               health(config.port)?.running == true else {
-            error(notRunningMessage)
+            error(down())
             return false
         }
         return true
@@ -1623,7 +1636,7 @@ enum CLI {
 
     private static func doHealth(_ config: Config, json: Bool) -> Int {
         guard let got = health(config.port) else {
-            error(notRunningMessage)
+            error(down())
             return 2
         }
         let initialize = [

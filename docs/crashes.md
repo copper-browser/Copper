@@ -35,7 +35,7 @@ One line per event, written straight through (`O_APPEND`, no buffer), from any t
 2026-10-07T04:13:40.123Z 5511 launch version=1.0.20261007.31 build=202610070207 macos=27.0.0 headless=no world=main
 2026-10-07T04:13:41.002Z 5511 tool name=browser_click tab=1a2b3c4d ms=212 result=ok
 2026-10-07T04:13:44.870Z 5511 tool name=browser_evaluate tab=1a2b3c4d ms=31 result=error class=Failure
-2026-10-07T04:14:40.000Z 5511 pulse mem=812MB tabs=14 views=6
+2026-10-07T04:14:40.000Z 5511 pulse mem=812MB tabs=14 views=6 fds=143 limit=4864 pipes=2
 2026-10-07T04:15:02.311Z 5511 webcontent-gone host=example.com front=no
 2026-10-07T04:15:09.874Z 5511 webcontent-loop host=example.com
 2026-10-07T04:20:31.402Z 5511 webcontent-gone host=mail.google.com front=no
@@ -46,6 +46,15 @@ One line per event, written straight through (`O_APPEND`, no buffer), from any t
 Metadata only: tool names, a tab's short id, durations, ok or the error's type (never its
 message), a host (never a path or query), the memory footprint and tab / web-view counts once a
 minute. Never page content, form values, typed text, cookies or a tool's arguments.
+
+The pulse also says what the process holds open: `fds` (every descriptor), `limit` (how many it
+may have, 4,864 on most Macs) and `pipes` (`Fork/Descriptors.swift`). A count that only climbs
+is a leak, hours before it bites: at the limit nothing new opens, so the agent port resets
+every connection and files stop being written. At three quarters of the limit the trail gets an
+`fd-pressure fds=… limit=… pipes=… swept=N` line (`swept`: native messaging hosts that had ended
+and were closed there and then), and `copper` reads the last pulse to say *Copper is out of file
+handles* instead of *Copper isn't running*. `docs/fixtures/fd-leak-e2e.py` holds the count flat
+over 500 CLI calls and 400 native hosts.
 
 `webcontent-loop` is a tab on screen whose page took its process down three times in half a
 minute: Copper stopped loading it again and shows *This page keeps closing as it loads.* with
