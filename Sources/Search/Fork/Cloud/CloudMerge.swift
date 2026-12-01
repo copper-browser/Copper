@@ -159,14 +159,29 @@ enum CloudMerge {
         return tabs.filter { !$0.pinned || keep[site($0.url)] == $0.key }
     }
 
+    /// One Saved tab per address in a space, unless it is filed: an unfiled
+    /// copy of a tab kept in a folder goes, and of several unfiled copies the
+    /// lowest key stays (the same choice on every device). Filed tabs all
+    /// stay. Heals the copies 2026-12-01's loop left: every Saved tab of a
+    /// space ~90 times over, unfiled, under keys `url#2`, `url#3`, …
+    static func oneSavedPerAddress(_ tabs: [CloudDocs.KeptTab]) -> [CloudDocs.KeptTab] {
+        var filed = Set<String>(), loose: [String: String] = [:]
+        func address(_ tab: CloudDocs.KeptTab) -> String { "\(tab.space.uuidString)|\(tab.url)" }
+        for tab in tabs where !tab.pinned {
+            if tab.group != nil { filed.insert(address(tab)) }
+            else if loose[address(tab)].map({ tab.key < $0 }) ?? true { loose[address(tab)] = tab.key }
+        }
+        return tabs.filter { $0.pinned || $0.group != nil || (!filed.contains(address($0)) && loose[address($0)] == $0.key) }
+    }
+
     static func spaces(base: CloudDocs.Spaces?, local: CloudDocs.Spaces, server: CloudDocs.Spaces) -> CloudDocs.Spaces {
         // The first sync of a second Mac: both have a "Home" (each made its
         // own on first launch). Same name, never synced here — the same space.
         let local = base == nil ? rekeyed(local, to: server) : local
         let spaces = list(base: base?.spaces, local: local.spaces, server: server.spaces) { $0.id.uuidString }
         let alive = Set(spaces.map(\.id))
-        var tabs = onePinPerSite(list(base: base?.tabs, local: local.tabs, server: server.tabs) { $0.key }
-            .filter { alive.contains($0.space) })
+        var tabs = oneSavedPerAddress(onePinPerSite(list(base: base?.tabs, local: local.tabs, server: server.tabs) { $0.key }
+            .filter { alive.contains($0.space) }))
         // A server document without folders is an older build's: its blank
         // `group`s say nothing, so each tab stays filed where it is here.
         if server.groups == nil, local.groups != nil {
@@ -197,7 +212,7 @@ enum CloudMerge {
         // Only into spaces still here: a space deleted here takes its tabs.
         let here = Set(out.tabs.map(\.key)), alive = Set(out.spaces.map(\.id))
         out.tabs += base.tabs.filter { !here.contains($0.key) && !tabs.contains($0.key) && alive.contains($0.space) }
-        out.tabs = onePinPerSite(out.tabs).sorted { $0.key < $1.key }
+        out.tabs = oneSavedPerAddress(onePinPerSite(out.tabs)).sorted { $0.key < $1.key }
         if let was = base.groups, let mine = out.groups {
             let ids = Set(mine.map(\.id))
             out.groups = mine + was.filter { !ids.contains($0.id) && !folders.contains($0.id) }
@@ -223,9 +238,14 @@ enum CloudMerge {
 
     static func losses(from was: CloudDocs.Spaces, to now: CloudDocs.Spaces) -> Losses {
         let nowBy = Dictionary(now.tabs.map { ($0.key, $0) }, uniquingKeysWith: { a, _ in a })
+        // A copy folded away (oneSavedPerAddress) takes nothing: its address is still kept.
+        let still = Set(now.tabs.filter { !$0.pinned }.map { "\($0.space.uuidString)|\($0.url)" })
         var out = Losses()
         for tab in was.tabs {
-            guard let after = nowBy[tab.key] else { out.removed.append(tab.key); continue }
+            guard let after = nowBy[tab.key] else {
+                if tab.pinned || tab.group != nil || !still.contains("\(tab.space.uuidString)|\(tab.url)") { out.removed.append(tab.key) }
+                continue
+            }
             if tab.group != nil, after.group == nil { out.unfiled.append(tab.key) }
         }
         // A document without folders (an older build's) drops none.
