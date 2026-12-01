@@ -51,8 +51,8 @@ The pulse also says what the process holds open: `fds` (every descriptor), `limi
 may have, 4,864 on most Macs) and `pipes` (`Fork/Descriptors.swift`). A count that only climbs
 is a leak, hours before it bites: at the limit nothing new opens, so the agent port resets
 every connection and files stop being written. At three quarters of the limit the trail gets an
-`fd-pressure fds=… limit=… pipes=… swept=N` line (`swept`: native messaging hosts that had ended
-and were closed there and then), and `copper` reads the last pulse to say *Copper is out of file
+`fd-pressure fds=… limit=… pipes=… swept=N` line (`swept`: native messaging hosts that ended a
+pulse ago, were never finished, and were closed there and then), and `copper` reads the last pulse to say *Copper is out of file
 handles* instead of *Copper isn't running*. `docs/fixtures/fd-leak-e2e.py` holds the count flat
 over 500 CLI calls and 400 native hosts.
 

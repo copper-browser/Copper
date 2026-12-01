@@ -107,14 +107,11 @@ enum ExtensionNative {
         }
     }
 
-    /// Fork (descriptors): connected hosts that ended without being heard
-    /// to are finished now, which closes their pipes — how many. Called on
-    /// the main thread when the process runs short of file descriptors
-    /// (Fork/Descriptors.swift).
+    /// Fork (descriptors): how many connected hosts were finished, and so
+    /// had their pipes closed, by `HostPipe.sweep`. On the main thread, when
+    /// the process runs short of file descriptors (Fork/Descriptors.swift).
     static func sweep() -> Int {
-        let gone = Live.pipes.values.filter { !$0.running }
-        gone.forEach { $0.finish() }
-        return gone.count
+        Live.pipes.values.filter { $0.sweep() }.count
     }
 
     /// Hosts that are connected, held until they end.
@@ -151,6 +148,8 @@ final class HostPipe: @unchecked Sendable {
     private let reading = NSLock()
     private let writing = NSLock()
     private var closed = false
+    /// Fork (descriptors): `sweep` saw this host ended once already (main thread).
+    private var sweptEnded = false
     /// For NativeFrames' log (a probe world's only).
     private let name: String
 
@@ -263,10 +262,11 @@ final class HostPipe: @unchecked Sendable {
     /// connected to used to leave two descriptors open for good: Bitwarden's
     /// extension runs its desktop proxy every five seconds while the
     /// Bitwarden app is closed, and Copper ran out of descriptors within
-    /// hours. Fork (descriptors): `ExtensionNative.sweep` calls this too.
-    func finish() {
+    /// hours. True when this call is the one that finished it.
+    @discardableResult
+    func finish() -> Bool {
         lock.lock()
-        guard !finished else { lock.unlock(); return }
+        guard !finished else { lock.unlock(); return false }
         finished = true
         let pending = waiters
         waiters = []
@@ -284,5 +284,16 @@ final class HostPipe: @unchecked Sendable {
         writing.unlock()
         pending.forEach { $0.resume(throwing: ExtensionNative.Refused(why: "Native host has exited.")) }
         exit?()
+        return true
+    }
+
+    /// Fork (descriptors): finishes a host that had already ended at the
+    /// sweep before this one and still isn't finished — true when it did.
+    /// Sweeps are a minute apart, long past the second a host's last words
+    /// are waited for (native-last-word), so nothing is cut short.
+    func sweep() -> Bool {
+        guard !running else { return false }
+        defer { sweptEnded = true }
+        return sweptEnded && finish()
     }
 }

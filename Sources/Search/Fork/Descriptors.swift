@@ -39,8 +39,8 @@ enum Descriptors {
     static func spent(_ open: Int, of limit: Int) -> Bool { limit > 0 && open + 16 >= limit }
 
     /// The pulse's fields, on the main thread (Breadcrumbs.startPulse). Under
-    /// pressure it also closes what it can — native hosts that ended without
-    /// being heard to — and says so in the trail.
+    /// pressure it also closes what it can — native hosts that ended a pulse
+    /// ago and were never finished — and says so in the trail.
     static func pulse() -> [(String, String)] {
         guard let held = count() else { return [] }
         let limit = limit

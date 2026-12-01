@@ -51,6 +51,27 @@ struct DescriptorsTests {
         #expect(abs(after - before) <= 10, "pipes \(before) → \(after) after \(kept.count) hosts")
     }
 
+    /// A sweep leaves a host that has only just ended to its last words, and
+    /// finishes it the next time round. `sh` ends at once while its `sleep`
+    /// keeps the output open, so nothing else finishes it for a second.
+    @Test func aSweepFinishesAHostOnlyOnItsSecondLook() async throws {
+        guard #available(macOS 15.4, *) else { return }
+        // HostPipe hands the host the origin as its one argument, so a script, not `sh -c`.
+        let script = FileManager.default.temporaryDirectory.appendingPathComponent("copper-sweep-\(UUID().uuidString)")
+        try "#!/bin/sh\nsleep 3 &\n".write(to: script, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+        defer { try? FileManager.default.removeItem(at: script) }
+        let host = HostPipe(program: script, origin: "chrome-extension://test/")
+        try host.start()
+        #expect(!host.sweep(), "a running host is left alone")
+        for _ in 0..<200 where host.running { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(!host.running)
+        #expect(!host.sweep(), "ended, seen for the first time: left to its last words")
+        #expect(host.sweep(), "ended a sweep ago and never finished: finished now")
+        #expect(!host.sweep(), "and only once")
+        #expect(throws: ExtensionNative.Refused.self) { try host.write(["late": true]) }
+    }
+
     /// The host's end, a stop, a sweep's finish and a late write all at once,
     /// from different threads: nothing reads or writes a closed descriptor
     /// (Foundation throws an Objective-C exception for that, which ends the
