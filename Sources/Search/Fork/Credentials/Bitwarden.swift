@@ -168,6 +168,8 @@ final class Bitwarden: ObservableObject {
 
     private init() {
         state = Self.installed ? .unauthenticated : .missing
+        // Fork (bundled-bitwarden): with the extension switched on, it is the vault.
+        Launch.shared.whenSettled { BitwardenExtensionVault.shared.start() }
         // What `bw` knows from last time — signed in, locked — so the picker
         // can say "Unlock Bitwarden…" from the first sign-in box, not only
         // after Settings has been opened.
@@ -518,6 +520,7 @@ final class Bitwarden: ObservableObject {
     }
 
     func refreshStatus() async {
+        if viaExtension { return } // Fork (bundled-bitwarden): the extension says
         guard Self.installed else {
             state = .missing
             return
@@ -622,6 +625,7 @@ final class Bitwarden: ObservableObject {
     }
 
     func lock() async {
+        if viaExtension { return await BitwardenExtensionVault.shared.lock() }
         let missing: Bool
         if case .missing = state { missing = true } else { missing = false }
         _ = try? await run(["lock"])
@@ -635,6 +639,7 @@ final class Bitwarden: ObservableObject {
     }
 
     func logout() async {
+        if viaExtension { return } // signing out is the extension's popup's
         cancelPendingLogin()
         let missing: Bool
         if case .missing = state { missing = true } else { missing = false }
@@ -648,6 +653,7 @@ final class Bitwarden: ObservableObject {
     }
 
     func sync() async throws {
+        if viaExtension { return await BitwardenExtensionVault.shared.refresh(wake: true) }
         try await requireUnlocked()
         _ = try await run(["sync"], timeout: 30)
         await refreshStatus()
@@ -913,6 +919,7 @@ final class Bitwarden: ObservableObject {
 
     func password(for id: String) async throws -> String {
         try await requireUnlocked()
+        if viaExtension { return try await BitwardenExtensionVault.shared.password(for: id) }
         if let kept = secrets[id]?.password { return kept }
         let data = try await run(["get", "password", id])
         return Self.trimTrailingNewlines(String(decoding: data, as: UTF8.self))
@@ -920,6 +927,7 @@ final class Bitwarden: ObservableObject {
 
     func totp(for id: String) async throws -> String {
         try await requireUnlocked()
+        if viaExtension { return try await BitwardenExtensionVault.shared.totp(for: id) }
         // Computed here when the seed is an ordinary otpauth URI or a bare
         // base32 secret; anything else (Steam, odd parameters) is bw's job.
         if let seed = secrets[id]?.totp, let code = TOTP.code(from: seed) { return code }
@@ -937,6 +945,7 @@ final class Bitwarden: ObservableObject {
 
     /// The account exists in the vault with another password: change it there.
     func update(id: String, password: String) async throws {
+        if viaExtension { return try await BitwardenExtensionVault.shared.update(id: id, password: password) }
         var object = try await rawItem(id: id)
         var login = object["login"] as? [String: Any] ?? [:]
         login["password"] = password
@@ -946,6 +955,7 @@ final class Bitwarden: ObservableObject {
     }
 
     func create(host: String, user: String, password: String, origin: String? = nil) async throws -> String {
+        if viaExtension { return try await BitwardenExtensionVault.shared.create(host: host, user: user, password: password, origin: origin) }
         var object = try await itemTemplate()
         object["type"] = 1
         object["name"] = host
@@ -1009,10 +1019,41 @@ final class Bitwarden: ObservableObject {
         return Self.trimTrailingNewlines(String(decoding: data, as: UTF8.self))
     }
 
+    // MARK: - Fork (bundled-bitwarden): the extension as the vault
+
+    /// While Settings › Passwords › Bitwarden extension is on, the extension
+    /// is this vault: its state and logins come from BitwardenExtensionVault,
+    /// and every read and write goes there. The CLI is left as it is.
+    var viaExtension: Bool { BitwardenExtensionVault.shared.isOn }
+
+    /// The extension's state and, when it sent them, its logins (nil keeps
+    /// the ones held; any state but unlocked drops them).
+    func adoptExtension(state fresh: State, items: [Item]?, folders: [Folder]?) {
+        stopTimer()
+        if case .unlocked = fresh {
+            if let items { cachedItems = items; cachedFolders = folders ?? []; cacheVersion += 1 }
+        } else if !cachedItems.isEmpty || !secrets.isEmpty || !cachedCards.isEmpty || !cachedIdentities.isEmpty {
+            clearCache()
+        }
+        secrets = [:]
+        if state != fresh { state = fresh }
+    }
+
+    /// Back to the CLI: what the extension said is dropped, `bw` asked.
+    func dropExtension() {
+        clearCache()
+        state = Self.installed ? .unauthenticated : .missing
+        Task {
+            await refreshStatus()
+            await refreshCacheIfPossible()
+        }
+    }
+
     // MARK: - Cache and timers
 
     private func requireUnlocked() async throws {
-        guard sessionKey != nil else { throw Failure(message: "Bitwarden is locked") }
+        if viaExtension, case .unlocked = state { return }
+        guard !viaExtension, sessionKey != nil else { throw Failure(message: "Bitwarden is locked") }
         guard case .unlocked = state else { throw Failure(message: "Bitwarden is locked") }
     }
 
@@ -1026,6 +1067,7 @@ final class Bitwarden: ObservableObject {
     }
 
     func refreshCacheIfPossible() async {
+        if viaExtension { return await BitwardenExtensionVault.shared.refresh(wake: true) }
         guard sessionKey != nil else { return }
         do {
             try await refreshCache()

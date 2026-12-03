@@ -221,6 +221,13 @@ enum Fork {
             }
             switch op {
             case "status": return describe()
+            case "extension":
+                // Fork (bundled-bitwarden): `bw extension [on|off]`; status says where it got to.
+                let vault = BitwardenExtensionVault.shared
+                guard let word = words.first else { return vault.report() }
+                guard word == "on" || word == "off" else { return ["error": "bw extension on|off"] }
+                Task { _ = await vault.setOn(word == "on") }
+                return ["started": true]
             case "server":
                 guard let url = words.first else { return ["error": "bw server needs a URL"] }
                 Task { do { try await bw.configure(server: url) } catch { Fork.bwLastError = error.localizedDescription } }

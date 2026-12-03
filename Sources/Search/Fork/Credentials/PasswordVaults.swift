@@ -118,7 +118,7 @@ struct VaultPendingRows: View {
         if emptyLogin {
             if bitwardenLoading { loading("Loading your Bitwarden vault…") }
             if bitwardenLocked {
-                unlockRow("Unlock Bitwarden…", symbol: "shield") { openSettings() }
+                unlockRow("Unlock Bitwarden…", symbol: "shield") { unlockBitwarden() }
             }
             if onePassword.isUnlocked && onePassword.isLoadingCache && onePassword.cachedItems.isEmpty {
                 loading("Loading your 1Password vault…")
@@ -179,6 +179,13 @@ struct VaultPendingRows: View {
         browser.tuning = true
         browser.managing = false
         browser.dropChoice()
+    }
+
+    /// Fork (bundled-bitwarden): the extension unlocks in its own popup.
+    private func unlockBitwarden() {
+        guard #available(macOS 15.4, *), BitwardenExtensionVault.shared.isOn else { return openSettings() }
+        browser.dropChoice()
+        Extensions.shared.press(BitwardenExtensionVault.id)
     }
 
     /// The app's sheet (or a stored service token) needs nothing typed here;

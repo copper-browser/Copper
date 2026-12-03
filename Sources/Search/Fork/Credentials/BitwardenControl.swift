@@ -65,6 +65,7 @@ extension Bitwarden {
             "agentAccess": AgentAccess.shareAll ? "all" : "folder",
             "stayUnlocked": stayUnlocked,
             "counts": ["logins": counts.logins, "identities": counts.identities, "cards": counts.cards],
+            "extension": BitwardenExtensionVault.shared.report(),
         ]
     }
 
@@ -101,6 +102,11 @@ extension Bitwarden {
                 try await sync()
             case "policy":
                 try applyPolicy(params)
+            case "extension": // Fork (bundled-bitwarden): the switch in Settings › Passwords › Bitwarden
+                if let on = params["on"] as? Bool, let problem = await BitwardenExtensionVault.shared.setOn(on) {
+                    throw Failure(message: problem)
+                }
+                await BitwardenExtensionVault.shared.refresh(wake: true)
             default:
                 throw Failure(message: "unknown bitwarden command: \(String(op.prefix(40)))")
             }

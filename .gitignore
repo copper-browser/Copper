@@ -17,3 +17,6 @@ __pycache__/
 
 # Written by .github/scripts/site_build.py in site.yml.
 site/sitemap.xml
+
+# Fork (bundled-bitwarden): a pinned CRX build.sh may fetch; never committed.
+vendor/

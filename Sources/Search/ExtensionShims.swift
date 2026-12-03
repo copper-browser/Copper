@@ -42,8 +42,8 @@ enum ExtensionShims {
     /// one needs nothing redone, which matters at launch — preparing reads
     /// every script and page an extension ships.
     static let stamp = ".search-shim"
-    static let version: String = {
-        SHA256.hash(data: Data((script + Passkeys.extensionPrelude).utf8)).prefix(8).map { String(format: "%02x", $0) }.joined() + (Store.testing ? "-test" : "")
+    static let version: String = { // Fork (bundled-bitwarden): the Bitwarden bridge counts too
+        SHA256.hash(data: Data((script + Passkeys.extensionPrelude + BitwardenExtensionVault.workerScript).utf8)).prefix(8).map { String(format: "%02x", $0) }.joined() + (Store.testing ? "-test" : "")
     }()
 
     static func prepare(_ folder: URL) throws {
@@ -93,7 +93,8 @@ enum ExtensionShims {
                     while markers(of: source) != nil, let end = source.range(of: "\n})();\n") {
                         source = String(source[end.upperBound...])
                     }
-                    try (marker + "\n" + script + "\n" + ender + "\n" + source).write(to: path, atomically: true, encoding: .utf8)
+                    // Fork (bundled-bitwarden): Bitwarden's worker also answers Copper's vault questions.
+                    try (marker + "\n" + script + "\n" + BitwardenExtensionVault.workerScript(for: folder) + ender + "\n" + source).write(to: path, atomically: true, encoding: .utf8)
                 }
             }
             // Scripts, alone or beside a worker — WebKit runs them as a page
@@ -337,6 +338,14 @@ enum ExtensionShims {
           }
         } catch (e) {}
       }
+      // Fork (bundled-bitwarden): WebKit runs an extension's worker on its
+      // process's main run loop, and a WebSocket made there waits for the
+      // main thread — itself — for ever (WorkerThreadableWebSocketChannel):
+      // the worker and every page of the extension stop answering. Bitwarden
+      // opens one for its push notifications once signed in. Without the
+      // constructor, a client takes the transport that works (SignalR: server-
+      // sent events or long polling).
+      if (worker) { try { Object.defineProperty(root, "WebSocket", { value: undefined, writable: true, configurable: true }); } catch (e) {} }
       if (worker && typeof root.importScripts === "function") {
         const shipped = new Set(), empty = new Set();
         for (const p of __SEARCH_SCRIPTS__) p.startsWith("-") ? empty.add(p.slice(1)) : shipped.add(p);

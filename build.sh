@@ -100,6 +100,31 @@ cp Sources/Search/Fork/Voice/Phonon/LICENSE Sources/Search/Fork/Voice/Phonon/NOT
 cp LICENSE "$APP/Contents/Resources/LICENSE"
 # Fork (ardia: automation): the AppleScript dictionary (Fork/Scripting.swift).
 cp Sources/Search/Fork/Copper.sdef "$APP/Contents/Resources/Copper.sdef"
+# Fork (bundled-bitwarden): Bitwarden's official extension inside the app,
+# only when asked (COPPER_BUNDLE_BITWARDEN=1). Off by default: the Web Store
+# build carries Bitwarden License v1.0 "Commercial Modules", which may not be
+# redistributed without Bitwarden's written OK (docs/passwords.md › Licence);
+# without it the switch downloads the extension from the Chrome Web Store.
+# The CRX is pinned by hash and never committed; the store serves only its
+# current version, so a pin bump goes with a check of the bridge.
+BITWARDEN_VERSION=2026.11.0
+BITWARDEN_SHA256=5bbfc441c6ab382a8677b133aea3fc3ff2baed7ccfe6eb1b16171b42989373f2
+if [ "${COPPER_BUNDLE_BITWARDEN:-0}" = 1 ]; then
+  BW_CRX="vendor/bitwarden/bitwarden-$BITWARDEN_VERSION.crx"
+  if [ ! -f "$BW_CRX" ]; then
+    mkdir -p vendor/bitwarden
+    curl -fsSL -o "$BW_CRX.part" "https://clients2.google.com/service/update2/crx?response=redirect&prodversion=140.0.0.0&acceptformat=crx3&x=id%3Dnngceckbapebfimnlniiiahkandclblb%26installsource%3Dondemand%26uc" && mv "$BW_CRX.part" "$BW_CRX"
+  fi
+  if [ -f "$BW_CRX" ] && [ "$(shasum -a 256 "$BW_CRX" | cut -d' ' -f1)" = "$BITWARDEN_SHA256" ]; then
+    mkdir -p "$APP/Contents/Resources/bitwarden"
+    cp "$BW_CRX" "$APP/Contents/Resources/bitwarden/"
+    cp release/bitwarden/* "$APP/Contents/Resources/bitwarden/"
+  else
+    echo "error: Bitwarden $BITWARDEN_VERSION's CRX is missing or its hash doesn't match the pin" >&2
+    rm -f "$BW_CRX"
+    exit 1
+  fi
+fi
 
 # Symbols stay out of the app. The linker leaves every function's name and a
 # map back to the source in the binary — 15,000 entries, more than half of

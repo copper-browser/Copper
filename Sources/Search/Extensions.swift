@@ -470,13 +470,15 @@ final class Extensions: NSObject, ObservableObject {
     /// of racing twenty downloads and twenty prompts. True when it landed.
     /// Fork (ardia profiles): `profiles` as another Mac had them (iCloud
     /// sync); a list from Move in runs everywhere, as it did in that browser.
-    func installAgreed(id text: String, enabled: Bool = true, profiles: [String]? = nil) async -> Bool {
+    /// Fork (bundled-bitwarden): `crx` is a copy shipped in the app, checked the same way.
+    func installAgreed(id text: String, enabled: Bool = true, profiles: [String]? = nil, crx bundled: Data? = nil) async -> Bool {
         guard let id = Crx.id(in: text) else { return false }
         if installed.contains(where: { $0.id == id }) { return true }
         busy = id
         defer { busy = nil }
         do {
-            let crx = try await Crx.fetch(id)
+            let crx: Data
+            if let bundled { crx = bundled } else { crx = try await Crx.fetch(id) }
             let zip = try Crx.verifiedZip(crx, id: id)
             let target = Extensions.folder(for: id)
             let staged = Extensions.folder.appendingPathComponent(".staging-\(id)", isDirectory: true)
@@ -726,7 +728,8 @@ final class Extensions: NSObject, ObservableObject {
     /// The extension, on and running, that asked the browser not to offer to
     /// save passwords — a password manager doing the saving itself.
     var passwordSavingTakenBy: String? {
-        installed.first { $0.enabled && $0.reaches(Profiles.current) && Extensions.settings(for: $0.id)["privacy.services.passwordSavingEnabled"] as? Bool == false }?.name
+        installed.first { $0.enabled && $0.reaches(Profiles.current) && Extensions.settings(for: $0.id)["privacy.services.passwordSavingEnabled"] as? Bool == false
+            && !($0.id == BitwardenExtensionVault.id && BitwardenExtensionVault.shared.isOn) }?.name // Fork (bundled-bitwarden): Copper saves for it
     }
 
     func setEnabled(_ id: String, _ on: Bool) {

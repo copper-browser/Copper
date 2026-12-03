@@ -8,15 +8,102 @@ Copper keeps its password sources side by side:
   choosing Bitwarden only changes where new save offers go.
 - **1Password** is an optional backend driven by the official `op` command-line
   client, with the same shape as Bitwarden — see [1Password](#1password).
+- **The Bitwarden extension** (Settings › Passwords › Bitwarden extension, off
+  by default) makes Bitwarden's own browser extension Copper's Bitwarden: one
+  sign-in in its popup, no CLI — see [The Bitwarden extension](#the-bitwarden-extension).
 
 **Save new passwords to** (Settings › Passwords › Password managers, shown once
 a manager is connected) chooses Keychain, Bitwarden or 1Password for new save
 offers. A chosen manager that is locked sends saves to the keychain until it
 opens, and the line says so. Fills always merge every unlocked source.
 
-Copper never needs a browser extension for either source. A saved account is
+Copper never needs a browser extension for either source (the Bitwarden
+extension is one more way in, not a requirement). A saved account is
 read only when the user picks it (or an agent is allowed to use it), not while
 the picker is being drawn.
+
+## The Bitwarden extension
+
+**Bitwarden extension** at the top of Settings › Passwords › Bitwarden (off for
+a new install; `copper bitwarden extension on|off`, `./bench bw extension
+on|off`) puts Bitwarden Password Manager — the official extension, Chrome Web
+Store id `nngceckbapebfimnlniiiahkandclblb` — in Copper and makes it the vault
+behind Copper's own picker, two-step codes, save and update offers, the vault
+popup and Settings › Passwords' list.
+
+- **On** installs it from the Chrome Web Store the first time ("Downloading
+  Bitwarden from the Chrome Web Store… N%", one ~34 MB CRX, its signature and
+  id checked like any store install; offline it says it couldn't reach the
+  store), enables it, and sends new saves to Bitwarden (Save new passwords to
+  changes from Keychain to Bitwarden; change it back any time). Its updates
+  then come from the Web Store like every store extension's (daily check).
+  **Off** disables it; its files and its sign-in are kept, and the `bw` CLI
+  card is back. Extensions are installed once for every profile; the switch is
+  Copper-wide, and Copper reads the Bitwarden of the profile in front (the one
+  its button opens).
+- **Sign in once**, in Bitwarden's own popup (the card's **Open Bitwarden**,
+  or the picker's **Unlock Bitwarden…**). Unlocking there opens Copper's
+  source within five seconds; locking there (or Bitwarden's own timeout)
+  closes it and drops the list. While the switch is on the extension *is*
+  Copper's Bitwarden: the CLI's sign-in lines are hidden and `bw` is left
+  alone.
+- **How Copper reaches the vault.** Bitwarden's MV3 worker keeps its
+  MainBackground on the global (`self.bitwardenMain.ossMain`). Copper writes a
+  few lines of its own into that worker beside the usual shim
+  (`BitwardenExtensionVault.workerScript`, only for Bitwarden's id) that
+  answer on a `BroadcastChannel` — only pages and workers of Bitwarden's own
+  origin can reach one. Copper asks from the page WebKit hosts the worker in
+  (`ExtensionWorker`, the same SPI as `./bench ext-worker`), and the worker
+  answers with Bitwarden's own services: `accountService.activeAccount$`,
+  `authService.authStatusFor$`, `cipherService.cipherViews$`,
+  `folderService.folderViews$`, `totpService.getCode$`,
+  `notificationBackground.convertAddLoginQueueMessageToCipherView` +
+  `cipherService.createWithServer`, `cipherService.updateWithServer`,
+  `lockService.lock`. It runs only those ops, never code it is sent.
+- **Secrets stay in the extension.** The list carries names, usernames, sites,
+  text fields and which logins have a code — no password, no seed, no hidden
+  field. A password or a code crosses only when someone picks that account (a
+  hidden custom field isn't offered from the extension). Identities and cards
+  aren't read from it.
+- **Pinned and failing closed.** The calls are Bitwarden internals, checked
+  against 2026.11.0 (`BitwardenExtensionVault.testedVersion`). Every service
+  is looked for before any is used; a Bitwarden that lacks one, answers in a
+  shape Copper doesn't know, or stops answering shows **unavailable** on the
+  card, with no rows and no saves. A newer Bitwarden that keeps the calls
+  works and is shown with its version. Re-check the bridge
+  (`docs/fixtures/bitwarden-extension-e2e.sh`) when Bitwarden moves.
+- **No double prompts.** The first time the extension answers, Copper turns
+  Bitwarden's own inline menu and its add / change-password bars off through
+  Bitwarden's settings (`autofillSettingsService.setInlineMenuVisibility(0)`,
+  `userNotificationSettingsService.setEnableAddedLoginPrompt(false)` and
+  `…ChangedPasswordPrompt(false)`), once — turn them back on in Bitwarden's
+  popup › Settings › Autofill › **Show autofill suggestions on form fields**,
+  and › Notifications › **Ask to add login** / **Ask to update existing
+  login**, and Copper leaves them. Bitwarden's "make Bitwarden your default
+  password manager" (`privacy.services.passwordSavingEnabled = false`) doesn't
+  hide Copper's save offer while the switch is on: Copper saves for it.
+- **A WebKit hang, worked around for every extension.** WebKit runs an
+  extension's worker on its process's main run loop, and `new WebSocket()`
+  there waits for the main thread — itself — for ever. Bitwarden opens one for
+  push notifications once signed in, which froze its worker and popup (seen
+  first as "locking Bitwarden kills it"). The shim leaves `WebSocket`
+  undefined in extension workers, so SignalR falls back to server-sent events
+  or long polling.
+- **Licence.** Bitwarden's clients are GPL-3.0 except the `bitwarden_license/`
+  "Commercial Modules" (Bitwarden License v1.0, which forbids redistributing
+  them); the Web Store build carries some (its worker's entry point is
+  `bitwarden_license/bit-browser`). So Copper doesn't ship the CRX: it
+  downloads it from the Web Store on first switch-on. `COPPER_BUNDLE_BITWARDEN=1
+  ./build.sh` (off by default; for builds that stay in-house) puts the pinned
+  CRX (`BITWARDEN_SHA256` in build.sh, cached in `vendor/`, never committed)
+  and Bitwarden's licence files in the app, and the switch installs that copy
+  instead. Bundling it in releases needs Bitwarden's written OK. "Bitwarden" is
+  Bitwarden, Inc.'s trademark; the card names it as the extension's own and
+  links its source (github.com/bitwarden/clients).
+- **Test it** on a Mac with a throwaway account:
+  `BW_ACCT=/tmp/acct W=b COPPER_SHOTS=/tmp/shots docs/fixtures/bitwarden-extension-e2e.sh`
+  (switch on → popup sign-in → picker fill + code → save offer into Bitwarden →
+  Bitwarden's own menu and bar off → lock / unlock in the popup → switch off).
 
 ## Speed, staying unlocked, and updates
 

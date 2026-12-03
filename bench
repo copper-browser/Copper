@@ -124,6 +124,7 @@
               |identities|cards|fields HOST|usernames|counts|autofill card|identity ID
               |share all|ID on|off|backend keychain|bitwarden|settings passwords|offer keep
                                        Bitwarden probe controls and Copper feed status
+    ./bench bw extension [on|off]   Bitwarden's own extension as the vault (Web Store install on first on)
     ./bench op status|accounts|signin app [ACCOUNT]|signin password [--account A] PW|signin token TOKEN
               |account add ADDRESS EMAIL SECRETKEY PW|unlock [PW]|lock|signout|sync|keepalive|stay on|off
               |vault NAME|backend keychain|bitwarden|onepassword|settings passwords|candidates HOST|choose ID

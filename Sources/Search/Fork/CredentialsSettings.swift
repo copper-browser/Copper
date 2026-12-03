@@ -5,6 +5,7 @@ import SwiftUI
 struct BitwardenCard: View {
     let browser: Browser
     @ObservedObject private var bitwarden = Bitwarden.shared
+    @ObservedObject private var extensionVault = BitwardenExtensionVault.shared
 
     @State private var server = ""
     @State private var email = ""
@@ -40,7 +41,12 @@ struct BitwardenCard: View {
     var body: some View {
         let _ = SettingsPerf.tick("bitwardenCard") // Fork (settings-perf)
         Card {
-            stateContent
+            // Fork (bundled-bitwarden): the extension's switch; while it is on, the extension is the vault.
+            BitwardenExtensionLines(browser: browser)
+            if !extensionVault.isOn {
+                Rule()
+                stateContent
+            }
             if let error {
                 Rule()
                 Line("Bitwarden couldn't do that", firstLine(error)) {

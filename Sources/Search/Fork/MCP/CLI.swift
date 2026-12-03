@@ -1130,6 +1130,11 @@ enum CLI {
             }
             let fields = op == "save" ? ["name", "url", "host", "username", "password", "totp", "notes", "folder"] : ["name", "text", "folder"]
             for field in fields { if let value = object[field], !(value is NSNull) { params[field] = value } }
+        case "extension":
+            // Fork (bundled-bitwarden): `extension [on|off]` — the Bitwarden extension as the vault.
+            guard args.count <= 1, args.allSatisfy({ ["on", "off"].contains($0) }) else { error("bitwarden extension takes on or off"); return 2 }
+            if let word = args.first { params["on"] = word == "on" }
+            timeout = 180
         case "policy":
             var i = 0
             while i < args.count {
@@ -1195,6 +1200,11 @@ enum CLI {
       sync                       pull the vault now (unlocked only)
       policy [--share folder|all] [--stay-unlocked on|off]
                                  what agents may use; keep the session across launches
+      extension [on|off]         Bitwarden's own extension as the vault (Settings ›
+                                 Passwords › Bitwarden extension): on installs it from
+                                 the Chrome Web Store the first time and enables it;
+                                 off disables it, its data kept. The report's
+                                 "extension" says {on, state, email, version, …}.
       save -                     keep a login; reads ONE JSON object from stdin:
                                  {url (or host), username, password, totp? (otpauth URI
                                   or base32 secret), notes?, name? (default: the host),
