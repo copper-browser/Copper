@@ -27,6 +27,7 @@ enum BenchHooks {
         switch verb {
         case "wheel": wheel(request, browser: browser, window: window, answer: answer)
         case "keylat": keylat(request, browser: browser, window: window, answer: answer)
+        case "scrollfps": scrollfps(words, window: window, answer: answer)
         default: double(words, window: window, answer: answer)
         }
     }
@@ -220,6 +221,36 @@ enum BenchHooks {
         }
     }
 
+    // MARK: - scrollfps start|stop
+
+    private static var fpsLink: CADisplayLink?
+    private static var fpsTicks: [Double] = []
+
+    /// The main thread's frame pacing while something scrolls (`wheel`, or
+    /// real fingers): `start` runs a display link on the main thread at the
+    /// screen's top rate, `stop` answers how evenly it ticked. A late tick is
+    /// a frame the main thread could not make: the column's rows, and every
+    /// wheel event WebKit's scrolling waits on, go through it.
+    private static func scrollfps(_ words: [String], window: NSWindow, answer: @escaping ([String: Any]) -> Void) {
+        fpsLink?.invalidate()
+        fpsLink = nil
+        guard words.first == "stop" else {
+            guard let screen = window.screen ?? NSScreen.main else { return answer(["error": "no screen"]) }
+            fpsTicks = []
+            let top = Swift.Float(screen.maximumFramesPerSecond)
+            let link = screen.displayLink(target: Ticker { _ in fpsTicks.append(CACurrentMediaTime()) }, selector: #selector(Ticker.tick(_:)))
+            link.preferredFrameRateRange = CAFrameRateRange(minimum: top, maximum: top, preferred: top)
+            link.add(to: .main, forMode: .common)
+            fpsLink = link
+            return answer(["started": true, "screen_hz": screen.maximumFramesPerSecond])
+        }
+        let period = 1000 / Double(window.screen?.maximumFramesPerSecond ?? 60)
+        let gaps = zip(fpsTicks.dropFirst(), fpsTicks).map { ($0 - $1) * 1000 }
+        let missed = gaps.reduce(0) { $0 + max(0, Int(($1 / period).rounded()) - 1) }
+        answer(["hz": Int((1000 / period).rounded()), "frames": gaps.count, "frame_ms": spread(gaps),
+                "dropped_pct": gaps.isEmpty ? 0 : 100 * Double(missed) / Double(gaps.count + missed)])
+    }
+
     // MARK: - helpers
 
     /// p50, p90 and the worst of a list of milliseconds.
@@ -227,7 +258,7 @@ enum BenchHooks {
         let sorted = values.sorted()
         guard !sorted.isEmpty else { return ["p50": 0, "p90": 0, "max": 0] }
         func at(_ q: Double) -> Double { sorted[min(sorted.count - 1, Int(q * Double(sorted.count)))] }
-        return ["p50": at(0.5), "p90": at(0.9), "max": sorted[sorted.count - 1]]
+        return ["p50": at(0.5), "p90": at(0.9), "p95": at(0.95), "max": sorted[sorted.count - 1]]
     }
 
     /// A display link's target: CADisplayLink wants an object and a selector.

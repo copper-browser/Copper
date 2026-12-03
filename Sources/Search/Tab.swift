@@ -1063,7 +1063,12 @@ final class Tab: ObservableObject, Identifiable {
     /// Called from the page, a few dozen times a second at most — the script
     /// already waits for a frame before it says anything.
     func scrolled(to y: Double, of ceiling: Double) {
-        reading = ceiling > 0 ? min(1, max(0, y / ceiling)) : 0
+        // Fork (scroll-smooth): `reading` is published, so each change redraws
+        // every view watching the tab (its row, the page card, the stage).
+        // The page reports once a frame; a hundredth is under half a point of
+        // the live row's bar, and the ends always land.
+        let fraction = ceiling > 0 ? min(1, max(0, y / ceiling)) : 0
+        if abs(fraction - reading) >= 0.01 || (fraction != reading && (fraction == 0 || fraction == 1)) { reading = fraction }
         let delta = y - lastY
         lastY = y
         onScroll?(self, y, delta)

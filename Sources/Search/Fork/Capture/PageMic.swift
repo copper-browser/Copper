@@ -148,8 +148,12 @@ final class PageMic {
             let seen = body["busy"] as? Bool
             if seen != now { return reply(["busy": now]) }
             let id = ObjectIdentifier(web)
-            // One per page: an older one (a document since replaced) is let go.
-            if let older = watchers[id] { older.reply(["busy": now]) }
+            // One per page: an older one (a document since replaced) is let
+            // go with nil, which ends its loop (replacing it below drops its
+            // Reply, which says nil). Answering it with `busy` made it ask
+            // again at once, and two watches from one page (YouTube, claude.ai)
+            // then answered each other ~5,000 times a second for good:
+            // the main thread busy a quarter of the time at idle (scroll-smooth).
             watchers = watchers.filter { $0.value.web.view != nil }
             watchers[id] = (WeakView(web), reply, now)
         case "route":

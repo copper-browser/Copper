@@ -71,7 +71,10 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
         let holding = (body["typing"] as? Bool ?? false) || body["rect"] is [String: Double]
         // Fork (frame-autofill, form-origin): a frame is believed once the page says the caret is in it.
         guard tab?.focusFrom(frame, holding: holding, at: (body["at"] as? NSNumber)?.intValue, body: body) == true else { return }
-        tab?.typing = body["typing"] as? Bool ?? false
+        // Fork (scroll-smooth): set only when it changes — the page says this
+        // every frame it scrolls, and a published set redraws all the tab's views.
+        let typing = body["typing"] as? Bool ?? false
+        if tab?.typing != typing { tab?.typing = typing }
         // Which box the caret is in, and where it sits on the page —
         // so a list of accounts or vault fields can hang from it.
         var focused: FocusedField?

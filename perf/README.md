@@ -102,3 +102,18 @@ python3 perf/uibench.py --summary perf/results/uibench-hybrid.jsonl
 ```
 
 The shipped default (Fast mode + Auto vision) passed 24/24 at 1.9 s a task median and ~145 actions a minute; the original loop passed 15/24 at 4.3 s and ~93. Text-only turbo is fastest where every control has a name and fails where none does; the numbered picture fixes that for ~0.6 s a task, so Auto sends it only on ambiguous reads. Full table: `docs/plans/2026-10-16-jev-vision.md`.
+
+## Scrolling (December 2026)
+
+`perf/scrollfps/` times a scroll of the page and of the column. `make.sh` saves a long Wikipedia article and a GitHub page with `rec.js` added (every rAF while the page scrolls, posted to `serve.py` on :8796), `measure.sh DIR WORLD LABEL` launches a build in a probe world, scrolls with `bench wheel` (in-app trackpad events at 60 Hz) and prints `bench scrollfps` (the main thread's display-link pacing), `bench pace` (main-thread busy time, longest pass) and the page's rAF spread (`stats.py`). `sui.sh` records Instruments' SwiftUI template over two flicks and lists the views whose bodies ran; `gpu.sh` is powermetrics' GPU residency and WindowServer CPU while cua-driver scrolls any app (Safari too). `post.swift` posts a real two-finger flick with momentum into the window server, for a Mac whose ssh may post events (Accessibility).
+
+Mac mini M6, 60 Hz, a copy of a real 214-tab session (an animated space), `origin/fork` against the fix:
+
+| | before | after |
+|---|---|---|
+| view bodies run in a 3 s page scroll (SwiftUI trace) | 15,578 (each tab view twice a frame) | 278 |
+| main thread during six page flicks | 2.3 s busy, longest pass 12 ms | 0.7 s, 6 ms |
+| two microphone watches from one page, 2 s | 32,513 answers, main thread 100% busy, 33 ms passes | 0 answers, 6 ms busy |
+| page rAF (p50 / p95 / dropped) | 17 / 17–18 ms / 0% | 17 / 18 ms / 0% |
+
+Safari on the same page (cua-driver wheel notches for both): rAF 17 / 17–18 ms, 0% after the first flick, GPU 7.8% against Copper's 7.1%. Not measured here: 120 Hz (WebKit runs rAF at 60 on a ProMotion screen in Safari and Copper alike, so the scrolling thread's frames need Instruments' Animation Hitches on a Mac with the screen unlocked). The column costs ~1/3 of the main thread while it scrolls (60 loose rows, longest pass 9–10 ms, over a 120 Hz frame's 8.3 ms) and no view body runs: it is SwiftUI laying out and hit-testing the whole non-lazy row stack each frame — the next thing to take on.
