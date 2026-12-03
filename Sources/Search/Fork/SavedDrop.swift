@@ -265,8 +265,19 @@ final class SideDrag: ObservableObject {
     /// the favourites) and the top of its content, to tell from a pointer
     /// in the column's space whether it has gone up over the favourites.
     var pinLine: CGFloat = 0
-    var contentTop: CGFloat = 0
-    var contentLeft: CGFloat = 0
+    /// Fork (sidebar-smooth): the column's scroll (Fork/SideScroll.swift).
+    /// Where its content is, asked of AppKit when wanted: reported by the
+    /// content it was an action on every frame of a scroll.
+    weak var scroll: NSScrollView?
+    var contentTop: CGFloat { contentOrigin.y }
+    var contentLeft: CGFloat { contentOrigin.x }
+    /// The content's top left (the rows' padding in from the document's) in
+    /// the window's SwiftUI space: the root hosting view's, flipped.
+    private var contentOrigin: CGPoint {
+        guard let scroll, let doc = scroll.documentView, let root = scroll.window?.contentView else { return .zero }
+        let p = doc.convert(NSPoint(x: SideBar.inset, y: SideBar.contentTop), to: root)
+        return root.isFlipped ? p : CGPoint(x: p.x, y: root.bounds.height - p.y)
+    }
 
     /// Fork (space-perf): a row's frame in SwiftUI's global space — its
     /// place in the column moved by where the column's content is. The

@@ -117,3 +117,20 @@ Mac mini M6, 60 Hz, a copy of a real 214-tab session (an animated space), `origi
 | page rAF (p50 / p95 / dropped) | 17 / 17–18 ms / 0% | 17 / 18 ms / 0% |
 
 Safari on the same page (cua-driver wheel notches for both): rAF 17 / 17–18 ms, 0% after the first flick, GPU 7.8% against Copper's 7.1%. Not measured here: 120 Hz (WebKit runs rAF at 60 on a ProMotion screen in Safari and Copper alike, so the scrolling thread's frames need Instruments' Animation Hitches on a Mac with the screen unlocked). The column costs ~1/3 of the main thread while it scrolls (60 loose rows, longest pass 9–10 ms, over a 120 Hz frame's 8.3 ms) and no view body runs: it is SwiftUI laying out and hit-testing the whole non-lazy row stack each frame — the next thing to take on.
+
+## The column (December 2026)
+
+`perf/scrollfps/side.sh DIR WORLD LABEL [RUNS]` scrolls only the column (`bench wheel --at 120,600`, four 3,000 pt flicks a run) and prints the main thread's busy time, its longest pass and the passes over 4 and 8.3 ms (`bench pace` log). `PROFILE=OUT` records a Time Profiler trace of the first run.
+
+The cause: a SwiftUI `ScrollView` tells SwiftUI on every frame that its content moved, and SwiftUI works out every row's transform, hit region, hover and geometry reading again (no bodies run). Every wheel event's hit test made it do that once more. Cutting things from the rows didn't fix it: with no hover, gestures, menus, popovers or geometry readers it was 2.4 s, with bare `Text` rows 1.7 s, and a plain `ScrollView` of 60 `Text` rows is 1.06 s with ~4 ms passes (200 rows: 1.35 s, 5 ms). A `LazyVStack` was worse (2.4 s, 10–15 ms passes making rows), and `.geometryGroup()` made no difference. So the rows now live in their own hosting view inside an NSScrollView (`Fork/SideScroll.swift`). A scroll step moves the clip view. What the step asks of SwiftUI (AppKit's geometry-in-window note, which becomes a constraints and a layout pass, which in turn re-lays out the window's root) is held until the column has stood still for 0.1 s, or until anything but a wheel is hit-tested there. A wheel's hit test stops at the scroll view.
+
+Mac mini, 60 Hz, `side.sh`, the median of three runs:
+
+| | 60 loose tabs: busy / longest / >4 ms / >8.3 ms | 200 loose tabs |
+|---|---|---|
+| perf/scroll-smooth | 2,772 ms / 11.1 ms / 449 / 2 | 2,618 ms / 10.7 ms / 476 / 7 |
+| this branch | 556 ms / 2.4 ms / 0 / 0 | 593 ms / 8.7 ms / 4 / 1 |
+
+Drag and drop, the same five real-mouse drags (`bench sections drag`, a seeded world) on both builds: reorder in Today, Today into Saved (into the Work folder), Saved down into Today, a row into a folder, a row up onto the favourites (a pin). Same targets and results. In one case (a −150 pt drag that ends on the line between a folder's last row and the end of Saved), the result fell on the other side of that line. That's a 0.44 pt difference: the base's scroll sat at a fractional offset. Rows report the same window frames on both builds (within that 0.44 pt). Scroll-to-selected lands on the same offsets (1,501 and 40). A space swipe there and back works, and a click right after a scroll lands on the row under it.
+
+The 200-tab column's few long passes are the one catch-up pass 0.1 s after each flick stops (four flicks, four passes), not frames of the scroll. The cost: the live pill no longer glides between a favourite and a row (they are two hosting views now); it fades across. Between rows it still glides.

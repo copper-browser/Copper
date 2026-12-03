@@ -60,6 +60,8 @@ struct SideBar: View {
     /// The column's own edges. A row's mark lands at `inset + rowInset` from
     /// the window's edge.
     static let inset: CGFloat = 8
+    /// Fork (sidebar-smooth): the rows' padding under the scroll's top edge.
+    static let contentTop: CGFloat = 2
     static let rowInset: CGFloat = 10
     /// Fork (uitype): a row's title (Arc's 14, the live one semibold), and
     /// the space's name over the rows, a size under it.
@@ -354,8 +356,10 @@ struct SideBar: View {
         // listed too, the column read "New Tab" twice.
         if today.count == 1, today[0].tab.isBlank { today = [] }
         let clearCount = clearTabs.clearable(in: browser).count
-        return ScrollViewReader { proxy in
-            ScrollView(.vertical, showsIndicators: false) {
+        // Fork (sidebar-smooth): an AppKit scroll of its own hosting view
+        // (Fork/SideScroll.swift): a SwiftUI ScrollView laid out and hit-tested
+        // every row again on every frame of a scroll.
+        return SideScroll(drag: drag, content: ColumnMotion(browser: browser) {
                 VStack(alignment: .leading, spacing: SideBar.gap) {
                     SpaceHeader(browser: browser)
                         .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(SavedDrop.space)) } action: { SideDrag.of(browser).header = $0 } // Fork (saved-drag)
@@ -377,19 +381,17 @@ struct SideBar: View {
                 }
                 // Fork (saved-drag): one space for every frame a drop is
                 // worked out from, a folder lit for a drop onto it, and the
-                // card in the hand (Fork/SavedDrop.swift).
+                // card in the hand (Fork/SavedDrop.swift). Where it sits in
+                // the window is asked of AppKit (SideDrag.contentTop).
                 .coordinateSpace(name: SavedDrop.space)
-                .onGeometryChange(for: CGPoint.self) { $0.frame(in: .global).origin } action: { drag.contentTop = $0.y; drag.contentLeft = $0.x } // Fork (saved-drag; space-perf: and where rows are, SideDrag.global)
                 .overlay(alignment: .topLeading) { SavedDropMark(drag: drag, tint: tint) }
                 .overlay(alignment: .topLeading) { SideDragCard(drag: drag, browser: browser, tint: tint) }
                 .padding(.horizontal, SideBar.inset)
-                .padding(.top, 2)
+                .padding(.top, SideBar.contentTop)
                 .padding(.bottom, 12)
-                // Fork (scroll-bounce): elastic up and down, never sideways.
+                // The scroll view, for the space slide and the bench (Fork: scroll-bounce).
                 .background(SideScrollElasticity())
-            }
-            .animation(Motion.glide, value: browser.activeID) // Fork (sidebar-perf): see body
-            .scrollBounceBehavior(.always, axes: .vertical)
+        })
             .frame(maxHeight: .infinity)
             .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { drag.pinLine = $0 } // Fork (saved-drag): above it, the favourites
             .mask(SideBar.fade)
@@ -403,28 +405,25 @@ struct SideBar: View {
             .onChange(of: sections.reveal) { _, id in
                 guard let id else { return }
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
-                    proxy.scrollTo("tab-\(id.uuidString)", anchor: .bottom)
+                    drag.reveal(id, bottom: true, gliding: false)
                 }
             }
-            .onAppear { show(browser.activeID, in: proxy, gliding: false) }
-            .onChange(of: browser.activeID) { _, id in show(id, in: proxy) }
-        }
-        .frame(maxHeight: .infinity)
+            .onAppear { show(browser.activeID, gliding: false) }
+            .onChange(of: browser.activeID) { _, id in show(id) }
+            .frame(maxHeight: .infinity)
     }
 
     /// Wherever the live row is, the column keeps it in sight: ⌘1–9, ⌃Tab,
     /// a link that opens a tab, a space switch, the restore at launch. Only
     /// as far as it takes to bring the row in, and not while a row or a
     /// favourite is in the hand.
-    private func show(_ id: Tab.ID?, in proxy: ScrollViewProxy, gliding: Bool = true) {
+    private func show(_ id: Tab.ID?, gliding: Bool = true) {
         guard let id, pinDragging == nil, !rowHeld else { return }
         // A turn of the run loop later, so a row that has only just arrived
         // has been laid out before it is looked for. A column sliding in
         // (Fork: SpaceSlide) is already where it should be, not gliding to it.
         DispatchQueue.main.async {
-            withAnimation(gliding && !still && !SpaceSlide.shared.moving(in: browser) ? Motion.glide : nil) {
-                proxy.scrollTo("tab-\(id.uuidString)", anchor: nil)
-            }
+            drag.reveal(id, bottom: false, gliding: gliding && !still && !SpaceSlide.shared.moving(in: browser))
         }
     }
 

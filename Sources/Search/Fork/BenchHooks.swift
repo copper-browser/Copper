@@ -114,7 +114,9 @@ enum BenchHooks {
                 cg.setIntegerValueField(.scrollWheelEventScrollPhase, value: sent == 0 ? 1 : last ? 4 : 2)
                 if let event = NSEvent(cgEvent: cg) {
                     let t = CACurrentMediaTime()
+                    ColumnScrollView.benchWheel = true // Fork (sidebar-smooth): as a real wheel's hit test
                     window.sendEvent(event)
+                    ColumnScrollView.benchWheel = false
                     sends.append((CACurrentMediaTime() - t) * 1000)
                 }
             }
