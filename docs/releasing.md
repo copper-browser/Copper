@@ -18,8 +18,8 @@ and the bot's GitHub token are Woodpecker secrets of this repository (`exo_macsi
 `github_release_token`), handed to the one step that needs them.
 
 A publishing run (a tag or `RELEASE=1`; not a dry run) refuses a commit whose CI isn't green:
-its push to `fork` must have passed `.woodpecker/ci.yaml` (GitHub status `ci/woodpecker/push/ci`).
-Rerun that pipeline if it failed on infra.
+its push must have passed `.woodpecker/ci.yaml` (GitHub status `ci/woodpecker/push/ci`, `swift build`
++ `swift test` on the macOS agent). Rerun that pipeline (`gh rr rerun`) if it failed on infra.
 
 | To | Do |
 |---|---|

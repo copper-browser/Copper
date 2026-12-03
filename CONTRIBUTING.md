@@ -12,7 +12,7 @@ For anything beyond a small fix, open an issue first describing what you want to
 - **No new dependencies.** The whole point of this app is staying small; a browser this size doesn't need a package for something Foundation or WebKit already does.
 - **Matches the existing style.** Comments here explain *why*, not *what the next line does* — read a couple of existing files before adding a new one. No force-unwraps on anything that can plausibly fail (a network response, a file read, a keychain lookup).
 - **Builds clean.** `swift build` with zero warnings you introduced.
-- **CI passes.** Every pull request to `fork` runs `swift build` and `swift test` on Roadrunner's macOS agent (`.woodpecker/ci.yaml`, `tools/ci.sh`; `gh rr watch` follows it). Locally: `tools/ci.sh build && tools/ci.sh test`.
+- **CI passes.** Every push to a branch of this repo (a pull request's branch included) runs `swift build` and `swift test` on Roadrunner's macOS agent (`.woodpecker/ci.yaml`, `tools/ci.sh`; `gh rr watch` follows it; the PR shows it as `ci/woodpecker/push/ci`). Pull requests from outside forks don't run it (the Mac only builds trusted branches); a maintainer pushes the branch here to test it. Locally: `tools/ci.sh build && tools/ci.sh test`.
 
 ## What doesn't
 
