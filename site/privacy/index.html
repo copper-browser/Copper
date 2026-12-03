@@ -71,7 +71,7 @@
         <li><strong>An update check</strong> to Copper's GitHub releases, at launch and every six hours. A newer build is downloaded from there too.</li>
         <li><strong>Nothing you type in the address field</strong> (<kbd>⌘L</kbd>) until you press Return.</li>
         <li><strong>What you type in a new tab</strong> (<kbd>⌘T</kbd>), as you type it, to the search engine you picked, so it can suggest searches, as Safari and Chrome do. Turn off <strong>Search suggestions</strong> in Settings › General and <kbd>⌘T</kbd> sends nothing before Return either. Sums, <code>.new</code> shortcuts and !bangs are never sent.</li>
-        <li><strong>One anonymous ping a day</strong> to <code>copper.exowatt.com/ping</code>, so we know how many people use Copper: the Copper version, the macOS version (like 15.1), the chip (arm64 or x86_64), and whether it is the first ping this day, week or month, or ever. There is no ID, nothing about you or your pages, and the server keeps only daily totals, never your IP address. The only thing kept on your Mac is the day of the last ping. Turn it off in Settings › Privacy › Usage.</li>
+        <li><strong>One anonymous ping a day</strong> to <code>copper.exowatt.com/ping</code>, so we know how many people use Copper: the Copper version, the macOS version (like 15.1), the chip (arm64: Copper runs on Apple Silicon only), and whether it is the first ping this day, week or month, or ever. There is no ID, nothing about you or your pages, and the server keeps only daily totals, never your IP address. The only thing kept on your Mac is the day of the last ping. Turn it off in Settings › Privacy › Usage.</li>
         <li><strong>No other analytics, and no crash reports unless you send one.</strong> Copper sends nothing else, anywhere. Crashes stay on your Mac; <strong>Report This Crash</strong> in Settings › About only opens a GitHub issue filled in with that crash's summary (site names and your home folder taken out), for you to read, edit and submit yourself. It is public once you do.</li>
       </ul>
       <p>Everything else is off until you turn it on, and then goes only where you pointed it:</p>
@@ -93,7 +93,7 @@
       <table>
         <thead><tr><th scope="col">What</th><th scope="col">Where it is</th><th scope="col">Who can read it</th></tr></thead>
         <tbody>
-          <tr><th scope="row">Passwords</th><td>The macOS login keychain, as ordinary keychain items tagged <code>Copper</code>, or your Bitwarden or 1Password vault if you connect one</td><td>Copper. Any other app triggers the system's permission dialog.</td></tr>
+          <tr><th scope="row">Passwords</th><td>Copper's own group in the macOS data-protection keychain (<code>62D5L6T44Y.com.collinrijock.copper</code>), with passkeys and one-time codes, or your Bitwarden or 1Password vault if you connect one</td><td>Copper. Apps signed by anyone else cannot read that group.</td></tr>
           <tr><th scope="row">History, bookmarks, open tabs, hidden elements</th><td>Small JSON files in <code>~/Library/<wbr>Application&nbsp;Support/<wbr>Copper/</code></td><td>You.</td></tr>
           <tr><th scope="row">Cookies and site data</th><td>WebKit's own store for the app</td><td>The sites that set them, as in any browser.</td></tr>
           <tr><th scope="row">Extensions</th><td>Unpacked in Copper's own folder, their data in WebKit's extension store</td><td>Each extension, within the permissions you accepted.</td></tr>
@@ -134,6 +134,8 @@
       <li><a href="../release-notes/">Changelog</a></li>
       <li><a href="../press/">Press kit</a></li>
       <li><a href="../privacy/">Privacy</a></li>
+      <li><a href="../terms/">Terms</a></li>
+      <li><a href="../security/">Security</a></li>
       <li><a href="https://github.com/copper-browser/Copper/issues/new">Report a bug</a></li>
     </ul>
   </div>
