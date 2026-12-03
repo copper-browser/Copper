@@ -251,7 +251,7 @@ final class Bench {
         let verb = request["do"] as? String ?? ""
 
         switch verb {
-        case "wheel", "keylat":
+        case "wheel", "keylat", "scrollfps":
             // Fork (bench-hooks): input replayed and timed, answered when done (Fork/BenchHooks.swift).
             BenchHooks.handle(verb, request, in: browser, answer: answer)
 

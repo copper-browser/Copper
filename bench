@@ -31,6 +31,9 @@
                                        changed…, ended; at window point X,Y (the page's centre) — --test
                                        runs only; → events, hz, tick_ms/send_ms p50 p90 max, missed_ticks,
                                        clock (display link, or "timer" while the display is asleep)
+    ./bench scrollfps start|stop       the main thread's frame pacing while something scrolls (wheel, or
+                                       fingers): display-link frame_ms p50 p90 p95 max, dropped_pct at the
+                                       screen's top rate — --test runs only (perf/scrollfps)
     ./bench keylat KEY [--window N]    one press of ⌘t, ⌘k, ⎋ or a letter in at the app, timed in ms from
                                        just before it: handled, the next Core Animation commit, the display
                                        tick after that (key→pixel; none while the display is asleep) —
@@ -643,6 +646,9 @@ def main(argv):
         request["arg"] = " ".join(args[1:]) if len(args) > 1 else ""
     elif verb == "split":
         request["arg"] = " ".join(args)
+    elif verb == "scrollfps":
+        if not args or args[0] not in ("start", "stop"): sys.exit("usage: bench scrollfps start|stop")
+        request["arg"] = args[0]
     elif verb == "swipe":
         request["arg"] = " ".join(args) if args else "left"
     elif verb == "mouse":
