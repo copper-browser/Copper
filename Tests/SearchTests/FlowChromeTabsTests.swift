@@ -98,8 +98,10 @@ struct FlowChromeTabsTests {
         try Data("{}".utf8).write(to: folder.appendingPathComponent("Preferences"))
         // `Chromium.Source` reads under Application Support: the same
         // relative hop `FlowSource.readerSource` makes for a copied root.
-        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .standardizedFileURL.pathComponents.dropFirst()
+        let supportURL = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        // A fresh account (the CI agent's) has none yet, and `../` out of a missing folder resolves to nothing.
+        try FileManager.default.createDirectory(at: supportURL, withIntermediateDirectories: true)
+        let support = supportURL.standardizedFileURL.pathComponents.dropFirst()
         let target = root.standardizedFileURL.pathComponents.dropFirst()
         var common = 0
         while common < support.count, common < target.count,
