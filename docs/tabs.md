@@ -8,6 +8,13 @@ Tab-to-accept, code editors), and in the address field (`⌘L`) it takes the
 completion on offer — the text goes in the field with the caret after it, and
 nothing opens until Return.
 
+`⌘1` to `⌘8` pick the tab with that number, favourites first and then the rows
+as the column or the strip draws them; `⌘9` is always the last tab. The key
+counts by its place on the number row, so it works on any layout: on AZERTY,
+`⌘&` is `⌘1`, as in Safari and Chrome (`Fork/TabNumber.swift`). The keypad's
+digits do the same. `docs/fixtures/tab-keys-e2e.sh` checks Tab, `⌃Tab` and
+`⌘1`–`⌘9` headless.
+
 In **Most recent tab** mode, `⌃Tab` walks older tabs and `⌃⇧Tab` walks back
 toward newer ones. The list belongs to the current space. It is frozen while
 Control is held and committed when Control is released, so two quick presses

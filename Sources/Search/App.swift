@@ -975,10 +975,7 @@ struct ContentView: View {
             browser.undoHiding()
         default:
             // ⌘1 through ⌘9: the ninth is the last one, however many there are.
-            if let number = Int(key), (1...9).contains(number), !shifted {
-                browser.select(index: number == 9 ? browser.tabs.count - 1 : number - 1)
-                return true
-            }
+            if TabNumber.take(event, in: browser) { return true } // Fork (tab-number): on any keyboard layout
             // ⌘← and ⌘→, for hands that never learned the brackets — unless
             // the caret is in text, where they are line start and end. (Fork:
             // LineKeys asks who has the keyboard.)

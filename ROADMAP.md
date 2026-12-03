@@ -11,9 +11,9 @@ don't build it twice.
 
 ## Now — fixes for the next update
 
-- [ ] **Tab moves between a page's fields**, as it does everywhere else; ⌃Tab and ⌃⇧Tab switch tabs. Today Tab walks the tabs, even in a form. *(X)*
+- [x] **Tab moves between a page's fields**, as it does everywhere else, and reaches buttons and links; only ⌃Tab and ⌃⇧Tab switch tabs. *(X)*
 - [ ] **Password managers**: 1Password won't sign in. *(X, several)* Bitwarden's sign-in is fixed (its popup heard no events; Symbol.dispose); 1Password's popup had the same deafness, its sign-in still needs a real account to check.
-- [ ] **⌘1–⌘9 reach the right tab**, pinned ones included, on every keyboard layout. *(X, several)*
+- [x] **⌘1–⌘9 reach the right tab**, favourites first, ⌘9 the last, on every keyboard layout: AZERTY's ⌘& is ⌘1, as in Safari. *(X, several)*
 - [ ] **Dragging tabs to reorder them** in the row across the top. *(X)*
 - [ ] **A double-click on the title bar fills the screen** from anywhere along the top, in both layouts. *(X)*
 - [ ] **Passkeys on some sign-ins** (Google's "Use your passkey"). The page bridge's parent-domain mismatch is fixed and covered by synthetic tests ([passkey checks](docs/passkeys.md#regression-checks)); live Google sign-in still needs validation on a signed release. *(X)*

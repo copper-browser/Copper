@@ -761,7 +761,7 @@ final class Launcher: ObservableObject {
             return true
         default:
             // ⌘1–⌘9: the row with that number, without walking to it.
-            guard flags == .command, let digit = Int(event.charactersIgnoringModifiers ?? ""), (1...9).contains(digit) else { return false }
+            guard flags == .command, let digit = TabNumber.digit(event.charactersIgnoringModifiers, keyCode: event.keyCode) else { return false }
             if browser.offers.indices.contains(digit - 1) { shared.take(browser.offers[digit - 1], in: browser, how: .open) }
             return true
         }
