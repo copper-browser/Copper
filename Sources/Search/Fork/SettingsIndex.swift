@@ -513,5 +513,8 @@ enum SettingsIndex {
         e(.about, "Diagnostics", "Copy crash report", "Copies the last crash's summary and breadcrumbs, or shows its report in Finder",
           ["copy report", "reveal in finder", "ips", "diagnostic report", "crash log", "symbolicate"],
           "about.crash", fallback: "about.feedback"),
+        e(.about, "Diagnostics", "Report this crash", "Opens a GitHub issue filled in with the last crash, for you to check and send",
+          ["report crash", "send crash", "github issue", "bug report", "file a bug"],
+          "about.crash", fallback: "about.feedback"),
     ]
 }

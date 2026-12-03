@@ -34,11 +34,12 @@ struct CrashesSection: View {
 
     var body: some View {
         if let crash = log.latest {
-            SettingsSection("Diagnostics", note: "Crash reports stay on this Mac; nothing is sent. In Terminal, copper crashes lists every one.") {
+            SettingsSection("Diagnostics", note: "Crash reports stay on this Mac. Report This Crash opens a filled-in GitHub issue that you check and send yourself. In Terminal, copper crashes lists every one.") {
                 Line("Last crash: \(crash.time.formatted(.relative(presentation: .named))), \(crash.headline)", detail(crash)) {
                     HStack(spacing: 6) {
                         Pill("Reveal in Finder") { reveal(crash) }
                         Pill(copied ? "Copied" : "Copy Report") { copy(crash) }
+                        Pill("Report This Crash") { report(crash) }
                     }
                 }
                 .settingsAnchor("about.crash")
@@ -61,6 +62,15 @@ struct CrashesSection: View {
         } else {
             NSWorkspace.shared.activateFileViewerSelecting([Crashes.folder])
         }
+    }
+
+    /// A new GitHub issue in a Copper tab, as Send Feedback opens one, filled
+    /// in and left for the person to read and submit; nothing is sent from here.
+    private func report(_ crash: Crashes.Entry) {
+        let page = CrashReportLink.url(for: crash, n: log.position, of: max(log.total, 1))
+        let browser = Windows.current
+        browser.tuning = false
+        browser.open(page, foreground: true)
     }
 
     /// The readable summary — how it ended, the frames, the breadcrumbs —

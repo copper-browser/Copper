@@ -3,9 +3,10 @@
 *When Copper crashes, macOS writes a report to `~/Library/Logs/DiagnosticReports` that nothing
 used to read. Copper now takes its own reports in at the next launch, keeps them with a summary
 and what it was doing just before, and shows them in a terminal, to an agent, and in Settings.
-Nothing is sent anywhere. Implementation: `Sources/Search/Fork/Crashes.swift` (ingest),
-`CrashesRead.swift` (CLI, tool, symbols), `CrashesUI.swift` (Settings), `Breadcrumbs.swift`
-(the trail).*
+Copper sends nothing anywhere; Report This Crash only opens a filled-in GitHub issue for you to
+submit. Implementation: `Sources/Search/Fork/Crashes.swift` (ingest),
+`CrashesRead.swift` (CLI, tool, symbols), `CrashesUI.swift` (Settings), `CrashReportLink.swift`
+(the issue), `Breadcrumbs.swift` (the trail).*
 
 ## Where it lives
 
@@ -82,7 +83,28 @@ copper --json crashes [show N]       # the same as JSON
 
 It reads the data folder itself, so it works with Copper down. Agents get the same from the
 `browser_crashes` tool (`index: N` for one in full). Settings › Copper › About shows *Last
-crash: <when>, <what>* with Reveal in Finder and Copy Report — only when there has been one.
+crash: <when>, <what>* with Reveal in Finder, Copy Report and Report This Crash — only when there
+has been one.
+
+## Reporting one
+
+Opt-in, one crash at a time, never automatic. **Report This Crash** opens a new issue on
+github.com/copper-browser/Copper in a Copper tab (as Help › Send Feedback… does), with the title
+*Crash: <what> (Copper <version>)* and a body of the version, the macOS, a blank *What were you
+doing when it crashed?* and the same summary Copy Report copies. Nothing leaves the Mac until you
+press Submit there, and you can edit or delete any of it first; the issue is public.
+
+Before it goes in the address the summary loses what a public page shouldn't show: every site name
+in the breadcrumbs (`host=mail.google.com` → `host=[site]`, any `key=domain` value) and the home
+folder (`/Users/you/…` → `~/…`). The frames' column padding is squeezed to two spaces, and the
+address is cut to 3,800 characters (`CrashReportLink.limit`): signed out, GitHub passes the
+address through its login page, which drops one past about 3,900 encoded characters (signed in,
+it refuses about 8 KB with a 414; measured 2026-12-03). The oldest breadcrumbs
+go first (*… N older left out*), and if the rest is still too long, its end, with *cut to fit* and
+a pointer to Copy Report, which always copies all of it (unredacted, for pasting by hand).
+Everything is percent-encoded but RFC 3986's unreserved characters, so a `+`, `&`, `=` or `#` in a
+reason stays text. `swift test --filter CrashReportLinkTests`; `./bench --world <w> about
+crash-report` returns the issue the button would open (url, length, title, body).
 
 ## Symbols
 

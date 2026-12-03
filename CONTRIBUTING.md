@@ -25,4 +25,4 @@ Pull requests are reviewed by Collin and Felipe, usually with a coding agent doi
 
 ## Reporting a bug
 
-Open an issue with: what you did, what you expected, what happened instead, and your macOS version. Crashes, if there were any, are listed in Settings › About and by `copper crashes` ([docs/crashes.md](docs/crashes.md)) — they only ever stay on your Mac unless you paste one into the issue yourself.
+Open an issue with: what you did, what you expected, what happened instead, and your macOS version. Crashes, if there were any, are listed in Settings › About and by `copper crashes` ([docs/crashes.md](docs/crashes.md)) — they only ever stay on your Mac unless you send one yourself: Report This Crash there opens this issue form filled in, or paste Copy Report's text.

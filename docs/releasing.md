@@ -217,6 +217,70 @@ use.) The first dry run was rehearsed against the real thing: Copper 1.0.2026111
 released, headless in a test world pointed at a stub feed, staged the rcodesign-signed
 1.0.20261110.105 and passed the pre-swap check (`updates dry-run on`, then `updates upgrade`).
 
+## Rolling back a bad release
+
+The updater, the curl installer and the tap only move forward (`Updates.available` is
+`compare(latest.version, current) > 0`; `bump-tap.sh` never moves the cask back; a publish must
+sort above every `v…` tag). So a rollback is never "go back to .130": it is the last good commit
+released again **as a new, higher version**, and the bad release taken out of
+`releases/latest` meanwhile. In the steps, `BAD` is the bad version and `GOOD` the last good one
+(`gh release list -R copper-browser/Copper`).
+
+**1. Stop offering it (minutes).** The updater reads
+`github.com/copper-browser/Copper/releases/latest/download/copper-version.json`
+(`Setup.feed` in `Fork/MCP/Setup.swift`, `Updates.defaultManifestURL`), and the curl installer the
+same `releases/latest/download`. That is whichever release GitHub calls *Latest*. Hand it back to
+the good one and make the bad one a prerelease:
+
+```sh
+gh release edit vGOOD -R copper-browser/Copper --latest
+gh release edit vBAD  -R copper-browser/Copper --prerelease --latest=false
+gh api repos/copper-browser/Copper/releases/latest --jq .tag_name     # vGOOD
+curl -fsSL https://github.com/copper-browser/Copper/releases/latest/download/copper-version.json | jq -r .version   # GOOD
+```
+
+Coppers still on GOOD or older stop being offered BAD at their next check (launch, then every
+six hours). Coppers already on BAD see GOOD as older and are offered nothing: step 2 is what
+reaches them. **Don't delete the bad release**: the tap's cask still names its assets by tag
+(`releases/download/vBAD/…`) until step 2's release moves it, and `brew install` would 404.
+
+**2. Release the good commit again, as the next version.** Its commit:
+`gh release view vGOOD -R copper-browser/Copper --json targetCommitish -q .targetCommitish`.
+
+- On Roadrunner, tag it with the next number (`n` one above the highest of any release or tag,
+  BAD's included; today's UTC date) and push the tag:
+
+  ```sh
+  git fetch origin --tags
+  git tag v1.0.<YYYYMMDD>.<n> <good commit> && git push origin v1.0.<YYYYMMDD>.<n>
+  ```
+
+  The tag event runs `release-ci.sh` with `--version` from the tag. A commit that already has a
+  release is skipped only when no version is named or the named one is its own, so a new
+  version on GOOD's commit is published; the commit only has to be one `fork` has moved past.
+  A manual `RELEASE=1` run can't do this: it always releases `fork`'s head. The `tap` step then
+  moves the cask forward to the new version.
+- By hand (no macOS agent): `git checkout --detach <good commit> && release/release-local.sh
+  --again` (the next version, picked as usual; or `--version 1.0.<YYYYMMDD>.<n>` instead of
+  `--again`). It bumps the tap itself; `release/bump-tap.sh <version>` if that step warned.
+
+The re-cut is built with the good commit's own scripts and pipeline file (and still waits on
+Apple's notary queue). Its What's New text is the good commit's `NOTES.md`, i.e. GOOD's notes.
+Check it landed: `releases/latest` names the new version, and a Copper on BAD shows Update
+Copper.
+
+**3. Get `fork` back to good before the next release.** `fork`'s head still has the bad change,
+and the next `RELEASE=1` would ship it again. Revert it on a branch and merge that into `fork`
+(`git revert <bad commits>`, PR with `--base fork`); a fix forward works too. Leave BAD as a
+prerelease; its release text can say why (`gh release edit vBAD --notes-file …`).
+
+**Launch-week freeze.** While Copper is being announced, `fork` ships nothing but fixes: no
+`RELEASE=1` and no release tag without the owner's OK (Collin or Felipe), one fix per release,
+each run through `DRY_RUN=1` first and checked on a real Mac after it lands. Note the last good
+version and its commit before each release, so step 2 is a copy-paste, and keep the Roadrunner
+UI or `gh rr status -R copper-browser/Copper` open while it runs. Merging into `fork` goes on;
+releasing it waits.
+
 ## How a release is signed
 
 - **The certificate.** A **Developer ID Application** certificate of Exowatt Inc's Apple

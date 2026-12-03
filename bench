@@ -414,9 +414,10 @@
                                        render PATH [dark], seen on|off (covered window's pages count as seen),
                                        park on|off (window off every display), minimize on|off
                                        Settings › Privacy's questions (for a picture) and its clears, every jar
-    ./bench about status|feedback|default|copy pairing|clipboard
+    ./bench about status|feedback|default|copy pairing|clipboard|crash-report
                                        Send Feedback's prefilled page, Make default (refused in a test run),
-                                       and where Settings' Copy and Open went in a test world
+                                       where Settings' Copy and Open went in a test world, and the issue
+                                       Report This Crash would open (url, length, title, body)
     ./bench shield [stats|set ads|trackers|cookies|regional|custom on|off|recompile|custom rules TEXT|url URL|clear]
                                        the block lists: each list's rules, cached or compiled and in how many ms
     ./bench shield blocked|pause HOST on|off

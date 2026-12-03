@@ -44,8 +44,20 @@ enum AboutBench {
             return clipboard()
         case "clipboard":
             return clipboard()
+        case "crash-report":
+            // The page Report This Crash would open for the crash About shows.
+            let log = CrashLog.shared
+            guard let crash = log.latest else { return ["error": "no crash kept"] }
+            let url = CrashReportLink.url(for: crash, n: log.position, of: max(log.total, 1))
+            let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+            return [
+                "url": url.absoluteString,
+                "length": url.absoluteString.count,
+                "title": items.first { $0.name == "title" }?.value ?? "",
+                "body": items.first { $0.name == "body" }?.value ?? "",
+            ]
         default:
-            return ["error": "about status|feedback|default|copy pairing|clipboard"]
+            return ["error": "about status|feedback|default|copy pairing|clipboard|crash-report"]
         }
     }
 
