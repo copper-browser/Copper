@@ -73,6 +73,13 @@ esac
 # The build and launch folder: the workspace, which Woodpecker deletes.
 export COPPER_RELEASE_REMOTE_DIR="${COPPER_RELEASE_REMOTE_DIR:-$root/build/release-jobs}"
 if [ "$mode" = publish ]; then
+  # Only a commit whose CI (.woodpecker/ci.yaml, run on its push to fork) passed is published.
+  sha="${CI_COMMIT_SHA:?no CI_COMMIT_SHA}"
+  ci="$(gh api "repos/${CI_REPO:-copper-browser/Copper}/commits/$sha/status" \
+    --jq '[.statuses[] | select(.context == "ci/woodpecker/push/ci") | .state][0] // "missing"')" \
+    || fail "could not read the CI status of $sha from GitHub"
+  [ "$ci" = success ] || fail "CI (ci/woodpecker/push/ci) on $sha is $ci, not success: fix or rerun it first"
+  echo "release-ci: CI on $sha passed"
   if [ -z "${COPPER_RELEASE_OUT:-}" ]; then
     agent_home="$(dscl . -read "/Users/$(id -un)" NFSHomeDirectory 2> /dev/null | awk '{ print $2 }')"
     [ -n "$agent_home" ] && [ -w "$agent_home" ] || fail "no home folder to keep the release's state in; set COPPER_RELEASE_OUT"

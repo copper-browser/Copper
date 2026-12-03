@@ -17,6 +17,10 @@ person's copy of the certificate is involved: the Developer ID `.p12`, the App S
 and the bot's GitHub token are Woodpecker secrets of this repository (`exo_macsign_*`,
 `github_release_token`), handed to the one step that needs them.
 
+A publishing run (a tag or `RELEASE=1`; not a dry run) refuses a commit whose CI isn't green:
+its push to `fork` must have passed `.woodpecker/ci.yaml` (GitHub status `ci/woodpecker/push/ci`).
+Rerun that pipeline if it failed on infra.
+
 | To | Do |
 |---|---|
 | **Publish** fork as the next version | Run a manual pipeline on `fork` with the variable `RELEASE=1` (UI: *copper-browser/Copper › Run pipeline*, branch `fork`, add variable `RELEASE` = `1`) |

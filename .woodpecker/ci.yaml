@@ -1,0 +1,24 @@
+# Roadrunner (Woodpecker, https://cicd.apps.exowatt.com): build and test the Mac app on the macOS
+# agent for every pull request to fork and every push to fork. A release refuses a commit whose
+# push run of this pipeline isn't green (release/release-ci.sh). Script: tools/ci.sh.
+labels:
+  platform: darwin/arm64
+  tier: macos
+when:
+  - event: pull_request
+    branch: fork
+  - event: push
+    branch: fork
+steps:
+  - name: preflight
+    image: bash
+    commands:
+      - bash tools/ci.sh preflight
+  - name: build
+    image: bash
+    commands:
+      - bash tools/ci.sh build
+  - name: test
+    image: bash
+    commands:
+      - bash tools/ci.sh test
