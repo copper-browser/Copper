@@ -12,7 +12,7 @@
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Copper">
 <meta property="og:title" content="Copper. Open source. Bring your own agent.">
-<meta property="og:description" content="A fast Mac browser with an MCP server built in. It works with the agent and subscription you already pay for. Full Arc parity. MIT licensed.">
+<meta property="og:description" content="A fast Mac browser with an MCP server built in. It works with the agent and subscription you already pay for. Arc's spaces, folders, split view, ⌘K and Peek, on WebKit. MIT licensed.">
 <meta property="og:image" content="https://copper.exowatt.com/assets/og.jpg">
 <meta property="og:url" content="https://copper.exowatt.com/">
 <meta property="og:image:width" content="1200">
@@ -20,7 +20,7 @@
 <meta property="og:image:alt" content="The headline, Open source. Bring your own agent., next to a Copper window on Wikipedia with tabs in a copper-coloured sidebar on the left.">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Copper. Open source. Bring your own agent.">
-<meta name="twitter:description" content="A fast Mac browser with an MCP server built in. It works with the agent and subscription you already pay for. Full Arc parity. MIT licensed.">
+<meta name="twitter:description" content="A fast Mac browser with an MCP server built in. It works with the agent and subscription you already pay for. Arc's spaces, folders, split view, ⌘K and Peek, on WebKit. MIT licensed.">
 <meta name="twitter:image" content="https://copper.exowatt.com/assets/og.jpg">
 <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32.png">
 <link rel="icon" type="image/png" sizes="64x64" href="assets/favicon-64.png">
@@ -41,7 +41,7 @@
       "name": "Copper",
       "description": "An open source Mac browser on WebKit with an MCP server built in, so Claude Code, Codex, phi or any MCP client can drive it. Spaces, split view and a command bar like Arc's.",
       "applicationCategory": "BrowserApplication",
-      "operatingSystem": "macOS 14 or later, Windows 10 or 11, Linux",
+      "operatingSystem": "macOS 14 or later on Apple Silicon; Windows 10 or 11 and Linux as previews",
       "softwareVersion": "1.0.20261124.117",
       "url": "https://copper.exowatt.com/",
       "downloadUrl": "https://github.com/copper-browser/Copper/releases/latest",
@@ -67,7 +67,7 @@
         { "@type": "Question", "name": "Is it Safari?", "acceptedAnswer": { "@type": "Answer", "text": "No. Copper uses the WebKit that ships with macOS, the engine Safari uses, with its own window, sidebar and features. It doesn't bundle a copy of Chromium." } },
         { "@type": "Question", "name": "Do Chrome extensions work?", "acceptedAnswer": { "@type": "Answer", "text": "Yes, on macOS 15.4 or later. Paste a Chrome Web Store link, or press Add on the extension's page. It runs on WebKit's own extension engine." } },
         { "@type": "Question", "name": "Coming from Arc?", "acceptedAnswer": { "@type": "Answer", "text": "Flow brings over your Arc spaces, pinned tabs, tab groups, open tabs, bookmarks, history, passwords and extensions with one button." } },
-        { "@type": "Question", "name": "Windows or Linux?", "acceptedAnswer": { "@type": "Answer", "text": "Yes. Copper runs on Windows 10 and 11 (x64 and ARM64) and on Linux (x86_64 and aarch64)." } }
+        { "@type": "Question", "name": "Windows or Linux?", "acceptedAnswer": { "@type": "Answer", "text": "As previews. Copper for Windows 10 and 11 (x64 and ARM64) and for Linux (x86_64 and aarch64) works but has fewer features than the Mac app so far." } }
       ]
     }
   ]
@@ -766,7 +766,7 @@ html:not(.js) .demo { display: none; }
       <div class="hero-copy">
       <p class="quip"><b>Yes</b><span>We made a WebKit browser too. It's open source.</span></p>
       <h1 id="hero-title">Open source. <em>Bring your own agent.</em></h1>
-      <p class="lead">Copper is a fast Mac browser with an MCP server built in. It works with the agent and subscription you already pay for. <strong>Full Arc parity too.</strong></p>
+      <p class="lead">Copper is a fast Mac browser with an MCP server built in. It works with the agent and subscription you already pay for. <strong>And the Arc features you use daily:</strong> spaces, Favorites, folders, split view, ⌘K, Peek, Little Copper and Air Traffic Control.</p>
       <ul class="chips byo" aria-label="Works with"><li>Claude Code</li><li>Codex</li><li>phi</li><li>any MCP client</li></ul>
       <div class="hero-actions">
         <a class="btn" href="#install"><svg aria-hidden="true"><use href="#i-down"/></svg>Download for macOS</a>
@@ -784,7 +784,7 @@ html:not(.js) .demo { display: none; }
         <source media="(max-width: 640px)" srcset="assets/copper-hero-sm-720.webp 720w, assets/copper-hero-sm.webp 1280w" sizes="92vw" width="1280" height="1120">
         <img src="assets/copper-hero-1920.webp" srcset="assets/copper-hero-1280.webp 1280w, assets/copper-hero-1920.webp 1920w" sizes="(max-width: 1100px) 92vw, 56vw" width="1920" height="1200" fetchpriority="high" alt="The Copper window on Wikipedia's article about copper. The sidebar, in the Copper space's animated theme, holds the address and four tabs: Google, Copper on Wikipedia, Mac on apple.com and Hacker News. The three spaces are along the bottom. The page fills the rest of the window and there is no toolbar.">
       </picture>
-      <p class="meta"><span>macOS 14 or later</span><span>Apple Silicon</span><span>Windows &amp; Linux too</span><span>No account</span></p>
+      <p class="meta"><span>macOS 14 or later</span><span>Apple Silicon</span><span>Windows &amp; Linux preview</span><span>No account</span></p>
     </section>
 
     <section class="wrap demo-sec" id="try" aria-labelledby="try-title">
@@ -918,7 +918,7 @@ Jev mode: <span class="ok">on</span>
         <p class="card-note">Every process of the app, idle for 45&nbsp;s with example.com open. Median of 2 runs each.</p>
       </li>
     </ul>
-    <p class="cards-foot">One Mac mini, 18&nbsp;November 2026: Copper&nbsp;1.0.20261117.114 and Polar&nbsp;0.2.12. <a href="benchmarks/">How we measure, and every benchmark</a></p>
+    <p class="cards-foot">One Mac mini, 18&nbsp;November 2026: Copper&nbsp;1.0.20261117.114 and Polar&nbsp;0.2.12. <a href="benchmarks/#polar">This run in full</a>, and <a href="benchmarks/">every benchmark</a> (Safari, Chrome and Ardia too)</p>
   </section>
 
   <section class="sec wrap" id="jev" aria-labelledby="jev-title">
@@ -1190,7 +1190,7 @@ Jev said <span class="ok">DONE</span>, 96% sure
   <section class="sec wrap" id="install" aria-labelledby="install-title">
     <div class="sec-head">
       <h2 id="install-title">Install.</h2>
-      <p>For macOS, Windows and Linux. On a Mac, Copper updates itself. On Windows and Linux, run the install line again to upgrade.</p>
+      <p>For Macs with Apple Silicon, plus Windows and Linux previews. On a Mac, Copper updates itself. On Windows and Linux, run the install line again to upgrade.</p>
     </div>
     <div class="dl-tabs" role="tablist" aria-label="Downloads">
       <button type="button" role="tab" id="dl-tab-here" aria-controls="dl-mac" aria-selected="true">For this Mac</button>
@@ -1244,7 +1244,7 @@ Jev said <span class="ok">DONE</span>, 96% sure
             <span class="dl-seen" id="dl-win-seen" hidden></span>
           </div>
           <p class="dl-other" id="dl-win-other">An ARM PC? <a href="https://github.com/copper-browser/copper-windows/releases/latest/download/CopperSetup-arm64.exe">Download for ARM64</a>, or see <a href="#dl-all" data-dl-all>all downloads</a>.</p>
-          <p>Windows 10 or 11. Setup installs Copper for your account, adds it to the Start menu, and gets Microsoft's WebView2 runtime if the PC doesn't have it yet.</p>
+          <p>A preview: fewer features than the Mac app so far. Windows 10 or 11. Setup installs Copper for your account, adds it to the Start menu, and gets Microsoft's WebView2 runtime if the PC doesn't have it yet.</p>
         </div>
       </div>
     </div>
@@ -1255,7 +1255,7 @@ Jev said <span class="ok">DONE</span>, 96% sure
         <h3>One-line installer <small>Recommended</small></h3>
         <div class="method-body">
           <div class="cmd"><code>curl -fsSL https://github.com/<wbr>copper-browser/<wbr>copper-linux/<wbr>releases/<wbr>latest/<wbr>download/<wbr>install.sh <span class="nw">| sh</span></code><button class="copy" type="button" data-copy="curl -fsSL https://github.com/copper-browser/copper-linux/releases/latest/download/install.sh | sh" aria-label="Copy the Linux install command"><svg class="i-copy" aria-hidden="true"><use href="#i-copy"/></svg><svg class="i-check" aria-hidden="true"><use href="#i-check"/></svg><span>Copy</span></button></div>
-          <p>x86_64 or aarch64. On Ubuntu 24.04+ and Debian 13+ it installs the <code class="inline">.deb</code> with apt, including video codecs. Everywhere else it installs a Flatpak for your user. Run it again to upgrade.</p>
+          <p>A preview: fewer features than the Mac app so far. x86_64 or aarch64. On Ubuntu 24.04+ and Debian 13+ it installs the <code class="inline">.deb</code> with apt, including video codecs. Everywhere else it installs a Flatpak for your user. Run it again to upgrade.</p>
         </div>
       </div>
       <div class="method">
@@ -1290,7 +1290,7 @@ Jev said <span class="ok">DONE</span>, 96% sure
           <a class="btn btn-ghost" href="https://github.com/copper-browser/Copper/releases/latest/download/copper-install.sh">Script</a>
         </li>
       </ul>
-      <h3 class="dl-group">Windows <small>10 or 11 · x64 or ARM64</small></h3>
+      <h3 class="dl-group">Windows <small>Preview · 10 or 11 · x64 or ARM64</small></h3>
       <ul class="dl-list">
         <li class="dl-row">
           <h3>PowerShell<small>Either PC</small></h3>
@@ -1313,7 +1313,7 @@ Jev said <span class="ok">DONE</span>, 96% sure
           <div class="dl-pair"><a class="btn btn-ghost" href="https://github.com/copper-browser/copper-windows/releases/latest/download/copper-windows-x64.zip"><svg aria-hidden="true"><use href="#i-down"/></svg>x64</a><a class="btn btn-ghost" href="https://github.com/copper-browser/copper-windows/releases/latest/download/copper-windows-arm64.zip"><svg aria-hidden="true"><use href="#i-down"/></svg>ARM64</a></div>
         </li>
       </ul>
-      <h3 class="dl-group">Linux <small>x86_64 or aarch64</small></h3>
+      <h3 class="dl-group">Linux <small>Preview · x86_64 or aarch64</small></h3>
       <ul class="dl-list">
         <li class="dl-row">
           <h3>One-line installer<small>Any distribution</small></h3>
@@ -1369,7 +1369,7 @@ Jev said <span class="ok">DONE</span>, 96% sure
       <details class="fold"><summary>Is it Safari?</summary><p>No. Copper uses the WebKit that ships with macOS, the engine Safari uses, with its own window, sidebar and features. It doesn't bundle a copy of Chromium.</p></details>
       <details class="fold"><summary>Do Chrome extensions work?</summary><p>Yes, on macOS 15.4 or later. Paste a Chrome Web Store link, or press Add on the extension's page. It runs on WebKit's own extension engine.</p></details>
       <details class="fold"><summary>Coming from Arc?</summary><p>Flow brings over your Arc spaces, pinned tabs, tab groups, open tabs, bookmarks, history, passwords and extensions with one button. <a href="arc/">Moving from Arc</a></p></details>
-      <details class="fold"><summary>Windows or Linux?</summary><p>Yes. Copper runs on Windows 10 and 11 (x64 and ARM64) and on Linux (x86_64 and aarch64). <a href="#install">Install</a></p></details>
+      <details class="fold"><summary>Windows or Linux?</summary><p>As previews. Copper for Windows 10 and 11 (x64 and ARM64) and for Linux (x86_64 and aarch64) works but has fewer features than the Mac app so far. <a href="#install">Install</a></p></details>
     </div>
   </section>
 
@@ -1413,6 +1413,8 @@ Jev said <span class="ok">DONE</span>, 96% sure
       <li><a href="release-notes/">Changelog</a></li>
       <li><a href="press/">Press kit</a></li>
       <li><a href="privacy/">Privacy</a></li>
+      <li><a href="terms/">Terms</a></li>
+      <li><a href="security/">Security</a></li>
       <li><a href="https://github.com/copper-browser/Copper/issues/new">Report a bug</a></li>
     </ul>
   </div>
@@ -1577,7 +1579,7 @@ Jev said <span class="ok">DONE</span>, 96% sure
       // A phone, a Chromebook, or something unknown: every build, and why.
       var note = $('#dl-note');
       note.hidden = false;
-      note.textContent = (os ? 'This looks like ' + os + '. ' : '') + 'Copper runs on macOS, Windows and Linux. Every build is listed here.';
+      note.textContent = (os ? 'This looks like ' + os + '. ' : '') + 'Copper runs on Apple Silicon Macs, with Windows and Linux previews. Every build is listed here.';
       show(every);
       return;
     }
