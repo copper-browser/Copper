@@ -666,7 +666,7 @@ else
   # The build streams here and into logs/; the mini is shared, so one build at a time.
   # shellcheck disable=SC2029  # the mini's shell expands nothing in it: the paths are quoted
   mini 14400 "nice -n 10 /usr/bin/lockf -t 10800 '$LOCK' bash '$job/build.sh' '$job' '$BUILD_FREE_GB' '$BUILD_FLOOR_GB'" < /dev/null 2>&1 | tee "$logs/build.log"
-  step "Bring the unsigned apps and dSYMs back"
+  step "Bring the unsigned app and dSYM back"
   # Only the bundles; COPYFILE_DISABLE keeps the mini's tar from adding ._ files.
   mini 900 "cd '$job/src/build' && COPYFILE_DISABLE=1 tar -cf - \$(ls -d Copper.app Copper.app.dSYM 2> /dev/null)" \
     | tar -x -C "$built"
