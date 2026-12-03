@@ -143,7 +143,7 @@ struct DriveCard: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             DriveClock(run: run, live: live).fixedSize()
-            // Fork (agent-ux): no Stop here — the live band at the top of the
+            // Fork (agent-ux): no Stop here — the Agents section at the top of the
             // pane has the one Stop, in view however far this has scrolled.
         }
     }
@@ -256,84 +256,7 @@ struct PulseDot: View {
     }
 }
 
-/// The band under the agent pane's header while a run that is not the
-/// pane's own is live: whose, what it is at, for how long, and Stop — in the
-/// driver's colour, always in view however far the conversation has scrolled
-/// past the run's card. A click goes to the card.
-struct DriveLiveStrip: View {
-    let run: Drive.Run
-    @ObservedObject private var drive = Drive.shared
-    @State private var over = false
-
-    var body: some View {
-        let swatch = Drive.colour(for: run.who)
-        HStack(spacing: 8) {
-            Button { Agent.shared.reveal() } label: {
-                // Fork (uichrome): who on one line, what it is at under it,
-                // faded where the band ends (was one line cut with "…");
-                // the clock is secondary, after the task.
-                HStack(spacing: 8) {
-                    PulseDot(colour: swatch.fill, size: 7)
-                    SidePillWords(name: "\(run.who.agent) is driving", task: doing)
-                        .help(doing)
-                    DriveClock(run: run, live: true, muted: true).fixedSize()
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .help("Show the run")
-            DriveStop(help: run.driver == .jev ? "Stop the run (⎋)" : "Take the browser back — its next calls are refused (⎋)") {
-                drive.stop()
-            }
-        }
-        .modifier(DriveBand(swatch: swatch, over: over))
-        .onHover { over = $0 }
-    }
-
-    /// "Read 45 shapes", "Clicking Search" — the band's second line.
-    /// Fork (ui-flows): no call count — the task gets the room (the card
-    /// below still counts).
-    private var doing: String {
-        if let doing = run.cycles.last, doing.ended == nil, let phase = doing.phases.last { return phase.title }
-        return run.thought ?? ""
-    }
-}
-
-/// A caller working beside the live run (an MCP call while Jev drives): one
-/// slimmer line with its own Stop, under the run's band.
-struct DriveHandStrip: View {
-    let hand: Drive.Hand
-    @ObservedObject private var drive = Drive.shared
-    @State private var over = false
-
-    var body: some View {
-        let swatch = Drive.colour(for: hand.who)
-        HStack(spacing: 8) {
-            Button { Agent.shared.reveal() } label: {
-                HStack(spacing: 8) {
-                    PulseDot(colour: swatch.fill, size: 7)
-                    Text(hand.doing.isEmpty ? "\(hand.who.agent) is working" : "\(hand.who.agent) · \(hand.doing)")
-                        .font(.system(size: 11.5, weight: .medium))
-                        .foregroundStyle(Palette.ink)
-                        .lineLimit(1).truncationMode(.tail)
-                    Spacer(minLength: 4)
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .help("Show its card")
-            if drive.canStop(hand) {
-                DriveStop(help: "Take the browser back from \(hand.who.agent) — its next calls are refused (⎋)") {
-                    drive.stop(hand.who.key)
-                }
-            }
-        }
-        .modifier(DriveBand(swatch: swatch, over: over))
-        .onHover { over = $0 }
-    }
-}
-
-/// Fork (agent-ux): the one Stop — the live bands', the pill's over the
+/// Fork (agent-ux): the one Stop — the pill's over the
 /// page — a labelled 24-point capsule with its key, ⎋ (Panes.escape).
 struct DriveStop: View {
     /// ⎋ while something drives this window: the run stops, or the agent
@@ -378,23 +301,6 @@ struct DriveStop: View {
         .onHover { hovering = $0 }
         .help(help)
         .accessibilityLabel("Stop")
-    }
-}
-
-/// A live band's ground: a wash of the driver's colour, a hairline under it.
-private struct DriveBand: ViewModifier {
-    let swatch: Drive.Swatch
-    let over: Bool
-
-    func body(content: Content) -> some View {
-        content
-            .padding(.leading, 16)
-            .padding(.trailing, 8)
-            .padding(.vertical, 4)
-            .frame(minHeight: 34)
-            .background(swatch.fill.opacity(over ? 0.16 : 0.10))
-            .overlay(alignment: .bottom) { Rectangle().fill(Palette.hairline).frame(height: 1) }
-            .animation(Motion.quick, value: over)
     }
 }
 
@@ -820,13 +726,6 @@ struct DrivePill: View {
 
     /// To the driven tab: this window's row, else its space.
     private func jump() {
-        guard elsewhere, let tab else { return Agent.shared.reveal() }
-        if browser.tabs.contains(where: { $0.id == tab.id }) {
-            browser.select(tab)
-        } else if let space = Spaces.shared.spaceID(of: tab) {
-            Spaces.shared.select(space, in: browser, landing: tab.id)
-        } else {
-            Agent.shared.reveal()
-        }
+        guard elsewhere, let tab, AgentsAtWork.go(to: tab, in: browser) else { return Agent.shared.reveal() }
     }
 }

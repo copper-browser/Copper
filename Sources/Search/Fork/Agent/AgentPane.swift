@@ -6,10 +6,10 @@ import SwiftUI
 // Your questions on the right in soft bubbles; the agent's answers full
 // width, as text rather than chat balloons; between them one quiet row for
 // what it did to get there (AgentActivity). When something else drives the
-// page — a Jev run, phi or Claude Code on the loopback server, a linked bot —
-// it arrives here too, as a live card where it happened in the conversation
-// (DriveCard), with its steps and a Stop. There used to be a second pane for
-// that, the driver timeline, and with both open every call showed twice.
+// page — phi or Claude Code on the loopback server, a linked bot, Jev — the
+// Agents section at the top says who, doing what, in which tab, with a Stop
+// each (AgentsAtWork). A Jev run is also a card where it happened in the
+// conversation (DriveCard). The pane only ever opens when the user opens it.
 //
 // Drawn in the sidebar's palette so it reads as part of the window, not a
 // chat app pasted in. No JSON reaches it.
@@ -57,7 +57,7 @@ struct AgentPane: View {
         VStack(spacing: 0) {
             header
             Rectangle().fill(Palette.hairline).frame(height: 1)
-            liveStatus
+            AgentsAtWork(browser: browser) // Fork (agent-pane): who else is at work, and where
             ListenCard(browser: browser)
                 .transition(still ? .identity : .opacity)
             if agent.items.isEmpty && !agent.busy {
@@ -124,30 +124,6 @@ struct AgentPane: View {
         .padding(.leading, 16)
         .padding(.trailing, 8)
         .frame(height: 42)
-    }
-
-    /// Someone other than the pane's own agent at the wheel, said under the
-    /// header for as long as it lasts, wherever the conversation is scrolled:
-    /// the live run first, then any caller working beside it (an MCP call
-    /// alongside a Jev run), each with its own Stop. The pane's own agent has
-    /// the composer's Stop and its shimmering row; a band would say it twice.
-    @ViewBuilder
-    private var liveStatus: some View {
-        let run = drive.live ? drive.run.flatMap { $0.driver == .pane ? nil : $0 } : nil
-        let now = Date()
-        let beside = drive.hands.values
-            .filter { hand in
-                hand.driver != .pane && hand.who.key != run?.who.key
-                    && (hand.busy || (hand.until.map { $0 > now } ?? false))
-            }
-            .sorted { $0.since < $1.since }
-        if run != nil || !beside.isEmpty {
-            VStack(spacing: 0) {
-                if let run { DriveLiveStrip(run: run) }
-                ForEach(beside) { DriveHandStrip(hand: $0) }
-            }
-            .transition(.move(edge: .top).combined(with: .opacity))
-        }
     }
 
     /// The model, as a pill: which tier, and the menu to change it.

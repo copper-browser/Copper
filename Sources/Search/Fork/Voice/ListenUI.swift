@@ -3,7 +3,7 @@ import SwiftUI
 
 // Listen in the ⌘E pane (Listen.swift): the door in the header, the card
 // pinned under it, and the composer's "Live transcript" chip. Drawn like the
-// pane's live bands (DriveLiveStrip): a quiet wash, a hairline, small capsule
+// pane's quiet bands: a wash, a hairline, small capsule
 // controls — no waveform, no glow, no chat bubbles. Words are shown here and
 // nowhere else in the pane; the chat stays the chat.
 

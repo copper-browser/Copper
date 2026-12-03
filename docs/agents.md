@@ -106,7 +106,7 @@ pages paint, rAF runs, screenshots are real and clicks go in as trusted
 events, without the user's window, keyboard or app focus moving. Choosing the
 tab shows it the ordinary way; five minutes after the agent's last call it is
 an ordinary background tab again (and may sleep). Calls never bring a window
-forward; the pane opens itself only for work on the page on screen.
+forward, and never open the agent pane: only you open it.
 
 | tool | does |
 |---|---|
@@ -485,24 +485,27 @@ agents`), or the agent in Copper's own pane.
   just inside its edge; over any other tab the pill names the driven one
   (*Jev · on Google Flights*) and a click goes to it. The dot is solid while a
   call is in flight and breathes while the driver thinks between calls. While
-  the agent pane is open its live band says the same, so the pill steps
+  the agent pane is open its Agents section says the same, so the pill steps
   aside. Both go when the driver lets go.
-- **The driver's card** in the agent pane (⌥⌘J, ⌘K › *Driver Timeline*, or
-  click the pill — the pane opens by itself when a run begins). There is one
-  pane beside the page, the agent's (⌘E), and a run lands in its
-  conversation as a live card: who (*phi · monkey board · Personal*, *Jev ·
-  for Claude Code*), the goal, the latest thing the driver said about what it
-  is doing, its last few steps in words — *Read 45 shapes on Personal*,
-  *Clicking Fit to screen*, a failed call in red as a sentence (*Changing the
-  canvas didn't work*) — with the time each took and a ticking clock; the
-  one Stop is on the live band above the conversation. *Details* (there
-  whenever a step failed, with the tool's own error) opens the whole
-  timeline: every cycle numbered, each phase with its time, the operation
-  chip and what it came to (*CLICK → page changed*), how sure Jev was and the
-  moves it was offered. A finished run's card stays where it happened, with
-  how it ended (*Done — Found 3 under $300*, *Stopped by you*). A Jev run the
-  pane's own agent starts with `jev_run` is no card: its moves nest under that
-  step in the agent's activity row (below).
+- **The Agents section** at the top of the agent pane (⌘E, ⌥⌘J, ⌘K ›
+  *Driver Timeline*, or click the pill). Nothing an agent does opens the
+  pane; only you do. While any outside hand is out it says how many are at
+  it (*3 working*, *2 working · 1 idle*), then one row per agent session:
+  its name and thread (*Claude Code · Fix the agent pane*), what it is doing
+  now in words (*Reading the page*, *Clicking Sign in*, *Opening github.com*,
+  or Jev's goal), the tab it is in (icon and title; a click goes there), and
+  *Working · 2 min* or *Idle · 14 s*, with Stop. An agent is working while a
+  call is out or within 10 s of its last one; a row goes 30 s after the last.
+  The pane's own agent is not listed; its conversation tells its story. An
+  outside agent's calls are no longer cards in the conversation. A Jev run
+  still is: who, the goal, its last few steps in words, a ticking clock;
+  *Details* (there whenever a step failed, with the tool's own error) opens
+  the whole timeline: every cycle numbered, each phase with its time, the
+  operation chip and what it came to (*CLICK → page changed*), how sure Jev
+  was and the moves it was offered. A finished run's card stays where it
+  happened, with how it ended (*Done — Found 3 under $300*, *Stopped by you*).
+  A Jev run the pane's own agent starts with `jev_run` is no card: its moves
+  nest under that step in the agent's activity row (below).
 - **On the page**, the same trail Jev draws: the element about to be clicked
   or typed into is outlined and named, a pointer glides to it, a numbered
   dot marks the press, the typed value rises beside the field (masked when
@@ -511,13 +514,12 @@ agents`), or the agent in Copper's own pane.
   window (before the page has it) — takes the browser back. A Jev
   run ends before its next action. An agent's next tool calls are refused for
   30 s with *Stopped by the user in Copper: they took the browser back. Do not
-  retry; tell them what you were doing and wait…* — the refused attempts show
-  in the card — and *Let it back in* on the card's footer ends the refusal
-  early.
+  retry; tell them what you were doing and wait…*; a Jev card's *Let it back
+  in* ends the refusal early.
 
 **`reason`.** Every `browser_*` tool takes an optional `reason` string: one
 short sentence on what the agent is doing and why. It is never acted on; it
-is shown to the user on the driver's card, over the calls that follow. The server's
+is shown to the user on a Jev run's card, over the calls that follow. The server's
 `instructions` ask agents to pass it on each call, together with `element`
 (Playwright's own human-readable element description) for anything they click
 or type into — those two are what the rows are made of. The agent in the

@@ -261,7 +261,8 @@ final class Agent: ObservableObject {
     /// Drive moved on to another run, or put one away. Called from Drive's
     /// own `run` as its id changes, so no run can slip past the transcript.
     func driveChanged(from old: Drive.Run?, to new: Drive.Run?) {
-        if let old, items.contains(where: { $0.run == old.id }) { kept[old.id] = old }
+        // A run whose call has not answered is kept too, card or none, so the late answer lands.
+        if let old, items.contains(where: { $0.run == old.id }) || old.cycles.contains(where: { $0.outcome == nil }) { kept[old.id] = old }
         guard let new, new.driver != .pane else { return }
         // Jev on this agent's behalf: the step that asked for it carries it.
         if new.who.key == Agent.jevKey,
@@ -269,6 +270,10 @@ final class Agent: ObservableObject {
             items[step].run = new.id
             return
         }
+        // Fork (agent-pane): an outside agent or bot gets no card — with three
+        // at once every call was a card of its own. The Agents section at the
+        // pane's top (AgentsAtWork) says who is doing what, live.
+        guard new.driver == .jev else { return }
         items.append(Item(kind: .drive, text: new.goal, title: new.driver.name, run: new.id))
     }
 
@@ -276,7 +281,7 @@ final class Agent: ObservableObject {
     /// Completions can also update a run that another caller already archived.
     func record(_ run: Drive.Run) {
         if !items.contains(where: { $0.run == run.id }) { driveChanged(from: nil, to: run) }
-        kept[run.id] = run
+        kept[run.id] = run // kept even without a card: its call's `ended` finds it here
     }
 
     func stopRecorded(_ key: String) {

@@ -194,7 +194,7 @@ struct DriveSlot: View {
         let onShown = drive.live && drive.run.map { shown.contains($0.tabID) } == true
         VStack(spacing: 0) {
             if agent.open || browser.folded {
-                EmptyView() // the pane's live band has the Stop; folded, the page has the pill
+                EmptyView() // the pane's Agents section has the Stop; folded, the page has the pill
             } else if !here.isEmpty {
                 HandBar(tabs: shown, stacked: true).padding(.horizontal, SideBar.inset).padding(.top, 6).transition(.opacity)
             } else if drive.live {

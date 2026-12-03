@@ -33,8 +33,8 @@ final class Drive: ObservableObject {
     @Published private(set) var live = false
     /// A call is in flight right now. Between calls a live driver is thinking.
     @Published private(set) var busy = false
-    /// The pane beside the page, which is the agent's: a run is a card in
-    /// its conversation. Set true when a run begins; the user may close it.
+    /// The pane beside the page, which is the agent's. Only the user opens it
+    /// (⌘E, ⌥⌘J, the pill, the menus): no driver's work ever does.
     var paneOpen: Bool {
         get { Agent.shared.open }
         set { if newValue { Agent.shared.reveal() } else { Agent.shared.open = false } }
@@ -165,8 +165,7 @@ final class Drive: ObservableObject {
 
     // MARK: - lifecycle (Jev and shared)
 
-    /// A fresh run. The pane opens itself; a stop asked for during the last
-    /// one does not carry over.
+    /// A fresh run. A stop asked for during the last one does not carry over.
     /// A Jev run wears the name of the thread whose tool call started it.
     func begin(goal: String, tab: Tab) { begin(driver: .jev, goal: goal, tab: tab, who: .jev(for: DriveCaller.who)) }
 
@@ -179,10 +178,8 @@ final class Drive: ObservableObject {
                   thought: nil, thoughtAt: nil)
         stopRequested = false
         live = true
-        // The pane comes up for work on the page you are looking at. Work in
-        // a background tab stays out of your way: its row wears the agent's
-        // badge, and the pane is there if you open it.
-        if AgentTabs.onScreen(tab), !AgentTabs.behind { paneOpen = true }
+        // Fork (agent-pane): the pane never opens itself; the user opens it.
+        // The tab's badge and the pill say who is driving meanwhile.
         touch(who, driver: driver, tab: tab?.id, doing: goal.isEmpty ? nil : goal, busy: driver == .jev)
     }
 
@@ -396,7 +393,6 @@ final class Drive: ObservableObject {
                 self.run?.ended = nil
                 self.run?.note = ""
                 live = true
-                if AgentTabs.onScreen(tab), !AgentTabs.behind { paneOpen = true }
             } else {
                 begin(driver: driver, tab: tab, who: who)
             }
