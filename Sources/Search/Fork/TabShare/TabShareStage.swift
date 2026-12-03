@@ -22,7 +22,7 @@ import WebKit
 // background window's page, visible and unfocused, as in any browser.
 @MainActor
 enum TabShareStage {
-    final class Window: NSPanel {
+    final class Window: ParkedPanel {
         override var canBecomeKey: Bool { false }
         override var canBecomeMain: Bool { false }
     }

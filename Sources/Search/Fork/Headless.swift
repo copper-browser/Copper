@@ -263,6 +263,23 @@ enum Parking {
     }
 }
 
+/// A window that lives outside every display: Backstage, a shared tab's stage,
+/// SpaceWarm's room. AppKit moves any window on no screen back onto one when
+/// the screens change, and going into or out of a full-screen Copper Space
+/// counts (the menu bar comes and goes): an agent's page was drawn on your
+/// display on every such switch, until the next sweep moved it back. A frame
+/// that would land on a display goes outside them instead.
+class ParkedPanel: NSPanel {
+    override func setFrame(_ frame: NSRect, display: Bool) { super.setFrame(Self.parked(frame), display: display) }
+    // AppKit's own pull comes this way (-[NSWindow _adjustWindowToScreen]).
+    override func setFrame(_ frame: NSRect, display: Bool, animate: Bool) { super.setFrame(Self.parked(frame), display: display, animate: animate) }
+    override func constrainFrameRect(_ frame: NSRect, to screen: NSScreen?) -> NSRect { frame }
+
+    static func parked(_ frame: NSRect) -> NSRect {
+        Parking.intersectsAScreen(frame) ? NSRect(origin: Parking.origin(for: frame.size), size: frame.size) : frame
+    }
+}
+
 // MARK: - interception
 
 private enum Swizzles {

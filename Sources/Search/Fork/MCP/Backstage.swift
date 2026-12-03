@@ -251,7 +251,7 @@ final class Backstage {
     /// "a window is showing" — so AppKit opened nothing — and, up before the
     /// launch had decided on its first window, stopped that window from
     /// opening at all (Fork/LaunchWatchdog.swift).
-    final class Window: NSPanel {
+    final class Window: ParkedPanel {
         override var isKeyWindow: Bool { true }
         override var canBecomeKey: Bool { false }
         override var canBecomeMain: Bool { false }

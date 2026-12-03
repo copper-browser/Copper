@@ -245,7 +245,7 @@ enum SpaceWarm {
 @MainActor
 enum Room {
     /// The room's class: a panel (see `make`).
-    final class Panel: NSPanel {}
+    final class Panel: ParkedPanel {}
 
     private static var window: NSWindow?
     private static var parked = Set<ObjectIdentifier>()
