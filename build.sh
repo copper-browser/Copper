@@ -158,6 +158,11 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
   <key>NSHumanReadableCopyright</key><string>© Collin Rijock and Felipe Arce.</string>
   <key>NSHighResolutionCapable</key><true/>
+  <!-- Handoff: the page in front is offered to an iPhone or another Mac, and a
+       page handed over lands here (Fork/PageHandoff.swift). Chrome and Arc
+       declare the same type; without it macOS leaves the app out. -->
+  <key>NSUserActivityTypes</key>
+  <array><string>NSUserActivityTypeBrowsingWeb</string></array>
   <!-- AppleScript: windows, tabs, execute javascript (Fork/Copper.sdef). -->
   <key>NSAppleScriptEnabled</key><true/>
   <key>OSAScriptingDefinition</key><string>Copper.sdef</string>

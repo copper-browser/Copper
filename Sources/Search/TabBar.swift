@@ -773,6 +773,7 @@ struct TabMenu: View {
             browser.copyAddress()
         }
         .disabled(tab.isBlank)
+        if let url = tab.address { ShareLink("Share", item: CleanLinks.strip(url)) } // Fork (page-tools): the Mac's share services, as Safari's tab menu has them
         Divider()
         Button("Close Tab", action: close)
         Button("Close Other Tabs") { browser.closeOthers(but: tab) }
