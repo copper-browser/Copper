@@ -1887,7 +1887,9 @@ final class Browser: NSObject {
         guard gone else {
             guard awayFloated, now || (NSApp.isActive && Windows.window(of: self)?.occlusionState.contains(.visible) == true) else { return }
             awayFloated = false
-            if let id = floating, id == activeID { land() }
+            if let id = floating, id == activeID, let tab = active {
+                FloatFit.unfloat(tab.web) { [weak self] in if self?.floating == id { self?.land() } } // Fork (float-land)
+            }
             return
         }
         if now { liftAway(now: true) } else { DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in self?.liftAway(now: false) } }

@@ -244,6 +244,7 @@ final class StageView: NSView {
     /// switch back and forth inside a second swaps in one frame.
     static func holds(_ page: NSView) -> Bool {
         guard let web = page as? PageView, !web.unpainted else { return false }
+        if FloatFit.landing(web) { return true } // Fork (float-land): its last picture is the floated layout
         return SpaceSlide.shared.moving || ProcessInfo.processInfo.systemUptime - web.outSince >= 1
     }
 

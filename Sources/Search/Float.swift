@@ -82,10 +82,7 @@ final class Float {
         // inside it instead of sizing the window. It comes back on landing.
         (page as? WKWebView)?.allowsMagnification = false
 
-        page.removeFromSuperview()
-        page.frame = ground.bounds
-        page.autoresizingMask = [.width, .height]
-        ground.addSubview(page)
+        ground.addSubview(FloatFit(page, frame: ground.bounds)) // Fork (float-land): at its tab's size, scaled (Fork/FloatLand.swift)
 
         let controls = Controls(frame: ground.bounds)
         controls.autoresizingMask = [.width, .height]
@@ -113,7 +110,7 @@ final class Float {
                 // and rather than hunt every path that could, this makes it
                 // impossible for the empty black rectangle to outlive it by
                 // more than half a second.
-                if self.page?.superview !== ground {
+                if self.page?.superview?.superview !== ground { // Fork (float-land): inside FloatFit
                     self.onClose?()
                     return
                 }
@@ -133,6 +130,7 @@ final class Float {
         ticker?.invalidate()
         ticker = nil
         (page as? WKWebView)?.allowsMagnification = true
+        FloatFit.landed = page // Fork (float-land)
         page?.removeFromSuperview()
         page = nil
         controls = nil
@@ -533,6 +531,8 @@ enum Isolate {
         'html.office-floating [data-office-float]::-webkit-media-controls {',
         'display:none !important}'
       ].join('');
+      // Fork (float-land): where the page was, for landing — WebKit can scroll it while it is out.
+      if (!document.documentElement.classList.contains('office-floating')) window.__officeFloatAt = [scrollX, scrollY];
       document.documentElement.classList.add('office-floating');
 
       // The mark has to be defended.
@@ -621,6 +621,7 @@ enum Isolate {
       clearInterval(window.__officeFloatWatch);
       window.__officeFloatWatch = null;
       document.documentElement.classList.remove('office-floating');
+      if (window.__officeFloatAt) { window.scrollTo(window.__officeFloatAt[0], window.__officeFloatAt[1]); window.__officeFloatAt = null; } // Fork (float-land)
       var sheet = document.getElementById('office-float');
       if (sheet) sheet.textContent = '';
       var video = document.querySelector('[data-office-float]');

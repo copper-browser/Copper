@@ -439,6 +439,10 @@
                                        the sidebar's mini player (a tab you left that plays): what it shows,
                                        play/pause, ±N s, put it away, go to the tab; away/back = the window was
                                        left (the video floats) / came back (it lands)
+    ./bench player land [tab|back|button] | landed
+                                       time a floating video coming home (its tab picked, Copper back, the
+                                       little window's ↗): attach, first frame, settled size, frame gaps,
+                                       film jumps, pauses; `landed` reads it 2 s later
     ./bench split [ID [left|right|top|bottom]|off]
                                        split the stage with tab ID at that edge, or add it as one more pane
                                        (up to three; toggle with none) → panes, stacked, shares, frames

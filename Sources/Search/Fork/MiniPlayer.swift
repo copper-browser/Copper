@@ -150,6 +150,8 @@ final class MiniPlayer: ObservableObject {
         case "go": if let tab = player.tab { browser.select(tab) }
         case "away": browser.away(true, now: true)
         case "back": browser.away(false, now: true)
+        case "land": return FloatLand.start(arg.isEmpty ? "tab" : arg, in: browser) // Fork (float-land)
+        case "landed": return FloatLand.result()
         default: break
         }
         let now = player.now
