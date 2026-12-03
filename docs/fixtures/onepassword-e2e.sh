@@ -96,8 +96,10 @@ path = sys.argv[1]
 text = open(path, encoding="utf-8").read()
 old = 'console.error("[Background]",`${a} Error handling request: ${v(m)}`)'
 new = '(setTimeout(()=>{throw new Error("UNREDACTED "+String(m&&(m.message||m))+" "+(()=>{try{return JSON.stringify(m)}catch(e){return ""}})())},0),' + old + ')'
-if text.count(old) != 1: sys.exit(1)
-text = text.replace(old, new)
+# Each change on its own: a 1Password whose wording moved still gets the rest.
+unredacted = text.count(old) == 1
+if unredacted:
+    text = text.replace(old, new)
 # What the partner-browser request's port is handed, word for word (step 6).
 port = 'onMessage=e=>{let t=e;if("callbackId"in t.content)'
 if text.count(port) == 1:
@@ -105,6 +107,7 @@ if text.count(port) == 1:
 # A message answered only after ms milliseconds (step 7).
 text += '\nchrome.runtime.onMessage.addListener((m, s, reply) => { if (!m || m.copperSlow !== true) return; setTimeout(() => reply({ late: true }), m.ms || 40000); return true; });\n'
 open(path, "w", encoding="utf-8").write(text)
+sys.exit(0 if unredacted else 1)
 PY
 
 defaults write "com.collinrijock.copper.test.$world" bench -bool true

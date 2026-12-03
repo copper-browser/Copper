@@ -192,21 +192,41 @@ enum ExtensionShims {
       const chrome = root.chrome || root.browser;
       if (!chrome || root.__searchShim) return;
       Object.defineProperty(root, "__searchShim", { value: true });
+      // Chrome has had Symbol.dispose and Symbol.asyncDispose since 134;
+      // this WebKit doesn't. Code compiled for `using` checks for them and
+      // throws, and a class that names its `[Symbol.dispose]()` method
+      // gets one called "undefined" instead. Bitwarden's vault code does
+      // both, so its sign-in stopped half way. Defined before the
+      // extension's own code runs, as Chrome's are.
+      for (const name of ["dispose", "asyncDispose"]) {
+        if (typeof Symbol[name] !== "symbol") {
+          try { Object.defineProperty(Symbol, name, { value: Symbol("Symbol." + name) }); } catch (e) {}
+        }
+      }
       // WebKit finds a page's extension APIs through the `chrome` and
       // `browser` globals when it delivers an event. A sandbox that locks
       // every global away (MetaMask's LavaMoat) cuts it off: nothing arrives
       // any more. Made fixed accessors, they can't be taken away, and code
-      // that assigns its own polyfill to them still can.
+      // that assigns its own polyfill to them still can — but never both:
+      // WebKit takes only its own object there (`browser` first, then
+      // `chrome`), and with neither left a page hears no event at all, not
+      // one storage change or message (Bitwarden's popup never learnt it
+      // had signed in). The background is reached another way and keeps
+      // hearing, which is why only pages went deaf.
+      const own = { browser: root.browser, chrome: root.chrome };
+      const current = {};
       for (const key of ["browser", "chrome"]) {
         const d = Object.getOwnPropertyDescriptor(root, key);
         if (!d || !d.configurable) continue;
         let value = root[key];
+        current[key] = () => value;
+        const other = key === "browser" ? "chrome" : "browser";
         // A replacement that hides the APIs — a Proxy some extensions put
         // there to keep them from other code (Proton Pass) — would hide them
         // from WebKit too, and nothing would reach the extension again. A
         // replacement that still carries them is taken.
         const carries = (v) => { try { return !!(v && v.runtime && v.runtime.id); } catch (e) { return false; } };
-        try { Object.defineProperty(root, key, { configurable: false, enumerable: d.enumerable, get: () => value, set: (v) => { if (carries(v)) value = v; } }); } catch (e) {}
+        try { Object.defineProperty(root, key, { configurable: false, enumerable: d.enumerable, get: () => value, set: (v) => { if (carries(v) && (v === own[key] || !current[other] || current[other]() === own[other])) value = v; } }); } catch (e) {}
       }
       // On a web page this is a content script: only Chrome's behaviour is
       // mended there, no API that Chrome doesn't give content scripts either.
@@ -846,9 +866,9 @@ enum ExtensionShims {
             Object.defineProperty(ownExtension, "getViews", { value: views, configurable: true, writable: true, enumerable: true });
             const ownChrome = Object.create(chrome);
             Object.defineProperty(ownChrome, "extension", { value: ownExtension, configurable: true, writable: true, enumerable: true });
-            for (const key of ["chrome", "browser"]) {
-              try { if (root[key] === chrome) root[key] = ownChrome; } catch (e) {}
-            }
+            // `chrome` only: `browser` stays WebKit's, the one WebKit
+            // delivers the popup's events through (see the top).
+            try { if (root.chrome === chrome) root.chrome = ownChrome; } catch (e) {}
           }
         }
       }

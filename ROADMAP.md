@@ -12,7 +12,7 @@ don't build it twice.
 ## Now — fixes for the next update
 
 - [ ] **Tab moves between a page's fields**, as it does everywhere else; ⌃Tab and ⌃⇧Tab switch tabs. Today Tab walks the tabs, even in a form. *(X)*
-- [ ] **Password managers**: Bitwarden goes blank after signing in, and 1Password won't sign in. *(X, several)*
+- [ ] **Password managers**: 1Password won't sign in. *(X, several)* Bitwarden's sign-in is fixed (its popup heard no events; Symbol.dispose); 1Password's popup had the same deafness, its sign-in still needs a real account to check.
 - [ ] **⌘1–⌘9 reach the right tab**, pinned ones included, on every keyboard layout. *(X, several)*
 - [ ] **Dragging tabs to reorder them** in the row across the top. *(X)*
 - [ ] **A double-click on the title bar fills the screen** from anywhere along the top, in both layouts. *(X)*
