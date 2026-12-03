@@ -2,9 +2,9 @@
 # Stamp the release version into a built Copper.app, sign it with Exowatt's
 # Developer ID, notarize it, staple the ticket, and zip it.
 #
-#   release/package-app.sh <path/to/Copper.app> <version> <out-dir> [arm64|x86_64]
+#   release/package-app.sh <path/to/Copper.app> <version> <out-dir> [arm64]
 #
-# Writes to <out-dir>, for <arch> (default arm64, the CPU the binary must be):
+# Writes to <out-dir>, for <arch> (arm64, the only CPU Copper ships for):
 #   copper-<version>-macos-<arch>.zip          ditto --keepParent archive (stapled app)
 #   copper-<version>-macos-<arch>.zip.sha256   "<hex>  <zip name>" (shasum format)
 #   copper-<version>-macos-<arch>.dmg          the stapled app beside /Applications,
@@ -79,7 +79,7 @@
 # without credentials; a release refuses such a bundle.
 set -euo pipefail
 
-app="${1:?usage: package-app.sh <Copper.app> <version> <out-dir> [arm64|x86_64]}"
+app="${1:?usage: package-app.sh <Copper.app> <version> <out-dir> [arm64]}"
 version="${2:?version}"
 out="${3:?out-dir}"
 arch="${4:-arm64}"
@@ -93,8 +93,8 @@ case "$version" in
   *) fail "version must look like 1.0.20260924.3, got: $version" ;;
 esac
 case "$arch" in
-  arm64 | x86_64) ;;
-  *) fail "arch must be arm64 or x86_64, got: $arch" ;;
+  arm64) ;;
+  *) fail "arch must be arm64 (Copper is Apple Silicon only), got: $arch" ;;
 esac
 # The zip's name promises a CPU; the binary inside has to keep it.
 built="$(lipo -archs "$app/Contents/MacOS/Copper")"

@@ -12,10 +12,6 @@
 #   ./build.sh release dmg     + build/Copper.dmg and build/Copper.zip, signed
 #                                with Developer ID if there is one in the keychain
 #   ./build.sh release ship    + both notarised, the DMG stapled
-#   COPPER_ARCH=x86_64 ./build.sh release app
-#                              the Intel app, cross-built on Apple Silicon, in
-#                                build/x86_64/ beside the arm64 one: a release
-#                                carries both (release/release-local.sh)
 #
 # Same shape as the one next door: SwiftPM builds the executable, and a macOS
 # app bundle is just a folder with a plist and the binary in the right place.
@@ -44,14 +40,6 @@ cd "$(dirname "$0")"
 CONFIG="${1:-release}"
 STEP="${2:-app}"
 APP="build/Copper.app"
-# Fork (intel): another CPU's app gets a folder of its own, so building it
-# never replaces this Mac's. Only the app step: the disk image and the ZIP
-# are this Mac's alone.
-ARCH="${COPPER_ARCH:-}"
-if [ -n "$ARCH" ]; then
-  [ "$STEP" = app ] || { echo "COPPER_ARCH builds the app step only" >&2; exit 1; }
-  APP="build/$ARCH/Copper.app"
-fi
 NAME="Copper"
 VERSION="$(tr -d '[:space:]' < VERSION)"
 # A build number that only ever goes up, so the updater can tell newer from
@@ -90,15 +78,8 @@ fi
 # of installed. The oldest macOS it runs on stays $MINIMUM.
 SDK_VERSION="$(xcrun --sdk macosx --show-sdk-version)"
 STAMP=(-Xlinker -platform_version -Xlinker macos -Xlinker "$MINIMUM" -Xlinker "$SDK_VERSION")
-if [ -n "$ARCH" ]; then
-  # The oldest macOS goes into the triple too, as it is in the plist.
-  swift build -c "$CONFIG" --triple "$ARCH-apple-macosx$MINIMUM" "${STAMP[@]}"
-  # Where depends on the build system SwiftPM picked for the triple, so ask.
-  PRODUCTS="$(swift build -c "$CONFIG" --triple "$ARCH-apple-macosx$MINIMUM" "${STAMP[@]}" --show-bin-path)"
-else
-  swift build -c "$CONFIG" "${STAMP[@]}"
-  PRODUCTS=".build/$CONFIG"
-fi
+swift build -c "$CONFIG" "${STAMP[@]}"
+PRODUCTS=".build/$CONFIG"
 BINARY="$PRODUCTS/Search"
 
 rm -rf "$APP"

@@ -71,6 +71,9 @@ out="$(cd "$work/tap" && node scripts/bump.mjs \
   --manifest "https://github.com/$REPO/releases/download/$tag/copper-version.json" --out "$CASK")"
 printf '%s\n' "$out" | sed 's/^/    /'
 [ "$(printf '%s\n' "$out" | sed -n 's/^version=//p')" = "$version" ] || fail "the renderer did not render $version"
+# Copper is Apple Silicon only: the cask must say so and name no Intel build.
+{ grep -q '^  depends_on arch: :arm64$' "$work/tap/$CASK" && ! grep -qiE 'intel|x86_64' "$work/tap/$CASK"; } \
+  || fail "the rendered cask is not Apple Silicon only (the tap's scripts/render-cask.mjs at main must be)"
 if [ "$(printf '%s\n' "$out" | sed -n 's/^changed=//p')" != true ]; then
   say "the cask is already $version's; nothing to commit"
   exit 0

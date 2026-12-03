@@ -784,7 +784,7 @@ html:not(.js) .demo { display: none; }
         <source media="(max-width: 640px)" srcset="assets/copper-hero-sm-720.webp 720w, assets/copper-hero-sm.webp 1280w" sizes="92vw" width="1280" height="1120">
         <img src="assets/copper-hero-1920.webp" srcset="assets/copper-hero-1280.webp 1280w, assets/copper-hero-1920.webp 1920w" sizes="(max-width: 1100px) 92vw, 56vw" width="1920" height="1200" fetchpriority="high" alt="The Copper window on Wikipedia's article about copper. The sidebar, in the Copper space's animated theme, holds the address and four tabs: Google, Copper on Wikipedia, Mac on apple.com and Hacker News. The three spaces are along the bottom. The page fills the rest of the window and there is no toolbar.">
       </picture>
-      <p class="meta"><span>macOS 14 or later</span><span>Apple Silicon &amp; Intel</span><span>Windows &amp; Linux too</span><span>No account</span></p>
+      <p class="meta"><span>macOS 14 or later</span><span>Apple Silicon</span><span>Windows &amp; Linux too</span><span>No account</span></p>
     </section>
 
     <section class="wrap demo-sec" id="try" aria-labelledby="try-title">
@@ -1220,7 +1220,7 @@ Jev said <span class="ok">DONE</span>, 96% sure
             <a class="btn" id="dl-main" href="https://github.com/copper-browser/Copper/releases/latest/download/copper-macos-arm64.zip"><svg aria-hidden="true"><use href="#i-down"/></svg><span>Download for Apple Silicon</span></a>
             <span class="dl-seen" id="dl-seen" hidden></span>
           </div>
-          <p class="dl-other" id="dl-other">Intel Mac? <a href="https://github.com/copper-browser/Copper/releases/latest/download/copper-macos-x86_64.zip">Download for Intel</a>, or see <a href="#dl-all" data-dl-all>all downloads</a>.</p>
+          <p class="dl-other" id="dl-other">For Macs with Apple Silicon (M1 or later). See <a href="#dl-all" data-dl-all>all downloads</a>.</p>
           <p>Unzip it and drag Copper.app to Applications.</p>
           <p>Copper is signed with its Developer ID and notarized by Apple, so it opens like any Mac app.</p>
         </div>
@@ -1279,19 +1279,14 @@ Jev said <span class="ok">DONE</span>, 96% sure
           <p><code class="inline">copper-macos-arm64.zip</code></p>
           <a class="btn" href="https://github.com/copper-browser/Copper/releases/latest/download/copper-macos-arm64.zip"><svg aria-hidden="true"><use href="#i-down"/></svg>Download</a>
         </li>
-        <li class="dl-row" data-pick="mac-x86_64">
-          <h3>Intel<small>Intel Macs</small></h3>
-          <p><code class="inline">copper-macos-x86_64.zip</code></p>
-          <a class="btn" href="https://github.com/copper-browser/Copper/releases/latest/download/copper-macos-x86_64.zip"><svg aria-hidden="true"><use href="#i-down"/></svg>Download</a>
-        </li>
         <li class="dl-row">
-          <h3>Homebrew<small>Either Mac</small></h3>
-          <p>Picks the build for your Mac: <code class="inline">brew install --cask copper-browser/copper/copper</code></p>
+          <h3>Homebrew<small>Apple Silicon</small></h3>
+          <p><code class="inline">brew install --cask copper-browser/copper/copper</code></p>
           <a class="btn btn-ghost" href="https://github.com/copper-browser/homebrew-copper">Tap</a>
         </li>
         <li class="dl-row">
-          <h3>One-line installer<small>Either Mac</small></h3>
-          <p>Picks the build for your Mac: <code class="inline">curl -fsSL https://github.com/copper-browser/Copper/releases/latest/download/copper-install.sh | sh</code></p>
+          <h3>One-line installer<small>Apple Silicon</small></h3>
+          <p><code class="inline">curl -fsSL https://github.com/copper-browser/Copper/releases/latest/download/copper-install.sh | sh</code></p>
           <a class="btn btn-ghost" href="https://github.com/copper-browser/Copper/releases/latest/download/copper-install.sh">Script</a>
         </li>
       </ul>
@@ -1488,7 +1483,6 @@ Jev said <span class="ok">DONE</span>, 96% sure
     if (!tabs.length) return;
     var here = tabs[0], every = tabs[1];
     var feeds = {
-      mac: 'https://github.com/copper-browser/Copper/releases/latest/download/',
       win: 'https://github.com/copper-browser/copper-windows/releases/latest/download/',
       linux: 'https://github.com/copper-browser/copper-linux/releases/latest/download/'
     };
@@ -1588,15 +1582,12 @@ Jev said <span class="ok">DONE</span>, 96% sure
       return;
     }
 
-    /* A Mac: Apple Silicon or Intel. */
-    var names = { arm64: 'Apple Silicon', x86_64: 'Intel' };
+    /* A Mac: Copper is Apple Silicon only, and an Intel Mac is told so. */
     function pick(arch, sure) {
-      var main = $('#dl-main'), alt = arch === 'arm64' ? 'x86_64' : 'arm64';
-      main.href = feeds.mac + 'copper-macos-' + arch + '.zip';
-      $('span', main).textContent = 'Download for ' + names[arch];
-      other('#dl-other', alt === 'x86_64' ? 'Intel Mac?' : 'Apple Silicon Mac?', [[feeds.mac + 'copper-macos-' + alt + '.zip', 'Download for ' + names[alt]]]);
-      mark(sure ? 'mac-' + arch : '', 'This Mac');
-      if (sure) seen('#dl-seen', 'Your Mac: <strong>' + names[arch] + '</strong>');
+      if (!sure) return;
+      if (arch === 'x86_64') { seen('#dl-seen', 'Your Mac: <strong>Intel</strong>. Copper needs Apple Silicon (M1 or later).'); return; }
+      mark('mac-arm64', 'This Mac');
+      seen('#dl-seen', 'Your Mac: <strong>Apple Silicon</strong>');
     }
     /* What the GPU says. Chrome and Firefox name it (Apple M2 / Intel Iris);
        Safari says "Apple GPU" for every Mac, but only Apple's own GPUs take
@@ -1613,8 +1604,6 @@ Jev said <span class="ok">DONE</span>, 96% sure
       } catch (e) {}
       return null;
     }
-    // Most Macs sold since 2020 are Apple Silicon: the default until told otherwise.
-    pick('arm64', false);
     hints.then(function (a) {
       if (a === 'arm') pick('arm64', true);
       else if (a === 'x86') pick(fromGPU() || 'x86_64', true);

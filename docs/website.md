@@ -102,7 +102,7 @@ not apply it.
 - Install commands must match what a release (docs/releasing.md) publishes: the tap
   (`brew install --cask copper-browser/copper/copper`), the installer
   (`releases/latest/download/copper-install.sh`) and the zips
-  (`releases/latest/download/copper-macos-arm64.zip` and `…/copper-macos-x86_64.zip`). See
+  (`releases/latest/download/copper-macos-arm64.zip`; Apple Silicon only). See
   README › Installing.
 - Install covers all three platforms. The first tab is this computer's: a Mac gets the Mac
   methods, a Windows PC the PowerShell line (`irm https://copper-browser.github.io/Copper/install.ps1
@@ -112,11 +112,11 @@ not apply it.
   copper-linux `install.sh` line and the `.deb`/Flatpak for its CPU. *All downloads* lists every
   build of all three; phones and unknown systems open on it. Windows and Linux files come from
   those repos' `releases/latest/download/`, so a release there needs no change here.
-- Install › *For this Mac* points its button at this Mac's zip: the CPU comes from
-  `navigator.userAgentData`'s `architecture` (Chromium), else the WebGL renderer's name (Chrome,
-  Firefox), else ASTC texture support (Safari says "Apple GPU" on every Mac; only Apple's GPUs
-  take ASTC). Unsure means Apple Silicon, with the Intel link right under it. Anything that is
-  not a Mac opens on *All downloads*, which lists every build.
+- Install › *For this Mac* always offers the Apple Silicon zip (Copper is Apple Silicon only).
+  When the CPU is known — `navigator.userAgentData`'s `architecture` (Chromium), else the WebGL
+  renderer's name (Chrome, Firefox), else ASTC texture support (Safari says "Apple GPU" on every
+  Mac; only Apple's GPUs take ASTC) — it says so, and an Intel Mac is told Copper needs Apple
+  Silicon. Anything that is not a Mac opens on *All downloads*, which lists every build.
 
 ### Preview and QA before pushing
 

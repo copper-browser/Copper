@@ -59,8 +59,8 @@
 #     folder, otherwise on the Mac mini (MINI below). One heavy job at a time
 #     on either: the build waits for COPPER_RELEASE_LOCK (lockf), at nice 10.
 #   - The launch check: on the mini, in a session nobody is using, with
-#     Rosetta for the Intel build (--here: on this Mac, when this account has
-#     a login session; a Roadrunner agent has none, so it is skipped there). Only the two zips go there; the job
+#     --here: on this Mac, when this account has a login session; a Roadrunner
+#     agent has none, so it is skipped there. Only the zip goes there; the job
 #     folder (REMOTE_DIR below) is deleted at the end, whatever happened.
 #
 # The version is <VERSION file>.<UTC YYYYMMDD>.<n>, n one more than the highest
@@ -90,9 +90,9 @@ BUILD_HERE="${COPPER_RELEASE_BUILD_HERE:-}"
 # The lock every heavy build on a Mac shares with the other app releases cut
 # there, so two compiles never fight for its cores and memory.
 LOCK="${COPPER_RELEASE_LOCK:-/tmp/exo-sign-build.lock}"
-# Free space the build wants. It compiles three configurations (arm64
-# release, the debug build swift test needs, x86_64 release), each about 1 GB
-# of .build, plus the sources and the two apps with their dSYMs: about 3.5 GB.
+# Free space the build wants. It compiles two configurations (the arm64
+# release and the debug build swift test needs), each about 1 GB of .build,
+# plus the sources and the app with its dSYM: about 2.5 GB.
 # The build reports what it used, and stops if the disk drops below
 # BUILD_FLOOR_GB while it runs (the mini's disk is shared and nearly full).
 # The launch check alone wants the zips.
@@ -347,7 +347,7 @@ if [ -n "$latest" ] && [ "$(printf '%s\n%s\n' "$latest" "$version" | sort -V | t
 fi
 published_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 zip_name="copper-${version}-macos-arm64.zip"
-x86_64_zip_name="copper-${version}-macos-x86_64.zip"
+arches=(arm64)  # the CPUs a release ships: Apple Silicon only since 1.0.20261203.130
 note "version  $version ($tag; latest is ${latest:-none})"
 if $preflight; then
   note "mode     preflight: the checks only, nothing is built"
@@ -438,7 +438,7 @@ trap 'exit 130' INT TERM
 mkdir -p "$work/src"
 git archive --format=tar "$commit" release Copper.entitlements | tar -x -C "$work/src"
 
-# The provisioning profile, once for both apps: the newest active Developer ID
+# The provisioning profile, once a run: the newest active Developer ID
 # profile App Store Connect has for the App ID, else the one in $SIGNING.
 key_file="$SIGNING/AuthKey_$notary_key_id.p8"
 profile="$work/embedded.provisionprofile"
@@ -511,7 +511,7 @@ fi
 
 # Only now: a run that stopped in preflight leaves the last one's output be.
 if [ -n "$reuse" ]; then
-  for arch in arm64 x86_64; do
+  for arch in "${arches[@]}"; do
     for file in "assets/copper-$version-macos-$arch.zip" "assets/copper-$version-macos-$arch.dmg" \
       "assets/copper-$version-macos-$arch.zip.sha256" "assets/copper-$version-macos-$arch.dmg.sha256" "logs/package-$arch.out"; do
       [ -s "$out/$file" ] || fail "--reuse-assets: no $out/$file"
@@ -600,16 +600,6 @@ if ! swift test --filter xosInsert 2>&1 | tee "$job/swift-test.log"; then
   echo "--- swift test --filter xosInsert (with $plugin)"
   swift test --filter xosInsert -Xswiftc -load-plugin-library -Xswiftc "$plugin"
 fi
-
-echo "--- COPPER_RELEASE=1 COPPER_ARCH=x86_64 ./build.sh release app"
-COPPER_RELEASE=1 COPPER_ARCH=x86_64 SEARCH_SIGN_IDENTITY= ./build.sh release app
-test "$(lipo -archs build/x86_64/Copper.app/Contents/MacOS/Copper)" = x86_64 || fail "build/x86_64/Copper.app is not x86_64"
-# The resources the arm64 app carries (backdrop, canvas, addons bridge).
-diff <(ls build/Copper.app/Contents/Resources) <(ls build/x86_64/Copper.app/Contents/Resources) \
-  || fail "the two apps carry different resources"
-test -d build/x86_64/Copper.app/Contents/Resources/Search_Search.bundle || fail "no Search_Search.bundle in the Intel app"
-test "$(plutil -extract CFBundleIdentifier raw -o - build/x86_64/Copper.app/Contents/Info.plist)" = com.collinrijock.copper \
-  || fail "build/x86_64/Copper.app is not com.collinrijock.copper"
 ) &
 steps=$!
 low=false
@@ -661,7 +651,7 @@ elif [ -n "$BUILD_HERE" ]; then
   note "waiting for $LOCK"
   nice -n 10 /usr/bin/lockf -t 10800 "$LOCK" bash "$work/build.sh" "$here_job" "$BUILD_FREE_GB" "$BUILD_FLOOR_GB" < /dev/null 2>&1 | tee "$logs/build.log"
   # shellcheck disable=SC2046  # names without spaces, only those that exist
-  (cd "$here_job/src/build" && COPYFILE_DISABLE=1 tar -cf - $(ls -d Copper.app Copper.app.dSYM x86_64/Copper.app x86_64/Copper.app.dSYM 2> /dev/null)) \
+  (cd "$here_job/src/build" && COPYFILE_DISABLE=1 tar -cf - $(ls -d Copper.app Copper.app.dSYM 2> /dev/null)) \
     | tar -x -C "$built"
   note "the build used $(du -sk "$here_job" | awk '{ printf "%.1f", $1 / 1048576 }') GB"
   # The sources and the build products (gigabytes) are done with.
@@ -678,7 +668,7 @@ else
   mini 14400 "nice -n 10 /usr/bin/lockf -t 10800 '$LOCK' bash '$job/build.sh' '$job' '$BUILD_FREE_GB' '$BUILD_FLOOR_GB'" < /dev/null 2>&1 | tee "$logs/build.log"
   step "Bring the unsigned apps and dSYMs back"
   # Only the bundles; COPYFILE_DISABLE keeps the mini's tar from adding ._ files.
-  mini 900 "cd '$job/src/build' && COPYFILE_DISABLE=1 tar -cf - \$(ls -d Copper.app Copper.app.dSYM x86_64/Copper.app x86_64/Copper.app.dSYM 2> /dev/null)" \
+  mini 900 "cd '$job/src/build' && COPYFILE_DISABLE=1 tar -cf - \$(ls -d Copper.app Copper.app.dSYM 2> /dev/null)" \
     | tar -x -C "$built"
   note "the build used $(mini 120 "du -sk '$job' | awk '{ printf \"%.1f\", \$1 / 1048576 }'") GB on the mini"
   # The sources, the build products and the caches are gigabytes on a shared
@@ -687,9 +677,7 @@ else
   mini 30 "test ! -e '$job'" || fail "could not remove $MINI:$job"
   note "removed $MINI:$job"
 fi
-for app in "$built/Copper.app" "$built/x86_64/Copper.app"; do
-  [ -x "$app/Contents/MacOS/Copper" ] || fail "missing $app"
-done
+[ -x "$built/Copper.app/Contents/MacOS/Copper" ] || fail "missing $built/Copper.app"
 touch "$built/.built"
 
 # ---------------------------------------------------------------------------
@@ -700,30 +688,28 @@ else
 fi
 
 # The dSYMs stay with the unsigned build: signing keeps LC_UUID, so they
-# still name the shipped binaries. The two CPUs are packaged side by side:
-# each waits on Apple's notary service twice (the app, then the disk image
-# made from the stapled app), which can take hours on a slow day. Both share
-# one deadline (COPPER_NOTARY_HOURS from now, default 4); past it with Apple
-# still working, this run stops with 75 and keeps everything in $out/state,
-# and the next run of this commit waits on the same submissions.
+# still name the shipped binaries. Packaging waits on Apple's notary service
+# twice (the app, then the disk image made from the stapled app), which can
+# take hours on a slow day, up to one deadline (COPPER_NOTARY_HOURS from now,
+# default 4); past it with Apple still working, this run stops with 75 and
+# keeps everything in $out/state, and the next run of this commit waits on the same submissions.
 export COPPER_NOTARY_DEADLINE="${COPPER_NOTARY_DEADLINE:-$(($(date +%s) + ${COPPER_NOTARY_HOURS:-4} * 3600))}"
 if $notarize; then
   note "notary   waiting on Apple until $(date -r "$COPPER_NOTARY_DEADLINE" '+%H:%M %Z') at the latest"
 fi
 notarize_flag=1
 $notarize || notarize_flag=0
-for arch in arm64 x86_64; do
+for arch in "${arches[@]}"; do
   app="$built/Copper.app"
-  [ "$arch" = arm64 ] || app="$built/$arch/Copper.app"
   COPPER_PROFILE="$profile" COPPER_RCODESIGN="$rcodesign" EXO_MACSIGN_CONFIG_DIR="$SIGNING" \
     COPPER_NOTARIZE="$notarize_flag" COPPER_PACKAGE_STATE="$out/state/$arch" \
     bash "$work/src/release/package-app.sh" "$app" "$version" "$assets" "$arch" \
     > "$logs/package-$arch.out" 2> "$logs/package-$arch.log" &
   packing+=("$!")
 done
-packed=(arm64 x86_64)  # the order packing was started in (bash 3.2: no associative arrays)
+packed=("${arches[@]}")  # the order packing was started in (bash 3.2: no associative arrays)
 waiting=""
-for i in 0 1; do
+for i in "${!packed[@]}"; do
   arch="${packed[$i]}"
   code=0
   wait "${packing[$i]}" || code=$?
@@ -742,7 +728,7 @@ if [ -n "$waiting" ]; then
   exit 75
 fi
 fi
-for arch in arm64 x86_64; do
+for arch in "${arches[@]}"; do
   sed 's/^/    /' "$logs/package-$arch.log" | grep -v '^    $' | grep -E '^    (profile|  claims|  not claimed|  allowed|signed|notary|stamped|packed)' || true
   grep -q "^profile=$profile_uuid\$" "$logs/package-$arch.out" || fail "$arch: package-app.sh did not embed profile $profile_uuid"
   printf -v "notary_$arch" '%s' "$(sed -n 's/^notary_id=//p' "$logs/package-$arch.out")"
@@ -750,11 +736,9 @@ for arch in arm64 x86_64; do
 done
 has_cli="$(sed -n 's/^has_cli=//p' "$logs/package-arm64.out")"
 notary_arm64="${notary_arm64:-}" dmg_notary_arm64="${dmg_notary_arm64:-}"
-notary_x86_64="${notary_x86_64:-}" dmg_notary_x86_64="${dmg_notary_x86_64:-}"
 sha256="$(cut -d' ' -f1 < "$assets/$zip_name.sha256")"
-x86_64_sha256="$(cut -d' ' -f1 < "$assets/$x86_64_zip_name.sha256")"
 # Stable names for releases/latest/download/… (installer, site).
-for arch in arm64 x86_64; do
+for arch in "${arches[@]}"; do
   for kind in zip dmg; do
     cp "$assets/copper-${version}-macos-${arch}.$kind" "$assets/copper-macos-${arch}.$kind"
     printf '%s  copper-macos-%s.%s\n' "$(cut -d' ' -f1 < "$assets/copper-${version}-macos-${arch}.$kind.sha256")" "$arch" "$kind" \
@@ -766,7 +750,7 @@ git show "$commit:release/copper-install.sh" > "$assets/copper-install.sh"
 # ---------------------------------------------------------------------------
 step "Check the signature (the shipped zips and disk images)"
 
-for arch in arm64 x86_64; do
+for arch in "${arches[@]}"; do
   echo "--- $arch"
   check="$work/check-$arch"
   rm -rf "$check" && mkdir -p "$check"
@@ -778,7 +762,7 @@ for arch in arm64 x86_64; do
   [ "$(plutil -extract CFBundleShortVersionString raw -o - "$app/Contents/Info.plist")" = "$version" ] || fail "$arch: not stamped $version"
   [ "$(lipo -archs "$app/Contents/MacOS/Copper")" = "$arch" ] || fail "$arch: the binary is $(lipo -archs "$app/Contents/MacOS/Copper")"
   # The designated requirement macOS files grants under: the same text for
-  # every release, and for both CPUs.
+  # every release.
   dr="$(codesign -d -r- "$app" 2> /dev/null | sed -n 's/^designated => //p' | sed 's: /\* exists \*/::g')"
   echo "designated => $dr"
   [ "$dr" = "$requirement" ] || fail "$arch: designated requirement is '$dr', expected '$requirement'"
@@ -849,9 +833,8 @@ step "Zip the dSYMs"
 # Only attached when its UUID is the shipped binary's (signing keeps LC_UUID) —
 # a dSYM that doesn't match would only mislead. Missing is a warning, as in
 # build.sh and the workflow.
-for arch in arm64 x86_64; do
+for arch in "${arches[@]}"; do
   app="$built/Copper.app"
-  [ "$arch" = arm64 ] || app="$built/$arch/Copper.app"
   dsym="$app.dSYM"
   if [ ! -d "$dsym" ]; then
     note "warning: no $arch dSYM — this release's $arch crash reports won't symbolicate"
@@ -878,7 +861,7 @@ git show "$commit:NOTES.md" > "$work/meta/NOTES.md" 2> /dev/null || : > "$work/m
 (
   cd "$work/meta"
   OUT="$assets" VERSION="$version" TAG="$tag" COMMIT="$commit" SHA256="$sha256" ZIP_NAME="$zip_name" \
-    X86_64_SHA256="$x86_64_sha256" X86_64_ZIP_NAME="$x86_64_zip_name" HAS_CLI="$has_cli" \
+    HAS_CLI="$has_cli" \
     PUBLISHED_AT="$published_at" GITHUB_REPOSITORY="$REPO" \
     node -e '
       const fs = require("fs");
@@ -908,21 +891,15 @@ git show "$commit:NOTES.md" > "$work/meta/NOTES.md" 2> /dev/null || : > "$work/m
         hasCli: e.HAS_CLI === "true",
         archiveUrl: `${base}/download/${e.TAG}/${e.ZIP_NAME}`,
         latestUrl: `${base}/latest/download/copper-macos-arm64.zip`,
-        // One per CPU. The fields above stay those of the arm64 archive:
-        // every Copper from before the Intel build reads only them
-        // (Fork/Updates.swift).
+        // Keyed by CPU; arm64 only since Intel builds stopped (an Intel
+        // Copper finds no x86_64 here and stays put, Fork/Updates.swift).
+        // Coppers from before archives read the fields above.
         archives: {
           arm64: {
             zip: e.ZIP_NAME,
             sha256: e.SHA256,
             archiveUrl: `${base}/download/${e.TAG}/${e.ZIP_NAME}`,
             latestUrl: `${base}/latest/download/copper-macos-arm64.zip`,
-          },
-          x86_64: {
-            zip: e.X86_64_ZIP_NAME,
-            sha256: e.X86_64_SHA256,
-            archiveUrl: `${base}/download/${e.TAG}/${e.X86_64_ZIP_NAME}`,
-            latestUrl: `${base}/latest/download/copper-macos-x86_64.zip`,
           },
         },
         installer: "copper-install.sh",
@@ -941,7 +918,9 @@ node -e '
   const paths = (o, p = "") => Object.entries(o).flatMap(([k, v]) =>
     v && typeof v === "object" && !Array.isArray(v) ? paths(v, p + k + ".") : [p + k + ":" + typeof v]);
   const mine = paths(JSON.parse(fs.readFileSync(process.argv[1], "utf8"))).join("\n");
-  const theirs = paths(JSON.parse(fs.readFileSync(process.argv[2], "utf8"))).join("\n");
+  // Intel builds stopped after 1.0.20261203.130: its archives.x86_64 is not owed.
+  const theirs = paths(JSON.parse(fs.readFileSync(process.argv[2], "utf8")))
+    .filter((p) => !p.startsWith("archives.x86_64.")).join("\n");
   if (mine !== theirs) { console.error("this manifest:\n" + mine + "\n\nthe published one:\n" + theirs); process.exit(1); }
 ' "$assets/copper-version.json" "$work/published-version.json" \
   || fail "copper-version.json does not have the published manifest's fields (changed on purpose? then both readers must take the new shape first)"
@@ -964,7 +943,7 @@ fi
 
 if $launching; then
 mini 60 mkdir -p "$job/launch"
-COPYFILE_DISABLE=1 tar -C "$assets" -cf - "$zip_name" "$x86_64_zip_name" | mini 600 tar -x -C "$job/launch"
+COPYFILE_DISABLE=1 tar -C "$assets" -cf - "$zip_name" | mini 600 tar -x -C "$job/launch"
 mini 60 "cat > '$job/launch.sh'" <<'REMOTE'
 #!/bin/bash
 # A signed release must start like any other: open the unzipped bundle
@@ -976,7 +955,7 @@ fail() { echo "error: $*" >&2; exit 1; }
 # Nobody is at this Mac, but someone is logged in, and an app has to start in
 # that session: `open` from ssh has no window server (LaunchServices answers
 # -10810) and `launchctl asuser` needs root. A one-shot agent in the session's
-# own launchd domain runs `open` there instead. The two unzipped apps go in
+# own launchd domain runs `open` there instead. The unzipped app goes in
 # this user's temporary folder, and are deleted with the job.
 check="$(mktemp -d "$(getconf DARWIN_USER_TEMP_DIR)copper-release-check.XXXXXX")"
 echo "$check" > "$job/check-dir"
@@ -996,10 +975,9 @@ launch() {
   ditto -x -k "$job/launch/copper-$version-macos-$arch.zip" "$dir"
   local app="$dir/Copper.app"
   # A world and a port no one else has; the cleanup forgets the world again.
-  # Letters, digits and dashes only: Copper drops anything else from a world's
-  # name (x86_64 would be the world x8664).
+  # Letters, digits and dashes only: Copper drops anything else from a world's name.
   local world
-  world="release-local-${arch//_/-}-$(date +%s)-$$"
+  world="release-local-$arch-$(date +%s)-$$"
   echo "$world" >> "$job/worlds"
   local port
   while :; do
@@ -1069,13 +1047,6 @@ PLIST
   echo "$arch: amfi: no rejection of $app"
 }
 launch arm64 90
-# The Intel bundle the same way, translated by Rosetta. A Mac without Rosetta
-# still checked its signature and CPU.
-if /usr/bin/arch -x86_64 /usr/bin/true 2> /dev/null; then
-  launch x86_64 120
-else
-  echo "warning: Rosetta is not installed on this Mac, so the Intel app was checked but not launched" >&2
-fi
 REMOTE
 mini 600 bash "$job/launch.sh" "$job" "$version" < /dev/null 2>&1 | tee "$logs/mini-launch.log"
 fi
@@ -1096,12 +1067,11 @@ or
 curl -fsSL https://github.com/${REPO}/releases/latest/download/copper-install.sh | sh
 \`\`\`
 
-or download the disk image or zip for your Mac below — \`copper-${version}-macos-arm64.dmg\` / \`${zip_name}\` for Apple Silicon, \`copper-${version}-macos-x86_64.dmg\` / \`${x86_64_zip_name}\` for Intel — and move Copper.app to /Applications (signed with Exowatt Inc's Developer ID, team ${team}, and notarized by Apple).
+or download the disk image or zip below — \`copper-${version}-macos-arm64.dmg\` / \`${zip_name}\` — and move Copper.app to /Applications (signed with Exowatt Inc's Developer ID, team ${team}, and notarized by Apple).
 
-macOS 14 Sonoma or later, Apple Silicon or Intel. Already installed? Copper updates itself — Settings › Updates.
+macOS 14 Sonoma or later, Apple Silicon. Already installed? Copper updates itself — Settings › Updates.
 
 sha256 \`${sha256}\` (arm64)
-sha256 \`${x86_64_sha256}\` (x86_64)
 EOF
 # A note for this release alone (release/release-note.md at this commit), above the rest.
 if git cat-file -e "$commit:release/release-note.md" 2> /dev/null; then
@@ -1133,7 +1103,7 @@ else
     esac
   fi
   dsym_zips=()
-  for arch in arm64 x86_64; do
+  for arch in "${arches[@]}"; do
     [ -f "$assets/copper-${version}-macos-${arch}.dSYM.zip" ] && dsym_zips+=("$assets/copper-${version}-macos-${arch}.dSYM.zip")
   done
   gh release create "$tag" \
@@ -1144,12 +1114,8 @@ else
     --latest \
     "$assets/$zip_name" "$assets/$zip_name.sha256" \
     "$assets/copper-macos-arm64.zip" "$assets/copper-macos-arm64.zip.sha256" \
-    "$assets/$x86_64_zip_name" "$assets/$x86_64_zip_name.sha256" \
-    "$assets/copper-macos-x86_64.zip" "$assets/copper-macos-x86_64.zip.sha256" \
     "$assets/copper-${version}-macos-arm64.dmg" "$assets/copper-${version}-macos-arm64.dmg.sha256" \
     "$assets/copper-macos-arm64.dmg" "$assets/copper-macos-arm64.dmg.sha256" \
-    "$assets/copper-${version}-macos-x86_64.dmg" "$assets/copper-${version}-macos-x86_64.dmg.sha256" \
-    "$assets/copper-macos-x86_64.dmg" "$assets/copper-macos-x86_64.dmg.sha256" \
     "$assets/copper-version.json" "$assets/copper-install.sh" \
     ${dsym_zips[@]+"${dsym_zips[@]}"}
 
@@ -1167,10 +1133,8 @@ else
     fail "$url serves $actual, expected $want"
   }
   verify "https://github.com/$REPO/releases/download/$tag/$zip_name" "$sha256"
-  verify "https://github.com/$REPO/releases/download/$tag/$x86_64_zip_name" "$x86_64_sha256"
   verify "https://github.com/$REPO/releases/latest/download/copper-macos-arm64.zip" "$sha256"
-  verify "https://github.com/$REPO/releases/latest/download/copper-macos-x86_64.zip" "$x86_64_sha256"
-  for arch in arm64 x86_64; do
+  for arch in "${arches[@]}"; do
     verify "https://github.com/$REPO/releases/download/$tag/copper-${version}-macos-${arch}.dmg" \
       "$(cut -d' ' -f1 < "$assets/copper-${version}-macos-${arch}.dmg.sha256")"
   done
@@ -1202,9 +1166,7 @@ else
 fi
 note "source: https://github.com/$REPO/commit/$commit"
 note "sha256 (arm64): $sha256"
-note "sha256 (x86_64): $x86_64_sha256"
 note "signed: $requirement ($("$rcodesign" --version))"
 note "profile: $profile_uuid; entitlements: $(python3 -c 'import plistlib, sys; print(", ".join(sorted(plistlib.load(open(sys.argv[1], "rb")))))' "$work/entitlements.plist")"
 note "notary (arm64): app $notary_arm64, disk image $dmg_notary_arm64"
-note "notary (x86_64): app $notary_x86_64, disk image $dmg_notary_x86_64"
 note "CLI shim in bundle: $has_cli"

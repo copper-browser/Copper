@@ -29,7 +29,6 @@ don't build it twice.
 - [ ] **A setting to turn off the reading-progress fill** in the tab you are on. *(X)*
 - [ ] **Import from Comet**, alongside Chrome, Arc, Brave, Edge and Dia. *(X)*
 - [x] **Homebrew**: `brew install --cask copper-browser/copper/copper`. *(X)*
-- [ ] **Intel Macs.** *(X)*
 
 ## Later — bigger pieces of work
 

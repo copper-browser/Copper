@@ -36,8 +36,8 @@ FEED="${COPPER_FEED:-https://github.com/copper-browser/Copper/releases/latest/do
 FEED="${FEED%/}"
 INSTALL_DIR="${COPPER_INSTALL_DIR:-/Applications}"
 APP="$INSTALL_DIR/Copper.app"
-# Set by check_platform: copper-macos-arm64.zip or copper-macos-x86_64.zip.
-ZIP_NAME=""
+# Apple Silicon only (check_platform refuses anything else).
+ZIP_NAME=copper-macos-arm64.zip
 SUPPORT_DIR="$HOME/Library/Application Support/Copper"
 QUIT_TIMEOUT=15
 
@@ -90,7 +90,8 @@ check_platform() {
 		arch=arm64
 	fi
 	case "$arch" in
-	arm64 | x86_64) ZIP_NAME="copper-macos-$arch.zip" ;;
+	arm64) ;;
+	x86_64) die "Copper needs a Mac with Apple Silicon (M1 or later); this is an Intel Mac. Nothing was downloaded or changed." ;;
 	*) die "unsupported CPU architecture: $arch" ;;
 	esac
 }

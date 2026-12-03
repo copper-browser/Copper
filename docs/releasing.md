@@ -36,8 +36,8 @@ The pipeline, in order:
    has since moved past.
 2. **Release** (`release-ci.sh` → `release-local.sh --here`): the preflight, the version, the
    build with the workflow's assertions (`COPPER_RELEASE=1 SEARCH_SIGN_IDENTITY= ./build.sh
-   release app`, `swift test --filter xosInsert`, the Intel cross-build) with the agent's Xcode
-   (`DEVELOPER_DIR`), the signature, notarization and stapling of both CPUs' zips and disk images
+   release app`, `swift test --filter xosInsert`) with the agent's Xcode
+   (`DEVELOPER_DIR`), the signature, notarization and stapling of the zip and disk image
    (`package-app.sh`, *How a release is signed*), *Check the signature*, the dSYMs,
    `copper-version.json`, then `gh release create v<version> --target <commit> --latest` as
    `exowatt-woodpecker-bot` and a check of the published bytes. `EXO_MACSIGN_*` are written once
@@ -52,7 +52,7 @@ The pipeline, in order:
    API as the bot, conditional on the file it read. It never moves the tap back and is a no-op
    when the cask already names the release, so a rerun is harmless. Not in a dry run.
 
-**Apple's queue takes hours sometimes.** Each CPU's app and disk image is a submission of its own
+**Apple's queue takes hours sometimes.** The app and the disk image are each a submission of their own
 (`release/notary.sh`): submitted once (`notarytool submit` without `--wait`), its id kept at once
 by the SHA-256 of the bytes sent, then waited on by id (`notarytool info`/`wait`, 30 minutes at
 a time). The step waits until 45 minutes before the pipeline's timeout (the repository's
@@ -63,7 +63,7 @@ outside the workspace Woodpecker deletes: the built apps, each signed zip and di
 phase it reached, the profile it was signed with and every submission id. Restart the pipeline
 (or `RELEASE=1` again on that commit) and it takes the same version, builds and signs nothing it
 has, never sends Apple the same bytes twice — it waits on the same submission — and publishes
-once both CPUs are *Accepted*. The same goes for a pipeline killed by its timeout, a lost agent
+once both are *Accepted*. The same goes for a pipeline killed by its timeout, a lost agent
 or a failed upload: a draft a stopped `gh release create` left is deleted and made again. Once a
 commit is released, any later run of it (the tag event of its own release, a rerun) says so and
 exits 0; `--again` releases a commit a second time, as a new version. Unfinished state is pruned
@@ -79,22 +79,17 @@ changed in `Sources/Search/Resources/shield`. It fetches EasyList, EasyPrivacy, 
 filters, the cookie-notice lists and the regional lists and converts them for WebKit
 (tools/shield/README.md); the app compiles each new version once, on first launch.
 
-**Two CPUs.** Every release is built twice on the same Apple Silicon Mac: natively for
-`arm64`, and cross-built for Intel with `COPPER_ARCH=x86_64 ./build.sh release app`
-(`swift build --triple x86_64-apple-macosx14.0`, into `build/x86_64/Copper.app`). Both are
-stamped and signed the same way (`release/package-app.sh … <arch>`, which refuses a binary that
-isn't that CPU), both are checked, and both are launched when there is a login session — the
-Intel one through Rosetta, when the Mac has it (`softwareupdate --install-rosetta
---agree-to-license`; without it the run warns and skips only that launch). Each CPU gets
-`copper-<version>-macos-<arch>.zip`, its stable `copper-macos-<arch>.zip` name, the disk images,
-the `.sha256`s and a dSYM. `copper-version.json` lists both under `archives`; its top-level
-`zip`, `sha256` and `archiveUrl` stay arm64's, which is all a Copper from before the Intel build
-reads. The updater (`Fork/Updates.swift`) takes its own CPU's archive — an Intel Copper never
-falls back to the arm64 one — and checks the unpacked bundle's architecture before the swap.
-The curl installer picks by `uname -m` (arm64 under a Rosetta shell), and the tap's cask
-switches with Homebrew's `arch` stanza.
+**Apple Silicon only.** Every release is one `arm64` build (Intel builds stopped after
+1.0.20261203.130; older releases keep their `x86_64` assets): `copper-<version>-macos-arm64.zip`,
+its stable `copper-macos-arm64.zip` name, the disk images, the `.sha256`s and a dSYM.
+`copper-version.json` keeps its shape: the top-level `zip`, `sha256` and `archiveUrl` and
+`archives.arm64` all name the arm64 zip. An Intel Copper already installed finds no
+`archives.x86_64` and never falls back to arm64 (`Fork/Updates.swift`): it stays on its version,
+and Settings › About › Updates says the feed did not say where the new version is. The curl
+installer stops on an Intel Mac with *Copper needs a Mac with Apple Silicon* before downloading
+anything, and the tap's cask `depends_on arch: :arm64`.
 
-**A dry run** (`DRY_RUN=1`, `--dry-run`) builds and signs both CPUs exactly as a release does
+**A dry run** (`DRY_RUN=1`, `--dry-run`) builds and signs exactly as a release does
 (Developer ID, profile, entitlements, requirement, the disk images too) and runs every check
 that doesn't need Apple's ticket, then stops: nothing is sent to Apple's notary service (unless
 `NOTARIZE=1` / `--notarize`), no tag, no GitHub release, no upload, no tap. The version is the
@@ -143,17 +138,16 @@ In order:
    under `/Volumes` is refused: the external disk has hung whole sessions. The mini's disk is
    shared and nearly full, so the build starts only with 6 GB free there, checked once it holds
    the lock, and is stopped (its whole process group) if the disk drops under 3 GB while it runs.
-   It compiles three configurations (arm64 release, the debug build `swift test` needs, x86_64
-   release), each about 1 GB of `.build`, plus the sources and the two apps with their dSYMs,
-   about 3.5 GB in all; every run prints what it used. One heavy job at a time: the build waits
+   It compiles two configurations (the arm64 release and the debug build `swift test` needs),
+   each about 1 GB of `.build`, plus the sources and the app with its dSYM, about 2.5 GB in all; every run prints what it used. One heavy job at a time: the build waits
    for `/tmp/exo-sign-build.lock` (`lockf`, `COPPER_RELEASE_LOCK`), which the other signing
    builds on that Mac take too, and runs at `nice 10`. `HOME` and `TMPDIR` point into the job
    folder, so SwiftPM's and the compilers' caches go with it. Then the build steps run there with
    their assertions: `COPPER_RELEASE=1 SEARCH_SIGN_IDENTITY= ./build.sh release app`,
-   `swift test --filter xosInsert` and the Intel cross-build, with the Xcode `DEVELOPER_DIR`
+   and `swift test --filter xosInsert`, with the Xcode `DEVELOPER_DIR`
    names, else `/Applications/Xcode.app`. With `SEARCH_SIGN_IDENTITY` empty, `build.sh` asks the
    keychain for a Developer ID; here it is handed a `security` that finds nothing, so the build is
-   ad hoc and no keychain is touched on either Mac. The two unsigned apps and their dSYMs come back
+   ad hoc and no keychain is touched on either Mac. The unsigned app and its dSYM come back
    to the laptop, and the whole job folder on the mini is deleted at once.
    `COPPER_RELEASE_BUILD_HERE=<folder>` builds on this Mac instead, the same way, under the same
    lock. It needs the full Xcode: with the Command Line Tools alone, SwiftUI's `@State` (a macro
@@ -183,13 +177,12 @@ In order:
    `releases/latest` serves; `copper-install.sh`. The zips are `ditto -c -k --norsrc
    --noextattr --noqtn --noacl --keepParent`: the laptop gives every file a
    `com.apple.provenance` attribute, which plain `ditto` stores as `._` files that a plain
-   `unzip` would leave inside the bundle, unsealed. Then both zips are opened headless on the
+   `unzip` would leave inside the bundle, unsealed. Then the zip is opened headless on the
    mini (`--here`: on this Mac, when this account has a login session), in throwaway worlds on
-   free ports, and `/health` must report the version within 90 s (the Intel app under Rosetta,
-   120 s). An app has to start in the session of whoever is logged in there: `open` over ssh has
+   free ports, and `/health` must report the version within 90 s. An app has to start in the session of whoever is logged in there: `open` over ssh has
    no window server (LaunchServices answers -10810) and `launchctl asuser` needs root, so a
    one-shot agent in that session's launchd domain (`launchctl bootstrap gui/<uid>`) runs the
-   `open`. The two apps are unzipped into the user's temporary folder on the internal disk. Only
+   `open`. The app is unzipped into the user's temporary folder on the internal disk. Only
    those pids are stopped; the apps, the worlds' folders and defaults, and the WebKit and cache
    folders the check created are deleted. The launch log must show no `amfid` or AMFI refusal of
    the app (an entitlement the profile doesn't allow kills a Developer ID app at launch).
@@ -215,7 +208,7 @@ once it is published). The job folder on the mini is deleted at the end, whateve
 **rcodesign, not codesign.** The requirement, the flags (the hardened runtime), the entitlements,
 the sealed resources (the same `CodeResources`), the certificate and the signed attributes are
 what codesign would make, and `codesign` verifies them the same way. rcodesign hashes code in
-4 KB pages where codesign uses 16 KB for arm64 (x86_64 is 4 KB in both), so the arm64 signature
+4 KB pages where codesign uses 16 KB for arm64, so the signature
 is about 140 KB instead of 36. That is not part of the designated requirement: macOS keeps a
 person's grants and an installed Copper's updater accepts the bundle exactly as it would a
 codesign one (`codesign --verify --deep --strict -R=…`), and the kernel checks 4 KB pages on
@@ -308,8 +301,7 @@ released, headless in a test world pointed at a stub feed, staged the rcodesign-
   2026-11-27 submissions sat *In Progress* for more than 11 hours. It waits until
   `COPPER_NOTARY_DEADLINE` (the pipeline: 45 minutes before its timeout; by hand:
   `COPPER_NOTARY_HOURS`, default 4) and then stops with 75, keeping the ids, for the next run
-  to wait on (*Cutting a release*); `release-local.sh` packages the two CPUs side by side, so
-  they wait together. On *Accepted* the ticket is stapled to the app and the zip made again
+  to wait on (*Cutting a release*). On *Accepted* the ticket is stapled to the app and the zip made again
   around it, so Gatekeeper opens a download offline too. The disk image (`hdiutil`, UDZO: the
   stapled app and an `/Applications` link, volume *Copper*) is made from that stapled app,
   signed with the same Developer ID, notarized on its own and stapled. On *Invalid* or

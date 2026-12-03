@@ -4,7 +4,7 @@ A small, fast, quiet web browser for the Mac, by Collin and Felipe.
 
 ![Copper, with its tabs down the left and a page taking the rest of the window](.github/screenshot.png)
 
-**[Download for macOS →](https://copper-browser.github.io/Copper/#install)** (picks Apple Silicon or Intel for you) · `brew install --cask copper-browser/copper/copper` · macOS 14 or later · Apple Silicon or Intel · free
+**[Download for macOS →](https://copper-browser.github.io/Copper/#install)** · `brew install --cask copper-browser/copper/copper` · macOS 14 or later · Apple Silicon · free
 
 New to Copper? **[Getting started](docs/onboarding.md)** — install, move in from Arc, Chrome or Safari, link a Copper Cloud, use the agent.
 
@@ -73,11 +73,11 @@ brew install --cask copper-browser/copper/copper      # Homebrew (tap: copper-br
 curl -fsSL https://github.com/copper-browser/Copper/releases/latest/download/copper-install.sh | sh
 ```
 
-Or download [`copper-macos-arm64.zip`](https://github.com/copper-browser/Copper/releases/latest/download/copper-macos-arm64.zip) (Apple Silicon) or [`copper-macos-x86_64.zip`](https://github.com/copper-browser/Copper/releases/latest/download/copper-macos-x86_64.zip) (Intel) from the [latest release](https://github.com/copper-browser/Copper/releases/latest), and move `Copper.app` to `/Applications` — builds are signed with Copper's Developer ID and notarized by Apple, so Gatekeeper opens them as they are. Because every release carries the same signature, the permissions you give Copper (Full Disk Access, Files & Folders, the keychain's Always Allow) survive updates. Apple Silicon or Intel, macOS 14 or later; Homebrew and the installer pick the right build.
+Or download [`copper-macos-arm64.zip`](https://github.com/copper-browser/Copper/releases/latest/download/copper-macos-arm64.zip) from the [latest release](https://github.com/copper-browser/Copper/releases/latest), and move `Copper.app` to `/Applications` — builds are signed with Copper's Developer ID and notarized by Apple, so Gatekeeper opens them as they are. Because every release carries the same signature, the permissions you give Copper (Full Disk Access, Files & Folders, the keychain's Always Allow) survive updates. Apple Silicon (M1 or later), macOS 14 or later; Intel Macs are not supported.
 
 `brew upgrade --cask copper` (by name) still works as a manual path; the cask declares `auto_updates` so a plain `brew upgrade` leaves the app to update itself. Re-running the curl installer is the other manual path.
 
-Releases are cut on Roadrunner (`.woodpecker/release.yaml`: a manual pipeline on `fork` with `RELEASE=1`, or a pushed `v<version>` tag; `DRY_RUN=1` builds and signs only): it builds on the macOS agent, stamps `<VERSION>.<YYYYMMDD>.<n>` into the bundle, signs it with Exowatt's Developer ID, has Apple notarize it (docs/releasing.md), attaches the zips and disk images (`arm64` built natively, `x86_64` cross-built for Intel), their `.sha256`, `copper-version.json` and `copper-install.sh` to a `v<version>` release, and points the tap's cask at it. `release/release-local.sh` cuts the same release by hand.
+Releases are cut on Roadrunner (`.woodpecker/release.yaml`: a manual pipeline on `fork` with `RELEASE=1`, or a pushed `v<version>` tag; `DRY_RUN=1` builds and signs only): it builds on the macOS agent, stamps `<VERSION>.<YYYYMMDD>.<n>` into the bundle, signs it with Exowatt's Developer ID, has Apple notarize it (docs/releasing.md), attaches the `arm64` zip and disk image, their `.sha256`, `copper-version.json` and `copper-install.sh` to a `v<version>` release, and points the tap's cask at it. `release/release-local.sh` cuts the same release by hand.
 
 The installer accepts `COPPER_NO_LAUNCH=1` / `--no-launch` for scripts that want to relaunch separately. For the bench: `./bench updates status|check|stub URL|stage|dry-run on|off|upgrade` — `stub` points a test world at a local manifest, `stage` downloads and verifies now, `dry-run on` makes `upgrade` stop after the checks and the session backup and log what it would have swapped.
 

@@ -17,7 +17,7 @@ your team runs, your spaces, bookmarks, history and settings follow you
 between Macs, and shared canvases are live. Nothing leaves the Mac until you
 turn it on.
 
-Requirements: macOS 14 or later, on Apple Silicon or Intel.
+Requirements: macOS 14 or later, on Apple Silicon (M1 or later). Intel Macs are not supported.
 
 ## 1. Install
 
