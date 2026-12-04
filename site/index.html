@@ -3,24 +3,24 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Copper: a free, open source Mac browser with an MCP server built in, and an Arc alternative</title>
+<title>Copper: the free, open source Arc replacement for Mac, with an MCP server built in</title>
 <link rel="canonical" href="https://copper.exowatt.com/">
-<meta name="description" content="Copper is an open source Mac browser on WebKit with an MCP server built in. Claude Code, Codex, phi or any MCP client can drive it on the subscription you already pay for. It has Arc-style spaces, Bitwarden sign-in for agents, a multiplayer canvas and Copper Cloud, a sync server you host yourself. MIT licensed.">
+<meta name="description" content="Copper is a free, open source Mac browser with Arc's spaces, split view and ⌘K on Safari's engine. Move in from Arc in one click before it shuts down on December 22. Claude Code, Codex or any MCP client can work in your signed-in tabs while you watch.">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#F8F2EA" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0C0A09" media="(prefers-color-scheme: dark)">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Copper">
-<meta property="og:title" content="Copper. Open source. Bring your own agent.">
-<meta property="og:description" content="A fast Mac browser with an MCP server built in. It works with the agent and subscription you already pay for. Arc's spaces, folders, split view, ⌘K and Peek, on WebKit. MIT licensed.">
+<meta property="og:title" content="Copper: the Arc replacement your AI agent can use">
+<meta property="og:description" content="Arc's spaces, split view and ⌘K on Safari's engine. Fast, light and free, and Claude Code or Codex can work in your signed-in tabs while you watch.">
 <meta property="og:image" content="https://copper.exowatt.com/assets/og.jpg">
 <meta property="og:url" content="https://copper.exowatt.com/">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="The headline, Open source. Bring your own agent., next to a Copper window on Wikipedia with tabs in a copper-coloured sidebar on the left.">
+<meta property="og:image:alt" content="The headline, The Arc replacement your AI agent can use, next to a Copper window on Wikipedia with tabs in a copper-coloured sidebar on the left.">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="Copper. Open source. Bring your own agent.">
-<meta name="twitter:description" content="A fast Mac browser with an MCP server built in. It works with the agent and subscription you already pay for. Arc's spaces, folders, split view, ⌘K and Peek, on WebKit. MIT licensed.">
+<meta name="twitter:title" content="Copper: the Arc replacement your AI agent can use">
+<meta name="twitter:description" content="Arc's spaces, split view and ⌘K on Safari's engine. Fast, light and free, and Claude Code or Codex can work in your signed-in tabs while you watch.">
 <meta name="twitter:image" content="https://copper.exowatt.com/assets/og.jpg">
 <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32.png">
 <link rel="icon" type="image/png" sizes="64x64" href="assets/favicon-64.png">
@@ -39,7 +39,7 @@
     {
       "@type": "SoftwareApplication",
       "name": "Copper",
-      "description": "An open source Mac browser on WebKit with an MCP server built in, so Claude Code, Codex, phi or any MCP client can drive it. Spaces, split view and a command bar like Arc's.",
+      "description": "A free, open source Mac browser with Arc's spaces, split view and ⌘K on WebKit, Safari's engine. It moves in your Arc or Chrome setup in one click, and its built-in MCP server lets Claude Code, Codex or any MCP client work in your signed-in tabs.",
       "applicationCategory": "BrowserApplication",
       "operatingSystem": "macOS 14 or later on Apple Silicon; Windows 10 or 11 and Linux as previews",
       "softwareVersion": "1.0.20261124.117",
@@ -59,15 +59,15 @@
     {
       "@type": "FAQPage",
       "mainEntity": [
-        { "@type": "Question", "name": "What does it cost?", "acceptedAnswer": { "@type": "Answer", "text": "Nothing. Copper is free and open source under the MIT license." } },
-        { "@type": "Question", "name": "Do I need an AI subscription?", "acceptedAnswer": { "@type": "Answer", "text": "No. Copper is a whole browser without one. Agents are optional: Claude Code, Codex, phi or any MCP client drives it on the plan you already pay for, once you turn on Settings › Agents › Let agents drive this window." } },
+        { "@type": "Question", "name": "What does it cost?", "acceptedAnswer": { "@type": "Answer", "text": "Nothing. Copper is free and open source under the MIT license. No account, no ads." } },
         { "@type": "Question", "name": "Is it safe to open?", "acceptedAnswer": { "@type": "Answer", "text": "Yes. Copper is signed with a Developer ID and notarized by Apple, so macOS opens it like any other Mac app. The source is on GitHub if you'd rather build it yourself." } },
         { "@type": "Question", "name": "What does it send?", "acceptedAnswer": { "@type": "Answer", "text": "The pages you ask for, their icons, and an update check at launch and every six hours. Once a day, an anonymous ping with Copper's version, macOS version and chip counts active users; turn it off in Settings › Privacy. Copper has no other analytics, no crash reports and no account. Jev and Copper Cloud send only while you use them." } },
-        { "@type": "Question", "name": "And this website?", "acceptedAnswer": { "@type": "Answer", "text": "It has no analytics, trackers or cookies, and loads nothing from other sites." } },
-        { "@type": "Question", "name": "Is it Safari?", "acceptedAnswer": { "@type": "Answer", "text": "No. Copper uses the WebKit that ships with macOS, the engine Safari uses, with its own window, sidebar and features. It doesn't bundle a copy of Chromium." } },
+        { "@type": "Question", "name": "Coming from Arc?", "acceptedAnswer": { "@type": "Answer", "text": "One button brings over your Arc spaces, pinned tabs, tab groups, open tabs, bookmarks, history, passwords and extensions. Arc stops working on December 22, 2026." } },
+        { "@type": "Question", "name": "Do I need an AI subscription?", "acceptedAnswer": { "@type": "Answer", "text": "No. Copper is a whole browser without one. Agents are optional: Claude Code, Codex, phi or any MCP client drives it on the plan you already pay for, once you turn on Settings › Agents › Let agents drive this window." } },
         { "@type": "Question", "name": "Do Chrome extensions work?", "acceptedAnswer": { "@type": "Answer", "text": "Yes, on macOS 15.4 or later. Paste a Chrome Web Store link, or press Add on the extension's page. It runs on WebKit's own extension engine." } },
-        { "@type": "Question", "name": "Coming from Arc?", "acceptedAnswer": { "@type": "Answer", "text": "Flow brings over your Arc spaces, pinned tabs, tab groups, open tabs, bookmarks, history, passwords and extensions with one button." } },
-        { "@type": "Question", "name": "Windows or Linux?", "acceptedAnswer": { "@type": "Answer", "text": "As previews. Copper for Windows 10 and 11 (x64 and ARM64) and for Linux (x86_64 and aarch64) works but has fewer features than the Mac app so far." } }
+        { "@type": "Question", "name": "Is it Safari?", "acceptedAnswer": { "@type": "Answer", "text": "No. Copper uses the WebKit that ships with macOS, the engine Safari uses, with its own window, sidebar and features. It doesn't bundle a copy of Chromium." } },
+        { "@type": "Question", "name": "Windows or Linux?", "acceptedAnswer": { "@type": "Answer", "text": "As previews. Copper for Windows 10 and 11 (x64 and ARM64) and for Linux (x86_64 and aarch64) works but has fewer features than the Mac app so far." } },
+        { "@type": "Question", "name": "And this website?", "acceptedAnswer": { "@type": "Answer", "text": "It has no analytics, trackers or cookies, and loads nothing from other sites." } }
       ]
     }
   ]
@@ -370,7 +370,7 @@ html:not(.js) .dl-panel[hidden] { display: block; }
 .nav { position: sticky; top: 0; z-index: 20; background: color-mix(in srgb, var(--bg) 97%, transparent); -webkit-backdrop-filter: saturate(1.4) blur(16px); backdrop-filter: saturate(1.4) blur(16px); border-bottom: 1px solid transparent; transition: border-color .2s ease; }
 .nav.stuck { border-bottom-color: var(--line); }
 .nav .wrap { display: flex; align-items: center; gap: 28px; height: 60px; }
-.brand { display: inline-flex; align-items: center; gap: 10px; text-decoration: none; font: 650 18px/1 var(--display); letter-spacing: -.015em; margin-right: auto; }
+.brand { display: inline-flex; align-items: center; gap: 10px; text-decoration: none; font: 650 18px/1 var(--display); letter-spacing: -.015em; margin-right: auto; color: var(--ink); }
 .brand img { width: 30px; height: 30px; border-radius: 7px; }
 .nav-links { display: flex; gap: 22px; list-style: none; margin: 0; padding: 0; }
 .nav-links a { text-decoration: none; color: var(--ink-2); font-size: 15px; transition: color .15s ease; }
@@ -419,13 +419,16 @@ html:not(.js) .dl-panel[hidden] { display: block; }
 .quip { display: inline-flex; align-items: center; gap: 10px; max-width: 100%; padding: 7px 14px 7px 8px; border-radius: 20px; background: rgba(255, 248, 240, .06); border: 1px solid var(--line-2); color: var(--ink-2); font-size: 14.5px; line-height: 1.35; -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }
 .quip b { flex: none; font: 650 12px/1 var(--font); letter-spacing: .06em; text-transform: uppercase; color: var(--on-accent); background: var(--accent); padding: 5px 8px; border-radius: 999px; }
 .hero h1 {
-  margin-top: 24px; font-size: clamp(2.8rem, 1rem + 3.4vw, 4.4rem); line-height: .98; letter-spacing: -.045em; font-weight: 700;
-  max-width: 11ch;
+  margin-top: 24px; font-size: clamp(2.6rem, 1rem + 3vw, 4rem); line-height: .98; letter-spacing: -.045em; font-weight: 700;
+  max-width: 12ch;
 }
+/* the em repeats the size: WebKit can miss an inherited vw size on resize and keep the old one */
+.hero h1 em { font-size: clamp(2.6rem, 1rem + 3vw, 4rem); }
 .hero .lead { margin-top: 24px; max-width: 30em; font-size: clamp(1.12rem, 1rem + .45vw, 1.35rem); line-height: 1.5; color: var(--ink-2); }
-.hero .lead strong { color: var(--ink); font-weight: 600; white-space: nowrap; }
-.hero .byo { margin-top: 18px; gap: 8px; }
-.hero .byo li { font-size: 13.5px; padding: 8px 12px; background: rgba(20, 14, 10, .6); color: #F5EFE6; }
+.hero-arc { display: inline-block; padding: 10px 0; line-height: 1.45; color: var(--ink); font-weight: 600; font-size: 15.5px; text-decoration: none; }
+.hero-arc > span:first-child { color: var(--ink-2); font-weight: 400; margin-right: 4px; }
+.hero-arc svg { width: 16px; height: 16px; margin-left: 6px; vertical-align: -3px; color: var(--accent); transition: transform .2s cubic-bezier(.23, 1, .32, 1); }
+@media (hover: hover) and (pointer: fine) { .hero-arc:hover svg { transform: translateX(3px); } }
 .hero-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 28px; }
 .hero-actions .cmd { flex: 0 1 auto; }
 .hero .meta { display: grid; grid-template-columns: repeat(2, max-content); }
@@ -439,7 +442,7 @@ html:not(.js) .dl-panel[hidden] { display: block; }
 /* ---------- bento ---------- */
 .bento {
   margin-top: clamp(64px, 9vw, 112px); display: grid; gap: 16px;
-  grid-template-columns: repeat(12, minmax(0, 1fr)); grid-template-rows: 300px minmax(232px, auto) 290px;
+  grid-template-columns: repeat(12, minmax(0, 1fr)); grid-template-rows: 300px 300px;
 }
 .t {
   position: relative; display: flex; flex-direction: column; min-width: 0; overflow: hidden;
@@ -451,11 +454,7 @@ html:not(.js) .dl-panel[hidden] { display: block; }
 a.t:active { transform: scale(.99); }
 .t h3 { font: 650 26px/1.12 var(--display); letter-spacing: -.022em; max-width: 20em; position: relative; }
 .t p { color: var(--ink-2); font-size: 15px; line-height: 1.42; margin-top: 8px; max-width: 30em; position: relative; }
-.t-kick { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; font: 600 12.5px/1 var(--font); letter-spacing: .06em; text-transform: uppercase; color: var(--patina); }
-.t-kick img { width: 28px; height: 28px; border-radius: 7px; }
 .t-shot { border-radius: 14px; border: 1px solid var(--line); box-shadow: var(--shadow); }
-.t-big { font: 750 76px/.9 var(--display); letter-spacing: -.045em; background: var(--grad); -webkit-background-clip: text; background-clip: text; color: transparent; padding-bottom: 4px; }
-.t-big small { font-size: 30px; letter-spacing: -.02em; margin-left: 4px; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; list-style: none; padding: 0; }
 .chips li { font: 500 12.5px/1 var(--font); color: var(--ink); background: var(--tile-2); border: 1px solid color-mix(in srgb, var(--patina) 40%, transparent); padding: 7px 10px; border-radius: 999px; }
 
@@ -472,25 +471,14 @@ a.t:active { transform: scale(.99); }
 .sides video:nth-child(3) { margin-top: 44px; }
 .t-agents { grid-column: 7 / 13; grid-row: 1; display: grid; grid-template-columns: minmax(0, 240px) minmax(0, 1fr); gap: 24px; background: linear-gradient(200deg, rgba(61, 214, 190, .16), rgba(61, 214, 190, .02) 55%), var(--tile); }
 .t-agents .t-shot { width: 480px; max-width: none; }
-.t-jev, .t-bw, .t-mit { justify-content: flex-end; }
-.t-jev { grid-column: 7 / 10; grid-row: 2; background: linear-gradient(0deg, rgba(12, 10, 9, .94), rgba(12, 10, 9, .8) 55%, rgba(12, 10, 9, .45)), url(assets/art-liquid.webp) center / cover; }
-.t-jev h3 { font-size: 21px; margin-top: 8px; }
-.t-bw { grid-column: 10 / 13; grid-row: 2; background: linear-gradient(0deg, rgba(12, 10, 9, .94), rgba(12, 10, 9, .82) 55%, rgba(12, 10, 9, .5)), url(assets/art-specimen.webp) 70% 40% / cover; }
-.t-bw h3 { font-size: 22px; }
-.t-bw p { font-size: 13.5px; }
-.otp { position: absolute; top: 22px; right: 22px; display: flex; gap: 5px; }
-.otp span { width: 26px; height: 34px; border-radius: 7px; background: var(--term-bg); border: 1px solid rgba(95, 227, 204, .45); display: grid; place-items: center; font: 600 17px/1 var(--mono); color: #5FE3CC; }
-.t-cloud { grid-column: 1 / 6; grid-row: 3; background: linear-gradient(20deg, rgba(61, 214, 190, .13), rgba(61, 214, 190, .01) 60%), var(--tile); }
-.t-term { margin-top: auto; padding: 14px 16px; border-radius: 12px; background: var(--term-bg); border: 1px solid rgba(255, 255, 255, .06); font: 12.5px/1.6 var(--mono); color: var(--term-ink); overflow-wrap: break-word; }
-.t-term .d { color: var(--term-dim); }
-.t-term .a { color: #5FE3CC; }
-.t-canvas { grid-column: 6 / 10; grid-row: 3; background: linear-gradient(160deg, rgba(255, 192, 122, .10), rgba(255, 192, 122, .01) 55%), var(--tile); }
-.t-canvas .t-shot { margin-top: 22px; width: 100%; min-width: 360px; }
-.t-mit { grid-column: 10 / 13; grid-row: 3; border-color: rgba(255, 255, 255, .12); background: linear-gradient(180deg, rgba(12, 10, 9, .05), rgba(12, 10, 9, .55) 55%, rgba(12, 10, 9, .9)), url(assets/art-agate.webp) center / cover; }
-.t-mit .t-big { font-size: 84px; background: none; color: #FFF6EC; text-shadow: 0 4px 30px rgba(0, 0, 0, .5); }
-.t-mit p { color: rgba(255, 246, 236, .86); }
-.t-mit .repo { font: 600 13.5px/1.5 var(--mono); color: #5FE3CC; margin-top: 12px; }
-.by { position: absolute; right: 24px; top: 24px; width: 92px; opacity: .85; }
+.t-agents { grid-row: 2; }
+.t-speed { grid-column: 7 / 13; grid-row: 1; background: linear-gradient(90deg, rgba(12, 10, 9, .94), rgba(12, 10, 9, .78) 55%, rgba(12, 10, 9, .4)), url(assets/art-liquid.webp) center / cover; }
+.t-nums { display: flex; flex-wrap: wrap; gap: 14px 40px; margin-top: auto; }
+.t-nums dt { font-size: 13.5px; color: var(--ink-2); }
+.t-nums dd { display: grid; gap: 4px; margin: 6px 0 0; }
+.t-nums b { font: 750 64px/.9 var(--display); letter-spacing: -.045em; background: var(--grad); -webkit-background-clip: text; background-clip: text; color: transparent; padding-bottom: 4px; font-variant-numeric: tabular-nums; }
+.t-nums b small { font-size: 26px; letter-spacing: -.02em; margin-left: 4px; }
+.t-nums dd span { font-size: 13.5px; color: var(--ink-2); }
 
 /* ---------- sections ---------- */
 section { scroll-margin-top: 70px; }
@@ -633,17 +621,15 @@ html:not(.js) .demo { display: none; }
 @media (max-width: 1100px) {
   .hero { display: block; }
   .hero h1 { font-size: clamp(2rem, 8.6vw, 4.6rem); max-width: none; }
-  .hero h1 em { display: block; }
+  .hero h1 em { display: block; font-size: clamp(2rem, 8.6vw, 4.6rem); }
   .hero-shot { margin: 44px 0 0; }
   .hero .meta { margin-top: 24px; }
   .bento { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: none; grid-auto-rows: auto; }
   .bento .t { grid-column: auto; grid-row: auto; }
-  .t-spaces, .t-agents, .t-cloud { grid-column: 1 / -1 !important; }
+  .t-spaces, .t-agents, .t-speed { grid-column: 1 / -1 !important; }
   .t-spaces { height: 460px; }
   .t-agents { height: 300px; }
-  .t-jev, .t-bw { min-height: 230px; }
-  .t-cloud { min-height: 270px; }
-  .t-canvas, .t-mit { height: 320px; }
+  .t-speed { min-height: 260px; }
 }
 @media (max-width: 960px) {
   .flow, .agents, .jev-head, .scenario-body, .feature, .feature.flip, .split { grid-template-columns: minmax(0, 1fr); }
@@ -678,7 +664,7 @@ html:not(.js) .demo { display: none; }
   .t-spaces { padding: 26px 22px 0; height: 440px; }
   .t-agents { grid-template-columns: minmax(0, 1fr); height: 420px; gap: 18px; }
   .t-agents .t-shot { width: 440px; }
-  .t-canvas, .t-mit { height: 300px; }
+  .t-nums b { font-size: 52px; }
   /* thumbs: every control at least 40 px tall */
   .brand { min-height: 40px; }
   footer .links a, .faq a, .cards-foot a { display: inline-flex; align-items: center; min-height: 40px; }
@@ -689,8 +675,6 @@ html:not(.js) .demo { display: none; }
   /* phone: the window comes right after the button; the brew line waits in Install */
   .hero { padding-top: 28px; }
   .repos a { font-size: 12.5px; padding: 0 12px; }
-  .hero .byo { gap: 6px; }
-  .hero .byo li { font-size: 12.5px; padding: 7px 10px; white-space: nowrap; }
   .hero-shot { margin-top: 32px; }
   .hero .meta { display: flex; }
   .hero .hero-actions .cmd { display: none; }
@@ -742,10 +726,10 @@ html:not(.js) .demo { display: none; }
     <a class="brand" href="#top" aria-label="Copper, back to top"><img src="assets/icon-96.webp" alt="" width="30" height="30">Copper</a>
     <nav aria-label="Sections">
       <ul class="nav-links">
-        <li><a href="#try">Try it</a></li>
-        <li><a href="#agents">Agents</a></li>
-        <li><a href="benchmarks/">Benchmarks</a></li>
         <li><a href="arc/">Moving from Arc</a></li>
+        <li><a href="#try">Try it</a></li>
+        <li><a href="benchmarks/">Benchmarks</a></li>
+        <li><a href="#agents">Agents</a></li>
         <li><a href="release-notes/">Changelog</a></li>
         <li><a href="https://github.com/copper-browser/Copper">GitHub</a></li>
       </ul>
@@ -764,16 +748,12 @@ html:not(.js) .demo { display: none; }
   <div class="stage hero-stage">
     <section class="hero wrap" aria-labelledby="hero-title">
       <div class="hero-copy">
-      <p class="quip"><b>Yes</b><span>We made a WebKit browser too. It's open source.</span></p>
-      <h1 id="hero-title">Open source. <em>Bring your own agent.</em></h1>
-      <p class="lead">Copper is a fast Mac browser with an MCP server built in. It works with the agent and subscription you already pay for. <strong>And the Arc features you use daily:</strong> spaces, Favorites, folders, split view, ⌘K, Peek, Little Copper and Air Traffic Control.</p>
-      <ul class="chips byo" aria-label="Works with"><li>Claude Code</li><li>Codex</li><li>phi</li><li>any MCP client</li></ul>
+      <p class="quip"><b>Dec 22</b><span>Arc stops working. Move in today.</span></p>
+      <h1 id="hero-title">The Arc replacement <em>your AI agent can use.</em></h1>
+      <p class="lead">Arc's spaces, split view and ⌘K on Safari's engine. Fast, light and free, and Claude Code or Codex can work in your signed-in tabs while you watch.</p>
       <div class="hero-actions">
         <a class="btn" href="#install"><svg aria-hidden="true"><use href="#i-down"/></svg>Download for macOS</a>
-        <div class="cmd">
-          <code>brew install --cask <span class="nw">copper-browser/copper/copper</span></code>
-          <button class="copy" type="button" data-copy="brew install --cask copper-browser/copper/copper" aria-label="Copy the Homebrew command"><svg class="i-copy" aria-hidden="true"><use href="#i-copy"/></svg><svg class="i-check" aria-hidden="true"><use href="#i-check"/></svg><span>Copy</span></button>
-        </div>
+        <a class="hero-arc" href="arc/"><span>Moving from Arc?</span> One click brings your <span class="nw">spaces<svg aria-hidden="true"><use href="#i-arrow"/></svg></span></a>
       </div>
       <div class="send" id="send" hidden>
         <a class="btn" href="mailto:?subject=Copper%20for%20Mac&amp;body=Download%20Copper%20on%20your%20Mac%3A%20https%3A%2F%2Fcopper.exowatt.com%2F%23install" data-send="main"><svg aria-hidden="true"><use href="#i-mac"/></svg><span>Send to my Mac</span></a>
@@ -784,7 +764,37 @@ html:not(.js) .demo { display: none; }
         <source media="(max-width: 640px)" srcset="assets/copper-hero-sm-720.webp 720w, assets/copper-hero-sm.webp 1280w" sizes="92vw" width="1280" height="1120">
         <img src="assets/copper-hero-1920.webp" srcset="assets/copper-hero-1280.webp 1280w, assets/copper-hero-1920.webp 1920w" sizes="(max-width: 1100px) 92vw, 56vw" width="1920" height="1200" fetchpriority="high" alt="The Copper window on Wikipedia's article about copper. The sidebar, in the Copper space's animated theme, holds the address and four tabs: Google, Copper on Wikipedia, Mac on apple.com and Hacker News. The three spaces are along the bottom. The page fills the rest of the window and there is no toolbar.">
       </picture>
-      <p class="meta"><span>macOS 14 or later</span><span>Apple Silicon</span><span>Windows &amp; Linux preview</span><span>No account</span></p>
+      <p class="meta"><span>Free and open source</span><span>Apple Silicon, macOS 14+</span><span>Notarized by Apple</span><span>No account</span></p>
+    </section>
+
+    <section class="wrap" aria-labelledby="glance-title">
+      <h2 class="sr" id="glance-title">What you get</h2>
+      <div class="bento">
+        <div class="t t-spaces">
+          <h3><a href="#spaces">Keep your <em>Arc workflow.</em></a></h3>
+          <p>Spaces, Favorites, folders, split view, ⌘K and Peek. One click moves in your Arc or Chrome tabs, spaces, passwords and extensions.</p>
+          <span class="sides" aria-hidden="true">
+            <video class="side" muted loop playsinline preload="none" width="336" height="840" poster="assets/side-copper.webp" data-src="assets/side-copper.mp4"></video>
+            <video class="side" muted loop playsinline preload="none" width="336" height="840" poster="assets/side-patina.webp" data-src="assets/side-patina.mp4"></video>
+            <video class="side" muted loop playsinline preload="none" width="336" height="840" poster="assets/side-ember.webp" data-src="assets/side-ember.mp4"></video>
+          </span>
+        </div>
+        <a class="t t-speed" href="#speed">
+          <h3>Fast and <em>light.</em></h3>
+          <p>Built on the WebKit already in your Mac, with no copy of Chromium inside.</p>
+          <dl class="t-nums">
+            <div><dt>Cold launch</dt><dd><b>0.39<small>s</small></b><span>Chrome 1.93&nbsp;s</span></dd></div>
+            <div><dt>Memory, one tab</dt><dd><b>103<small>MB</small></b><span>Chrome 242&nbsp;MB</span></dd></div>
+          </dl>
+        </a>
+        <a class="t t-agents" href="#agents">
+          <div>
+            <h3>Your agent uses your real browser, <em>safely.</em></h3>
+            <p>Claude Code, Codex or any MCP client works in your signed-in tabs. You see each click, you can stop it, and it never sees your passwords.</p>
+          </div>
+          <img class="t-shot" src="assets/tile-agents.webp" alt="" width="1200" height="833" loading="lazy" decoding="async">
+        </a>
+      </div>
     </section>
 
     <section class="wrap demo-sec" id="try" aria-labelledby="try-title">
@@ -797,62 +807,130 @@ html:not(.js) .demo { display: none; }
       </div>
       <a class="demo-phone" href="try/"><strong>Try Copper's window</strong><span>A working copy runs in your browser. Not a screenshot.</span><svg aria-hidden="true"><use href="#i-arrow"/></svg></a>
     </section>
-
-    <section class="wrap" aria-labelledby="glance-title">
-      <h2 class="sr" id="glance-title">Copper at a glance</h2>
-      <div class="bento">
-        <div class="t t-spaces">
-          <span class="t-kick"><img src="assets/icon-96.webp" alt="" width="28" height="28">Copper for macOS</span>
-          <h3><a href="#spaces">Spaces with <em>animated sidebars.</em></a></h3>
-          <p>Split view, ⌘K, folders, Favorites, Today and Saved. It runs on WebKit and needs no account.</p>
-          <span class="sides" aria-hidden="true">
-            <video class="side" muted loop playsinline preload="none" width="336" height="840" poster="assets/side-copper.webp" data-src="assets/side-copper.mp4"></video>
-            <video class="side" muted loop playsinline preload="none" width="336" height="840" poster="assets/side-patina.webp" data-src="assets/side-patina.mp4"></video>
-            <video class="side" muted loop playsinline preload="none" width="336" height="840" poster="assets/side-ember.webp" data-src="assets/side-ember.mp4"></video>
-          </span>
-        </div>
-        <a class="t t-agents" href="#agents">
-          <div>
-            <h3>Agents work <em>in your tabs.</em></h3>
-            <p>Claude Code, Codex, phi or any MCP client drives the browser you're signed into. Each tab shows a badge for the agent using it.</p>
-          </div>
-          <img class="t-shot" src="assets/tile-agents.webp" alt="" width="1200" height="833" loading="lazy" decoding="async">
-        </a>
-        <a class="t t-jev" href="#jev">
-          <span class="t-big">300<small>ms</small></span>
-          <h3>Jev picks each click <em>on your keys.</em></h3>
-          <ul class="chips"><li>TypeSafe key</li><li>Claude account</li><li>any OpenAI-compatible gateway</li></ul>
-        </a>
-        <a class="t t-bw" href="#bitwarden">
-          <span class="otp" aria-hidden="true"><span>4</span><span>8</span><span>1</span><span>9</span><span>0</span><span>6</span></span>
-          <h3>Agents log in, <em>2FA</em> included.</h3>
-          <p>Agents use Bitwarden on your Mac or a headless Mac mini. They never see the password.</p>
-        </a>
-        <a class="t t-cloud" href="#cloud">
-          <h3>Run your own <em>Copper Cloud.</em></h3>
-          <p>One Rust binary and Postgres. Syncs spaces, tabs, bookmarks and history between Macs.</p>
-          <span class="t-term" aria-hidden="true"><span class="d">$</span> curl -fsSL …/<wbr>copper-cloud/<wbr>main/<wbr>install.sh <span class="nw">| sudo sh</span><br><span class="d">Admin portal:</span> https://203.0.113.10/<br><span class="d">Access mode:</span> directory<br><span class="a">copper-cloud://203.0.113.10:443/#k=ck_…&amp;fp=…</span></span>
-        </a>
-        <a class="t t-canvas" href="#canvas">
-          <h3>Multiplayer <em>canvas</em> in a tab.</h3>
-          <p>A whiteboard for your team and their agents.</p>
-          <img class="t-shot" src="assets/tile-canvas.webp" alt="" width="1200" height="906" loading="lazy" decoding="async">
-        </a>
-        <a class="t t-mit" href="#source">
-          <img class="by" src="assets/exowatt-white.png" alt="" width="400" height="139" loading="lazy" decoding="async">
-          <span class="t-big">MIT</span>
-          <p>The browser, the server and the canvas are all on GitHub.</p>
-          <span class="repo">github.com/copper-browser</span>
-        </a>
-      </div>
-    </section>
   </div>
+
+  <section class="sec wrap" id="spaces" aria-labelledby="spaces-title">
+    <div class="feature">
+      <div class="feature-copy">
+        <span class="kicker">Keep your Arc workflow</span>
+        <h2 id="spaces-title">The Arc features you use <em>every day.</em></h2>
+        <p>Spaces with their own animated themes, Favorites, folders, tab groups, split view, ⌘K, Peek, Little Copper and Air Traffic Control.</p>
+        <ul class="keys-row" aria-label="Shortcuts">
+          <li><kbd>⌃N</kbd>New space</li>
+          <li><kbd>⌃1</kbd>Jump to a space</li>
+          <li><kbd>⇧⌘D</kbd>Split view</li>
+          <li><kbd>⌘K</kbd>Find any tab</li>
+        </ul>
+      </div>
+      <figure class="media">
+        <div class="reel">
+          <video class="loop" muted loop playsinline preload="none" width="1600" height="1000" data-poster="assets/loop-spaces.webp" aria-label="A recording of Copper switching between spaces. Each space gives the sidebar its own colour and animated theme, from copper to blue-green patina, and keeps its own tabs." aria-describedby="spaces-cap">
+            <source data-src="assets/loop-spaces.mp4" type="video/mp4">
+          </video><noscript><img src="assets/loop-spaces.webp" alt=""></noscript>
+        </div>
+        <figcaption class="reel-cap" id="spaces-cap"><span>Each space keeps its own tabs and its own sidebar.</span></figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section class="sec wrap" id="flow" aria-labelledby="flow-title">
+    <div class="feature flip">
+      <div class="feature-copy">
+        <h2 id="flow-title">Move in <em>with one click.</em></h2>
+        <p>One button brings everything over from Arc or Chrome and leaves the other browser untouched. Tabs wait asleep until you open them.</p>
+        <div class="manifest" aria-label="What comes over">
+          <div class="manifest-head">
+            <span class="route">Arc or Chrome <svg aria-hidden="true"><use href="#i-arrow"/></svg> Copper</span>
+            <span>What comes over</span>
+          </div>
+          <ul>
+            <li><svg aria-hidden="true"><use href="#i-check"/></svg><span>Arc spaces, pinned tabs, tab groups</span><small>each a new space</small></li>
+            <li><svg aria-hidden="true"><use href="#i-check"/></svg><span>Open tabs and windows</span><small>as sleeping tabs</small></li>
+            <li><svg aria-hidden="true"><use href="#i-check"/></svg><span>Bookmarks and history</span><small>for address suggestions</small></li>
+            <li><svg aria-hidden="true"><use href="#i-check"/></svg><span>Passwords and signed-in state</span><small>into the keychain</small></li>
+            <li><svg aria-hidden="true"><use href="#i-check"/></svg><span>Google Password Manager passkeys</span><small>after one approval</small></li>
+            <li><svg aria-hidden="true"><use href="#i-check"/></svg><span>Extensions</span><small>reinstalled in the background</small></li>
+          </ul>
+        </div>
+      </div>
+      <figure class="media">
+        <div class="frame"><img src="assets/post-sidebar.webp" width="2000" height="1250" loading="lazy" decoding="async" alt="A Copper window on google.com in front of a patina-green copper dome. The sidebar on the left, in the Personal space's copper colour, holds the address, the space's name and four tabs: Google, Copper on Wikipedia, Mac on apple.com and Hacker News. There is no toolbar."></div>
+        <figcaption>Your tabs down the side, as in Arc. <a href="arc/">Moving from Arc, step by step</a></figcaption>
+      </figure>
+    </div>
+    <div class="note-row">
+      <h3>Your Chrome extensions work</h3>
+      <p>Add them from the Chrome Web Store, or let the move-in bring them. They run on WebKit's own extension engine, the one Safari uses. Needs macOS&nbsp;15.4 or later.</p>
+    </div>
+  </section>
+
+  <section class="sec wrap" id="features" aria-labelledby="quiet-title">
+    <div class="quiet">
+      <div class="sec-head">
+        <h2 id="quiet-title">The rest is <em>built in.</em></h2>
+        <p>Ad blocking, reading mode, page cleanup and picture in picture, each a shortcut away. No toolbar, start page or feed in your way.</p>
+      </div>
+      <figure class="reel-fig">
+        <div class="reel">
+          <video class="loop" muted loop playsinline preload="none" width="2240" height="1480" data-light="assets/copper-motion.webp" data-dark="assets/copper-motion-dark.webp" aria-label="A recording of Copper: switching from Google to a Wikipedia tab, pressing ⌘K and typing “pat” to find the Patina tab in another space, changing to the Work space, moving the tabs to the top of the window and back." aria-describedby="motion-cap">
+            <source data-light="assets/copper-motion.mp4" data-dark="assets/copper-motion-dark.mp4" type="video/mp4">
+          </video><noscript><img src="assets/copper-motion.webp" alt=""></noscript>
+        </div>
+        <figcaption class="reel-cap" id="motion-cap"><span>Finding a tab with <kbd>⌘K</kbd>, changing space and moving the tabs to the top. Recorded in Copper.</span></figcaption>
+      </figure>
+      <ul class="ledger">
+        <li><h3>Blocks ads and trackers</h3><p>At the network level, so they never load. On by default, off per site.</p></li>
+        <li><h3>Hides what's in the way</h3><span class="keys"><kbd>⇧⌘H</kbd></span><p>Click a cookie banner or an overlay once. Next visit it's gone before the page draws.</p></li>
+        <li><h3>Reading mode</h3><span class="keys"><kbd>⇧⌘R</kbd></span><p>Strips a page down to the article.</p></li>
+        <li><h3>Picture in picture</h3><span class="keys"><kbd>⇧⌘P</kbd></span><p>The video floats above your other apps.</p></li>
+        <li><h3>One field</h3><span class="keys"><kbd>⌘L</kbd></span><p>Addresses, searches, sums and !bangs. Nothing is sent until you press Return.</p></li>
+        <li><h3>Tabs on top or on the left</h3><span class="keys"><kbd>⇧⌘S</kbd></span><p>Last session's tabs don't load until you click them.</p></li>
+        <li><h3>Passwords in your keychain</h3><span class="keys"><kbd>⌥⌘L</kbd></span><p>Saved once a sign-in works, filled when you pick them. macOS encrypts them.</p></li>
+        <li><h3>Updates itself</h3><p>New builds download and verify in the background. It restarts only when you say so.</p></li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="sec wrap" id="speed" aria-labelledby="speed-title">
+    <div class="sec-head">
+      <span class="kicker">Fast and light</span>
+      <h2 id="speed-title">Starts in 0.39&nbsp;s. <em>About half Chrome's memory.</em></h2>
+      <p>Copper, Safari and Chrome on the same Mac mini on the same day. Lower is better.</p>
+    </div>
+    <ul class="cards">
+      <li class="card" style="--max: 1.93">
+        <h3>Cold launch to first window</h3>
+        <p class="verdict"><b>4.9&times;</b> faster than Chrome</p>
+        <div class="bench-row"><span>Copper</span><i style="--v: .39"></i><b>0.39 s</b></div>
+        <div class="bench-row them"><span>Safari</span><i style="--v: .59"></i><b>0.59 s</b></div>
+        <div class="bench-row them"><span>Chrome</span><i style="--v: 1.93"></i><b>1.93 s</b></div>
+        <p class="card-note">Median of 2 cold launches each, from closed to the first window on screen. Chrome ranged 0.40&ndash;3.45&nbsp;s.</p>
+      </li>
+      <li class="card" style="--max: 242">
+        <h3>Memory with one tab</h3>
+        <p class="verdict"><b>2.3&times;</b> less than Chrome</p>
+        <div class="bench-row"><span>Copper</span><i style="--v: 103"></i><b>103 MB</b></div>
+        <div class="bench-row them"><span>Safari</span><i style="--v: 165"></i><b>165 MB</b></div>
+        <div class="bench-row them"><span>Chrome</span><i style="--v: 242"></i><b>242 MB</b></div>
+        <p class="card-note">Every process of the browser, 30&nbsp;s after launch with one test page open.</p>
+      </li>
+      <li class="card" style="--max: 876">
+        <h3>Memory with 20 tabs</h3>
+        <p class="verdict"><b>1.9&times;</b> less than Chrome</p>
+        <div class="bench-row"><span>Copper</span><i style="--v: 464"></i><b>464 MB</b></div>
+        <div class="bench-row them"><span>Safari</span><i style="--v: 516"></i><b>516 MB</b></div>
+        <div class="bench-row them"><span>Chrome</span><i style="--v: 876"></i><b>876 MB</b></div>
+        <p class="card-note">The same session 15&nbsp;s after the 20th tab loaded.</p>
+      </li>
+    </ul>
+    <p class="cards-foot">One Mac mini (M6, 24&nbsp;GB), 25&nbsp;November 2026: Copper&nbsp;1.0.20261124.117, Safari&nbsp;27.0.1 and Chrome&nbsp;158. Copper loses some rows too, idle power to Safari and Speedometer to Chrome: <a href="benchmarks/#losses">where Copper loses</a> and <a href="benchmarks/">every benchmark</a>.</p>
+  </section>
 
   <section class="sec wrap" id="agents" aria-labelledby="agents-title">
     <div class="sec-head">
-      <span class="kicker">MCP server, built in</span>
-      <h2 id="agents-title">Bring <em>your own agent.</em></h2>
-      <p>Copper runs an MCP server on your Mac. Claude Code, Codex, phi or any MCP client can drive the browser you're signed into, on the model and subscription you already pay for. Copper draws where each agent is about to click and puts the agent's badge on its tab. Press Stop to take the browser back.</p>
+      <span class="kicker">Your agent, your browser</span>
+      <h2 id="agents-title">Your agent works in <em>your signed-in tabs.</em></h2>
+      <p>Claude Code, Codex, phi or any MCP client drives Copper on the plan you already pay for. You see where it's about to click and whose badge is on the tab, and Stop takes the browser back.</p>
     </div>
     <figure class="media wide-media">
       <div class="reel">
@@ -862,13 +940,15 @@ html:not(.js) .demo { display: none; }
       </div>
       <figcaption class="reel-cap" id="agents-cap"><span>Three agents working in three tabs at once.</span></figcaption>
     </figure>
+    <details class="fold">
+    <summary>How agents connect</summary>
     <div class="split">
       <div class="agents-copy">
         <ul class="facts">
-          <li><span><strong>Playwright MCP tool names.</strong> The tools use Playwright MCP's names and arguments, so a skill written for it works here unchanged.</span></li>
-          <li><span><strong>One switch turns it on.</strong> Settings › Agents › Let agents drive this window. Set&nbsp;up connects Claude Code or phi in one press, and you never paste a token into a prompt.</span></li>
-          <li><span><strong>A <code>copper</code> command</strong> for the shell, linked into your <code>PATH</code> by Homebrew. It never starts Copper on its own.</span></li>
-          <li><span><strong>Loopback only.</strong> The server needs a bearer token that only your user can read. Pages in other browsers can't reach it.</span></li>
+          <li><span><strong>One switch turns it on.</strong> Settings › Agents › Let agents drive this window. Set&nbsp;up connects Claude Code or phi in one press, with no token to paste.</span></li>
+          <li><span><strong>Playwright MCP tool names.</strong> A skill written for Playwright MCP works here unchanged.</span></li>
+          <li><span><strong>A <code>copper</code> command</strong> for the shell, linked into your <code>PATH</code> by Homebrew.</span></li>
+          <li><span><strong>Loopback only.</strong> The server needs a token only your user can read. Pages in other browsers can't reach it.</span></li>
         </ul>
       </div>
       <figure class="term" aria-label="A terminal session using the copper command">
@@ -887,77 +967,43 @@ Jev mode: <span class="ok">on</span>
 <span class="p">$</span> <span class="cursor" aria-hidden="true"></span></code></pre>
       </figure>
     </div>
+    </details>
   </section>
 
-  <section class="sec wrap" id="speed" aria-labelledby="speed-title">
-    <div class="sec-head">
-      <span class="kicker">Benchmarks</span>
-      <h2 id="speed-title">Quick to start, <em>light to run.</em></h2>
-      <p>Copper and Polar, another Mac browser that agents can drive, on the same Mac mini on the same day. Lower is better.</p>
+  <section class="sec wrap" id="bitwarden" aria-labelledby="bw-title">
+    <div class="feature flip">
+      <div class="feature-copy">
+        <h2 id="bw-title">It signs in for you. <em>It never sees the password.</em></h2>
+        <p>Connect Bitwarden and agents use your saved logins and two-factor codes, on your Mac or a headless Mac mini. You pick which logins they get.</p>
+        <ul class="facts">
+          <li><span><strong>You choose what's shared.</strong> Only logins in Bitwarden's <code>Agents</code> folder. A <code>copper-agent: deny</code> field blocks one for good.</span></li>
+          <li><span><strong>Nothing secret comes back.</strong> The agent learns which fields were filled, never the password, code or session key.</span></li>
+          <li><span><strong>Bitwarden's extension works too.</strong> Turn it on in Settings › Passwords › Bitwarden, and one sign-in fills Copper's own password picker and codes.</span></li>
+        </ul>
+      </div>
+      <figure class="media">
+        <div class="frame"><img src="assets/post-bitwarden.webp" width="2000" height="1250" loading="lazy" decoding="async" alt="A terminal on a Mac mini. copper bitwarden login reads the vault from stdin and unlocks, sharing the Agents folder only. Then copper run “sign in to github and open my notifications” uses SIGN_IN with the saved account, and copper signin --otp fills the one-time code. A comment notes there is no password, code or session key in anything the agent sees."></div>
+        <figcaption>Set up once on a headless Mac mini. After that any agent can sign in.</figcaption>
+      </figure>
     </div>
-    <ul class="cards">
-      <li class="card" style="--max: 11.6">
-        <h3>Agent task</h3>
-        <p class="verdict"><b>5.8&times;</b> faster</p>
-        <div class="bench-row"><span>Copper</span><i style="--v: 2"></i><b>2.0 s</b></div>
-        <div class="bench-row them"><span>Polar</span><i style="--v: 11.6"></i><b>11.6 s</b></div>
-        <p class="card-note">Median time per completed task. 28 web tasks, two rounds, each goal handed to the browser over MCP and run by its own driver (in Copper, <code>jev_run</code>).</p>
-      </li>
-      <li class="card" style="--max: 3.96">
-        <h3>Cold launch to first window</h3>
-        <p class="verdict"><b>7&times;</b> faster</p>
-        <div class="bench-row"><span>Copper</span><i style="--v: .56"></i><b>0.56 s</b></div>
-        <div class="bench-row them"><span>Polar</span><i style="--v: 3.96"></i><b>3.96 s</b></div>
-        <p class="card-note">Median of 5 cold launches each, from a fresh copy of the app. Range 0.51&ndash;0.61&nbsp;s and 3.3&ndash;6.7&nbsp;s.</p>
-      </li>
-      <li class="card" style="--max: 390">
-        <h3>Memory with one page open</h3>
-        <p class="verdict"><b>3.5&times;</b> less</p>
-        <div class="bench-row"><span>Copper</span><i style="--v: 111"></i><b>111 MB</b></div>
-        <div class="bench-row them"><span>Polar</span><i style="--v: 390"></i><b>390 MB</b></div>
-        <p class="card-note">Every process of the app, idle for 45&nbsp;s with example.com open. Median of 2 runs each.</p>
-      </li>
-    </ul>
-    <p class="cards-foot">One Mac mini, 18&nbsp;November 2026: Copper&nbsp;1.0.20261117.114 and Polar&nbsp;0.2.12. <a href="benchmarks/#polar">This run in full</a>, and <a href="benchmarks/">every benchmark</a> (Safari, Chrome and Ardia too)</p>
   </section>
 
   <section class="sec wrap" id="jev" aria-labelledby="jev-title">
     <div class="feature">
       <div class="feature-copy">
-        <span class="kicker">Jev, built in</span>
-        <h2 id="jev-title">Jev acts in 300&nbsp;ms, <em>on your key.</em></h2>
-        <p>Give Copper a goal. Jev reads the page's controls, picks an operation and an element in about 300&nbsp;ms, and acts. A small model writes any text it has to type.</p>
-        <p>Jev runs on your own TypeSafe key. Any text it types comes from your Claude account or any OpenAI-compatible gateway.</p>
-        <ul class="chips" aria-label="Model access"><li>TypeSafe key</li><li>Claude account</li><li>OpenAI-compatible gateway</li><li>Haiku, Sonnet or Opus</li></ul>
+        <h2 id="jev-title">Or hand it to Jev: <em>a step in 300&nbsp;ms.</em></h2>
+        <p>Give Copper a goal in one sentence. Jev, Copper's built-in driver, picks each click in about 300&nbsp;ms on your own key, and shows every step as it goes.</p>
+        <ul class="chips" aria-label="Model access"><li>TypeSafe key</li><li>Claude account</li><li>OpenAI-compatible gateway</li></ul>
       </div>
       <figure class="media">
         <div class="frame"><img src="assets/post-jev.webp" width="2000" height="1250" loading="lazy" decoding="async" alt="Copper on the Wikipedia article for Patina, with a small Jev pill at the top of the page and the driver timeline open on the right. The timeline lists each cycle: reading the page, asking Jev which move, clicking Search, typing “patina”, clicking the Patina result, and finally Jev said DONE, 96% sure."></div>
-        <figcaption>Jev on Wikipedia's Patina article, with the driver timeline open on the right.</figcaption>
+        <figcaption>The driver timeline (<kbd>⌥⌘J</kbd>) shows each step. Stop works before the next one.</figcaption>
       </figure>
     </div>
-      <ul class="jev-facts">
-        <li>
-          <h3>Four Jev tools on the MCP server</h3>
-          <p><span class="tools"><code>jev_run</code><code>jev_step</code><code>jev_observe</code><code>jev_extract</code></span></p>
-          <p>Run a goal to the end, take one step at a time, see the page the way Jev sees it, or pull structured values out of it. Copper never uses the model's output as a selector, a coordinate or JavaScript.</p>
-        </li>
-        <li>
-          <h3>Start it from an agent or a terminal</h3>
-          <p>Type <code>/jev&nbsp;&lt;goal&gt;</code> in Claude Code or phi, or <code>copper run "goal"</code> in a terminal. The goal goes to Jev on the first call. It doesn't need a tab list or a snapshot first.</p>
-        </li>
-        <li>
-          <h3>One click to set up</h3>
-          <p>In Settings › Agents › Terminal agents, press Set&nbsp;up for phi or Claude Code, or Install for the CLI. Copper writes the config and the command.</p>
-        </li>
-        <li>
-          <h3>You can see who is driving</h3>
-          <p>A pill on the page says <em>Jev is driving</em>, and the driver timeline (<kbd>⌥⌘J</kbd>) shows each cycle as Jev reads, asks, acts and settles. Press Stop and Jev stops before its next action.</p>
-        </li>
-      </ul>
       <div class="scenario" role="group" aria-labelledby="scenario-title">
         <div class="sec-head">
-          <h3 class="h3" id="scenario-title">A run on Wikipedia.</h3>
-          <p>We started on Wikipedia's Copper article and gave Jev one sentence, asking it to search for patina and stop at the article.</p>
+          <h3 class="h3" id="scenario-title">One sentence, three clicks.</h3>
+          <p>On Wikipedia's Copper article we asked Jev to search for patina and stop at the article.</p>
         </div>
         <figure class="reel-fig">
           <div class="reel">
@@ -969,14 +1015,13 @@ Jev mode: <span class="ok">on</span>
         </figure>
         <div class="scenario-body">
           <div class="story">
-            <p><strong>Jev took three actions.</strong> It clicked Search, a small model wrote the word, and Jev picked the article from Wikipedia's suggestions. It stopped once the article was on screen.</p>
             <ol class="steps" aria-label="What Jev did">
-              <li><span><span class="op">CLICK</span>Search</span><small>372 ms</small></li>
-              <li><span><span class="op">TYPE</span>“patina” into Search Wikipedia</span><small>290 ms + 1.3 s text</small></li>
-              <li><span><span class="op">CLICK</span>Patina, change of object's surface…</span><small>268 ms</small></li>
-              <li class="done"><span>DONE, 96% sure</span><small>verify it yourself</small></li>
+              <li><span><span class="op">Click</span>Search</span><small>372 ms</small></li>
+              <li><span><span class="op">Type</span>“patina” into Search Wikipedia</span><small>290 ms + 1.3 s text</small></li>
+              <li><span><span class="op">Click</span>Patina, change of object's surface…</span><small>268 ms</small></li>
+              <li class="done"><span>Done, 96% sure</span><small>verify it yourself</small></li>
             </ol>
-            <p>DONE means Jev thinks it finished. The tool tells your agent to check the page before reporting that it worked.</p>
+            <p>Done means Jev thinks it finished. The tool tells your agent to check the page before it reports success.</p>
           </div>
           <figure class="term" aria-label="The command that started the run, and what it printed">
             <div class="term-bar" aria-hidden="true"><i></i><i></i><i></i><span>zsh</span></div>
@@ -996,120 +1041,36 @@ Jev said <span class="ok">DONE</span>, 96% sure
           </figure>
         </div>
       </div>
-  </section>
-
-  <section class="sec wrap" id="bitwarden" aria-labelledby="bw-title">
-    <div class="feature flip">
-      <div class="feature-copy">
-        <span class="kicker">Sign-in for agents</span>
-        <h2 id="bw-title">Agents log in, <em>2FA included.</em></h2>
-        <p>Connect Bitwarden and your agents can use your saved logins and two-factor codes, on your Mac or on a headless Mac mini. The agent never sees the password, and you decide which logins it can use.</p>
-        <ul class="facts">
-          <li><span><strong>You choose what's shared.</strong> Logins in Bitwarden's <code>Agents</code> folder are shared. A <code>copper-agent: deny</code> field blocks a login for good. Agents can't change either rule.</span></li>
-          <li><span><strong>Nothing secret comes back.</strong> A sign-in reports which fields it filled. It leaves out the password, the code and the session key.</span></li>
-          <li><span><strong>Cards and addresses too,</strong> with <code>browser_autofill</code>. Copper uses Bitwarden's <code>bw</code> client, so there is no extension to install.</span></li>
-        </ul>
-      </div>
-      <figure class="media">
-        <div class="frame"><img src="assets/post-bitwarden.webp" width="2000" height="1250" loading="lazy" decoding="async" alt="A terminal on a Mac mini. copper bitwarden login reads the vault from stdin and unlocks, sharing the Agents folder only. Then copper run “sign in to github and open my notifications” uses SIGN_IN with the saved account, and copper signin --otp fills the one-time code. A comment notes there is no password, code or session key in anything the agent sees."></div>
-        <figcaption>Set up once on a headless Mac mini. After that any agent can sign in.</figcaption>
-      </figure>
-    </div>
-  </section>
-
-  <section class="sec wrap" id="spaces" aria-labelledby="spaces-title">
-    <div class="feature">
-      <div class="feature-copy">
-        <span class="kicker">The browser</span>
-        <h2 id="spaces-title">Arc's features, <em>on WebKit.</em></h2>
-        <p>Copper has spaces with their own animated themes, Favorites, Saved and Today, folders, tab groups, split view, a ⌘K command bar and auto-archive.</p>
-        <p>It uses the WebKit that ships with macOS, so it doesn't bundle a copy of Chromium.</p>
-        <ul class="keys-row" aria-label="Shortcuts">
-          <li><kbd>⌃N</kbd>New space</li>
-          <li><kbd>⌃1</kbd>Jump to a space</li>
-          <li><kbd>⇧⌘D</kbd>Split view</li>
-          <li><kbd>⌘K</kbd>Find any tab</li>
-        </ul>
-      </div>
-      <figure class="media">
-        <div class="reel">
-          <video class="loop" muted loop playsinline preload="none" width="1600" height="1000" data-poster="assets/loop-spaces.webp" aria-label="A recording of Copper switching between spaces. Each space gives the sidebar its own colour and animated theme, from copper to blue-green patina, and keeps its own tabs." aria-describedby="spaces-cap">
-            <source data-src="assets/loop-spaces.mp4" type="video/mp4">
-          </video><noscript><img src="assets/loop-spaces.webp" alt=""></noscript>
-        </div>
-        <figcaption class="reel-cap" id="spaces-cap"><span>Switching spaces. Each space has its own sidebar theme and its own tabs.</span></figcaption>
-      </figure>
-    </div>
-  </section>
-
-  <section class="sec wrap" id="features" aria-labelledby="quiet-title">
-    <div class="quiet">
-      <div class="sec-head">
-        <h2 id="quiet-title">What's built in.</h2>
-        <p>Copper has no toolbar, start page, suggestion feed or account. Ad blocking, reading mode, element hiding and picture in picture are built in, and most have a shortcut.</p>
-      </div>
-      <figure class="reel-fig">
-        <div class="reel">
-          <video class="loop" muted loop playsinline preload="none" width="2240" height="1480" data-light="assets/copper-motion.webp" data-dark="assets/copper-motion-dark.webp" aria-label="A recording of Copper: switching from Google to a Wikipedia tab, pressing ⌘K and typing “pat” to find the Patina tab in another space, changing to the Work space, moving the tabs to the top of the window and back." aria-describedby="motion-cap">
-            <source data-light="assets/copper-motion.mp4" data-dark="assets/copper-motion-dark.mp4" type="video/mp4">
-          </video><noscript><img src="assets/copper-motion.webp" alt=""></noscript>
-        </div>
-        <figcaption class="reel-cap" id="motion-cap"><span>Switching tabs, finding one with <kbd>⌘K</kbd>, changing space and moving the tabs to the top. Recorded in Copper.</span></figcaption>
-      </figure>
-      <ul class="ledger">
-        <li><h3>One field</h3><span class="keys"><kbd>⌘L</kbd></span><p>Addresses, searches with the engine you pick, sums, <code>doc.new</code> and !bangs. The field sends nothing until you press Return.</p></li>
-        <li><h3>Tabs on top or on the left</h3><span class="keys"><kbd>⇧⌘S</kbd></span><p>Pinned tabs shrink to a letter. Tabs from your last session don't load until you click them.</p></li>
-        <li><h3>Spaces</h3><span class="keys"><kbd>⌃N</kbd></span><p>Each space is a set of tabs with a name, an icon and a sidebar colour. A space can have its own profile.</p></li>
-        <li><h3>Find any tab</h3><span class="keys"><kbd>⌘K</kbd></span><p>Lists your open tabs by name as you type, including tabs in other spaces.</p></li>
-        <li><h3>Hide parts of a page</h3><span class="keys"><kbd>⇧⌘H</kbd></span><p>Click a cookie banner or a newsletter overlay to hide it. On your next visit it is hidden before the page draws.</p></li>
-        <li><h3>Reading mode</h3><span class="keys"><kbd>⇧⌘R</kbd></span><p>Strips a page down to the article.</p></li>
-        <li><h3>A built-in ad blocker</h3><p>Trackers and ad networks are blocked at the network level, so their content never loads. It is on by default and you can turn it off per site.</p></li>
-        <li><h3>Picture in picture</h3><span class="keys"><kbd>⇧⌘P</kbd></span><p>Moves the video into a small window that stays on top of other apps.</p></li>
-        <li><h3>Passwords in your keychain</h3><span class="keys"><kbd>⌥⌘L</kbd></span><p>Copper saves a password after the sign-in works. It offers it when you click the field and fills it when you pick it. macOS encrypts it.</p></li>
-        <li><h3>Automatic updates</h3><p>A new build is downloaded and verified in the background. Copper restarts only when you tell it to.</p></li>
+      <details class="fold">
+      <summary>Jev's tools and setup</summary>
+      <ul class="jev-facts">
+        <li>
+          <h3>Four tools on the MCP server</h3>
+          <p><span class="tools"><code>jev_run</code><code>jev_step</code><code>jev_observe</code><code>jev_extract</code></span></p>
+          <p>Run a goal to the end, take one step, see the page as Jev does, or pull values out of it. Copper never uses the model's output as a selector, a coordinate or JavaScript.</p>
+        </li>
+        <li>
+          <h3>Start it anywhere</h3>
+          <p>Type <code>/jev&nbsp;&lt;goal&gt;</code> in Claude Code or phi, or <code>copper run "goal"</code> in a terminal.</p>
+        </li>
+        <li>
+          <h3>One click to set up</h3>
+          <p>Settings › Agents › Terminal agents: press Set&nbsp;up for phi or Claude Code, or Install for the CLI.</p>
+        </li>
+        <li>
+          <h3>Your key, your model</h3>
+          <p>Jev runs on your TypeSafe key. A small model on your Claude account or any OpenAI-compatible gateway writes the text it types.</p>
+        </li>
       </ul>
-    </div>
-  </section>
-
-  <section class="sec wrap" id="flow" aria-labelledby="flow-title">
-    <div class="feature flip">
-      <div class="feature-copy">
-        <span class="kicker">Flow</span>
-        <h2 id="flow-title">Import from Chrome or&nbsp;Arc.</h2>
-        <p>Flow is one button. It reads the other browser's files on your Mac without changing them. Imported tabs don't load until you open them. macOS asks you once before Copper can use the other browser's key.</p>
-        <div class="manifest" aria-label="What Flow brings over">
-          <div class="manifest-head">
-            <span class="route">Chrome or Arc <svg aria-hidden="true"><use href="#i-arrow"/></svg> Copper</span>
-            <span>What comes over</span>
-          </div>
-          <ul>
-            <li><svg aria-hidden="true"><use href="#i-check"/></svg><span>Open tabs and windows</span><small>as sleeping tabs</small></li>
-            <li><svg aria-hidden="true"><use href="#i-check"/></svg><span>Arc spaces, pinned tabs, tab groups</span><small>each a new space</small></li>
-            <li><svg aria-hidden="true"><use href="#i-check"/></svg><span>Bookmarks and history</span><small>for address suggestions</small></li>
-            <li><svg aria-hidden="true"><use href="#i-check"/></svg><span>Passwords and signed-in state</span><small>into the keychain</small></li>
-            <li><svg aria-hidden="true"><use href="#i-check"/></svg><span>Google Password Manager passkeys</span><small>after one approval</small></li>
-            <li><svg aria-hidden="true"><use href="#i-check"/></svg><span>Extensions</span><small>reinstalled in the background</small></li>
-          </ul>
-        </div>
-      </div>
-      <figure class="media">
-        <div class="frame"><img src="assets/post-sidebar.webp" width="2000" height="1250" loading="lazy" decoding="async" alt="A Copper window on google.com in front of a patina-green copper dome. The sidebar on the left, in the Personal space's copper colour, holds the address, the space's name and four tabs: Google, Copper on Wikipedia, Mac on apple.com and Hacker News. There is no toolbar."></div>
-        <figcaption>The Copper window has tabs on the left and the page.</figcaption>
-      </figure>
-    </div>
-    <div class="note-row">
-      <h3>Chrome extensions run here</h3>
-      <p>Paste a Chrome Web Store link, or press Add on the extension's page. It runs on WebKit's own extension engine, the one Safari uses, and Copper fills in the Chrome APIs WebKit lacks. Needs macOS&nbsp;15.4 or later.</p>
-    </div>
+      </details>
   </section>
 
   <section class="sec wrap" id="canvas" aria-labelledby="canvas-title">
     <div class="feature">
       <div class="feature-copy">
-        <span class="kicker">Canvas</span>
-        <h2 id="canvas-title">A multiplayer <em>canvas</em> in a tab.</h2>
-        <p>Canvas is a whiteboard that opens in a tab. It holds stickies, text, frames, arrows, images and live websites. Your Personal canvas is stored on your Mac and works offline.</p>
-        <p>Link Copper Cloud to share a board and you see everyone's cursors, including the agents'. The ⌘E agent, MCP agents and the <code class="inline">copper</code> command can all read and write boards. People without Copper can join from any browser with <a href="#canvas-app">Canvas App</a>.</p>
+        <span class="kicker">Also in the box</span>
+        <h2 id="canvas-title">Plan with your team <em>and your agents.</em></h2>
+        <p>Canvas is a whiteboard in a tab for stickies, arrows, images and live websites. Share a board and everyone works on it live, agents included. People without Copper join from any browser with <a href="https://github.com/copper-browser/canvas-app">Canvas App</a>.</p>
         <ul class="keys-row" aria-label="Shortcuts">
           <li><kbd>⌃⇧E</kbd>New canvas</li>
           <li><kbd>⇧⌘O</kbd>Personal canvas</li>
@@ -1122,33 +1083,15 @@ Jev said <span class="ok">DONE</span>, 96% sure
     </div>
   </section>
 
-  <section class="sec wrap" id="canvas-app" aria-labelledby="canvas-app-title">
-    <div class="sec-head">
-      <span class="kicker">Canvas App</span>
-      <h2 id="canvas-app-title">Canvas App runs <em>in any browser.</em></h2>
-      <p>The canvas is its own open source project, <a href="https://github.com/copper-browser/canvas-app">canvas-app</a>. Copper ships its page, and Canvas App is that page running in Chrome, Firefox, Safari or Edge with no install. It stores your boards in the browser, works offline and joins shared boards with live cursors.</p>
-    </div>
-    <div class="never">
-      <div><strong>MIT</strong><span>All of the canvas code is in one MIT licensed repository.</span></div>
-      <div><strong>One page</strong><span>Copper on Mac, Copper on Linux and Canvas App all run this page, so one fix reaches all three.</span></div>
-      <div><strong>One file to host</strong><span>The app is one HTML file. You can serve it from the server that hosts your canvases.</span></div>
-    </div>
-    <div class="hero-actions">
-      <a class="btn btn-ghost" href="https://github.com/copper-browser/canvas-app"><svg aria-hidden="true"><use href="#i-gh"/></svg>canvas-app on GitHub</a>
-    </div>
-  </section>
-
   <section class="sec wrap" id="cloud" aria-labelledby="cloud-title">
     <div class="feature flip">
       <div class="feature-copy">
-        <span class="kicker">Copper Cloud</span>
-        <h2 id="cloud-title">Run your own <em>Copper Cloud.</em></h2>
-        <p>Copper Cloud is the sync server. It is one Rust binary and Postgres, and it installs with one command on any Linux machine or with Terraform on AWS. It syncs spaces, tabs, bookmarks and history between your Macs and hosts live canvas rooms.</p>
+        <h2 id="cloud-title">Sync your Macs <em>on a server you own.</em></h2>
+        <p>Copper Cloud syncs spaces, tabs, bookmarks and history between your Macs and hosts shared canvases. It is one command on any Linux machine.</p>
         <div class="cmd"><code>curl -fsSL https://raw.githubusercontent.com/<wbr>copper-browser/<wbr>copper-cloud/<wbr>main/<wbr>install.sh <span class="nw">| sudo sh</span></code><button class="copy" type="button" data-copy="curl -fsSL https://raw.githubusercontent.com/copper-browser/copper-cloud/main/install.sh | sudo sh" aria-label="Copy the Copper Cloud install command"><svg class="i-copy" aria-hidden="true"><use href="#i-copy"/></svg><svg class="i-check" aria-hidden="true"><use href="#i-check"/></svg><span>Copy</span></button></div>
         <ul class="facts">
-          <li><span><strong>Off until you turn it on.</strong> You pick what syncs, and passwords are never synced.</span></li>
-          <li><span><strong>Pinned by its certificate.</strong> Copper shows the fingerprint before it sends anything.</span></li>
-          <li><span><strong>Encrypted at rest</strong> with your account's key, on a machine you run.</span></li>
+          <li><span><strong>Off until you turn it on.</strong> You pick what syncs. Passwords never sync.</span></li>
+          <li><span><strong>Encrypted at rest</strong> with your account's key, and pinned by its certificate.</span></li>
         </ul>
       </div>
       <figure class="media">
@@ -1160,9 +1103,8 @@ Jev said <span class="ok">DONE</span>, 96% sure
 
   <section class="sec wrap" id="privacy" aria-labelledby="privacy-title">
     <div class="sec-head">
-      <span class="kicker">Privacy</span>
-      <h2 id="privacy-title">What leaves <em>your Mac.</em></h2>
-      <p>Copper requests the pages you ask for, their icons, and an update check at launch and every six hours. When you run Jev, the page's controls and your goal go to TypeSafe on your own key, and the model provider you chose writes the text it types. Copper Cloud is off until you link a server you run.</p>
+      <h2 id="privacy-title">No account. No ads. <em>One anonymous ping a day.</em></h2>
+      <p>Copper asks only for the pages you open, their icons and updates. You can turn the daily ping off. Jev and Copper Cloud send only while you use them.</p>
     </div>
     <div class="never">
       <div><strong>Accounts</strong><span>Copper has none. Copper Cloud accounts live on your own server.</span></div>
@@ -1187,10 +1129,27 @@ Jev said <span class="ok">DONE</span>, 96% sure
     <p class="ptable-note">A private tab (<kbd>⇧⌘N</kbd>) has its own cookie jar and leaves nothing behind when it closes.</p>
   </section>
 
+  <section class="sec wrap" id="faq" aria-labelledby="faq-title">
+    <div class="sec-head">
+      <h2 id="faq-title">Before you download.</h2>
+    </div>
+    <div class="faq">
+      <details class="fold" open><summary>What does it cost?</summary><p>Nothing. Copper is free and open source under the MIT license. No account, no ads.</p></details>
+      <details class="fold" open><summary>Is it safe to open?</summary><p>Yes. Copper is signed with a Developer ID and notarized by Apple, so macOS opens it like any other Mac app. The source is on GitHub if you'd rather <a href="https://github.com/copper-browser/Copper#building-it">build it yourself</a>.</p></details>
+      <details class="fold" open><summary>What does it send?</summary><p>The pages you ask for, their icons, and an update check at launch and every six hours. Once a day, an anonymous ping with Copper's version, macOS version and chip counts active users; turn it off in Settings › Privacy. Copper has no other analytics, no crash reports and no account. Jev and Copper Cloud send only while you use them. <a href="#privacy">What leaves your Mac</a></p></details>
+      <details class="fold"><summary>Coming from Arc?</summary><p>One button brings over your Arc spaces, pinned tabs, tab groups, open tabs, bookmarks, history, passwords and extensions. Arc stops working on December 22, 2026. <a href="arc/">Moving from Arc</a></p></details>
+      <details class="fold"><summary>Do I need an AI subscription?</summary><p>No. Copper is a whole browser without one. Agents are optional: Claude Code, Codex, phi or any MCP client drives it on the plan you already pay for, once you turn on Settings › Agents › Let agents drive this window.</p></details>
+      <details class="fold"><summary>Do Chrome extensions work?</summary><p>Yes, on macOS 15.4 or later. Paste a Chrome Web Store link, or press Add on the extension's page. It runs on WebKit's own extension engine.</p></details>
+      <details class="fold"><summary>Is it Safari?</summary><p>No. Copper uses the WebKit that ships with macOS, the engine Safari uses, with its own window, sidebar and features. It doesn't bundle a copy of Chromium.</p></details>
+      <details class="fold"><summary>Windows or Linux?</summary><p>As previews. Copper for Windows 10 and 11 (x64 and ARM64) and for Linux (x86_64 and aarch64) works but has fewer features than the Mac app so far. <a href="#install">Install</a></p></details>
+      <details class="fold"><summary>And this website?</summary><p>It has no analytics, trackers or cookies, and loads nothing from other sites. <a href="privacy/">Privacy</a></p></details>
+    </div>
+  </section>
+
   <section class="sec wrap" id="install" aria-labelledby="install-title">
     <div class="sec-head">
-      <h2 id="install-title">Install.</h2>
-      <p>For Macs with Apple Silicon, plus Windows and Linux previews. On a Mac, Copper updates itself. On Windows and Linux, run the install line again to upgrade.</p>
+      <h2 id="install-title">Download Copper.</h2>
+      <p>Free for Macs with Apple Silicon, and it updates itself. Windows and Linux previews too: run their install line again to upgrade.</p>
     </div>
     <div class="dl-tabs" role="tablist" aria-label="Downloads">
       <button type="button" role="tab" id="dl-tab-here" aria-controls="dl-mac" aria-selected="true">For this Mac</button>
@@ -1356,32 +1315,14 @@ Jev said <span class="ok">DONE</span>, 96% sure
     </div>
   </section>
 
-  <section class="sec wrap" id="faq" aria-labelledby="faq-title">
-    <div class="sec-head">
-      <h2 id="faq-title">Questions.</h2>
-    </div>
-    <div class="faq">
-      <details class="fold"><summary>What does it cost?</summary><p>Nothing. Copper is free and open source under the MIT license.</p></details>
-      <details class="fold"><summary>Do I need an AI subscription?</summary><p>No. Copper is a whole browser without one. Agents are optional: Claude Code, Codex, phi or any MCP client drives it on the plan you already pay for, once you turn on Settings › Agents › Let agents drive this window.</p></details>
-      <details class="fold"><summary>Is it safe to open?</summary><p>Yes. Copper is signed with a Developer ID and notarized by Apple, so macOS opens it like any other Mac app. The source is on GitHub if you'd rather <a href="https://github.com/copper-browser/Copper#building-it">build it yourself</a>.</p></details>
-      <details class="fold"><summary>What does it send?</summary><p>The pages you ask for, their icons, and an update check at launch and every six hours. Once a day, an anonymous ping with Copper's version, macOS version and chip counts active users; turn it off in Settings › Privacy. Copper has no other analytics, no crash reports and no account. Jev and Copper Cloud send only while you use them. <a href="#privacy">What leaves your Mac</a></p></details>
-      <details class="fold"><summary>And this website?</summary><p>It has no analytics, trackers or cookies, and loads nothing from other sites. <a href="privacy/">Privacy</a></p></details>
-      <details class="fold"><summary>Is it Safari?</summary><p>No. Copper uses the WebKit that ships with macOS, the engine Safari uses, with its own window, sidebar and features. It doesn't bundle a copy of Chromium.</p></details>
-      <details class="fold"><summary>Do Chrome extensions work?</summary><p>Yes, on macOS 15.4 or later. Paste a Chrome Web Store link, or press Add on the extension's page. It runs on WebKit's own extension engine.</p></details>
-      <details class="fold"><summary>Coming from Arc?</summary><p>Flow brings over your Arc spaces, pinned tabs, tab groups, open tabs, bookmarks, history, passwords and extensions with one button. <a href="arc/">Moving from Arc</a></p></details>
-      <details class="fold"><summary>Windows or Linux?</summary><p>As previews. Copper for Windows 10 and 11 (x64 and ARM64) and for Linux (x86_64 and aarch64) works but has fewer features than the Mac app so far. <a href="#install">Install</a></p></details>
-    </div>
-  </section>
-
 </main>
 
 <div class="stage outro" id="source">
   <section class="wrap" aria-labelledby="source-title">
     <div class="feature">
       <div class="feature-copy">
-        <span class="kicker">Open source</span>
-        <h2 id="source-title">MIT <em>licensed.</em></h2>
-        <p>The browser, the server and the canvas are MIT licensed. Issues and pull requests are welcome.</p>
+        <h2 id="source-title">Free and <em>open source.</em></h2>
+        <p>The browser, the sync server and the canvas are MIT licensed. Issues and pull requests are welcome.</p>
         <ul class="repos">
           <li><a href="https://github.com/copper-browser/Copper">github.com/copper-browser/Copper</a></li>
           <li><a href="https://github.com/copper-browser/copper-cloud">github.com/copper-browser/copper-cloud</a></li>
