@@ -106,7 +106,10 @@ extension Browser {
     func watchForSleep() {
         let every = min(60, max(5, Browser.sleepAfter / 4))
         let timer = Timer(timeInterval: every, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { _ = self?.sleepIdle() }
+            MainActor.assumeIsolated {
+                _ = self?.sleepIdle()
+                self?.dropBackForward()
+            }
         }
         timer.tolerance = every / 4
         RunLoop.main.add(timer, forMode: .common)
@@ -180,6 +183,24 @@ extension Browser {
         return chosen
     }
 
+    /// Fork (bf-cache): a page you navigated away from to another site
+    /// stays alive in its own content process, so Back is instant — WebKit's
+    /// back/forward cache, a suspended page per step back. Copper kept them
+    /// for as long as the tab was loaded: three hops in one tab held three
+    /// extra processes, 60–150 MB each (perf/baseline.py, `bench heat` has
+    /// no tab for them). A tab left `BackForward.after` lets them go; Back
+    /// then loads the page again, from the cache, where it left off.
+    func dropBackForward() {
+        let now = Date()
+        var seen = Set<Tab.ID>()
+        for tab in Windows.all.flatMap(\.tabs) + Spaces.shared.parkedTabs where seen.insert(tab.id).inserted {
+            guard let web = tab.built, web.responds(to: BackForward.clear) else { continue }
+            let onScreen = Windows.all.contains { $0.activeID == tab.id } || Split.shared.has(tab.id)
+            guard BackForward.mayDrop(onScreen: onScreen, left: now.timeIntervalSince(tab.touched)) else { continue }
+            web.perform(BackForward.clear)
+        }
+    }
+
     /// Why a tab has to stay awake — nil when nothing keeps it. The clock is
     /// the caller's business; this is everything else.
     func awake(because tab: Tab) -> String? {
@@ -236,6 +257,15 @@ extension Browser {
 
 /// Fork (idle-memory): which of the tabs left long enough go to sleep. Pure,
 /// so the tests can say it.
+/// Fork (bf-cache): when a tab's back/forward cache goes. Pure, for the tests.
+enum BackForward {
+    /// Two minutes off screen.
+    static let after: TimeInterval = 2 * 60
+    static let clear = NSSelectorFromString("_clearBackForwardCache")
+
+    static func mayDrop(onScreen: Bool, left: TimeInterval) -> Bool { !onScreen && left >= after }
+}
+
 struct SleepPlan {
     /// A tab past the half hour with nothing keeping it awake.
     struct Resting {

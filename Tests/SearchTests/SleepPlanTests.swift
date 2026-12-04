@@ -55,3 +55,10 @@ struct SleepPlanSoonerTests {
         #expect(SleepPlan(overCount: 1, overBytes: -1, ceiling: 12 * 3600, after: 1800).choose([a, b, space]) == [b.id])
     }
 }
+
+// Fork (bf-cache): a tab off screen two minutes lets its back/forward cache go.
+@Test func backForwardCacheGoesOffScreenAfterTwoMinutes() {
+    #expect(!BackForward.mayDrop(onScreen: true, left: 3600))
+    #expect(!BackForward.mayDrop(onScreen: false, left: 60))
+    #expect(BackForward.mayDrop(onScreen: false, left: 120))
+}
