@@ -18,7 +18,8 @@ Runs on the Mac, against a probe world's bench socket (see perf/README.md).
 import json, os, shutil, signal, socket, subprocess, sys, time
 
 SUPPORT = os.path.expanduser("~/Library/Application Support")
-REAL = os.path.join(SUPPORT, "Copper")
+# PERF_SEED=DIR seeds from a copy of a session (another Mac's) instead of this Mac's Copper.
+REAL = os.environ.get("PERF_SEED") or os.path.join(SUPPORT, "Copper")
 SEED_FILES = ["session.json", "history.json", "groups.json", "bookmarks.json", "windows.json"]
 SEED_DIRS = ["icons", "themes", "canvas"]
 
