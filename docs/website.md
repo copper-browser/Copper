@@ -96,6 +96,13 @@ not apply it.
   with `width`/`height` so nothing shifts. The source order in the hero is copy, window, meta,
   which is also the order on a phone; don't reorder it with CSS `order` (content that streams in
   later would push what is already on screen).
+- The home page sells first: hero, the three pillars, then the sections that back them (Arc
+  features and move-in, speed, agents and Bitwarden, privacy, FAQ, Download). A divider ("Play
+  with it") starts the fun part: the live demo (`try/?embed`), Jev, the built-in tools, Canvas,
+  Copper Cloud, then the open-source outro. New gadgets go below the divider.
+- The demo's made-up sites are whole pages (header, body, footer), so no tab shows an empty page;
+  the Ledger's cookie banner appears only once Hide something starts. `try/#<tab id>` (e.g.
+  `#kiln`) and `#hide`, `#split`, `#find`, `#layout` open the demo in that state for screenshots.
 - Hard rules: no horizontal scrolling at any width ≥ 360 px; AA contrast in both themes; real
   focus styles. Copper is presented on its own — the page names no other browser project as its
   origin. Facts on the page come from this repo's README and `docs/`; don't invent features.
@@ -138,6 +145,7 @@ The hero bento, `loop-spaces`/`loop-agents` (captioned loops), `post-*.webp` (th
 stills; the credits card is no longer used, it carried the old tagline), `tile-*.webp` (bento pieces), `art-*.webp` (copper-art backdrops) and `og.jpg` come from
 the launch kit (bento source, caption renderer and raw recordings), not from `site-capture/`.
 The bento itself is live HTML in `index.html`; `og.jpg` is the live hero at 1200×630 with the nav, quip, buttons and meta hidden.
+`loop-spaces.webp` (its poster) is that recording's first frame: later frames show figma.com and an event banner, so re-record it on other pages when the launch kit is next open.
 `loop-agents` has four lines of its GitHub pane blurred (the fork line, the About text, the star counts and the branch banner), in the video and the poster, so the page keeps to the rule above; re-record it on another page when the launch kit is next open.
 
 ## Captures (screenshots and loops)

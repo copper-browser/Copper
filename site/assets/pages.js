@@ -17,6 +17,12 @@
     sync();
   });
   if (darkMQ.addEventListener) darkMQ.addEventListener('change', sync);
+  // the home page's toggle also reaches the demo in its iframe (and other open tabs)
+  window.addEventListener('storage', function (e) {
+    if (e.key !== 'copper-theme') return;
+    if (e.newValue === 'light' || e.newValue === 'dark') root.dataset.theme = e.newValue; else delete root.dataset.theme;
+    sync();
+  });
   sync();
 
   Array.prototype.forEach.call(document.querySelectorAll('[data-copy]'), function (b) {

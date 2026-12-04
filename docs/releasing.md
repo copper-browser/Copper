@@ -196,7 +196,8 @@ In order:
    the app (an entitlement the profile doesn't allow kills a Developer ID app at launch).
 5. **Publish** (not in a dry run): the tag is checked once more (another run may have taken the
    number during the build), then `gh release create v<version> --target <commit> --latest` with
-   every asset and the release text (with `release/release-note.md` above it, when there is one),
+   every asset and the release text (**What's new**: the first paragraph of `NOTES.md` at that commit, the one
+   Settings and the updater show, with a link to `CHANGELOG.md`; then how to install, and the sha256),
    and the published bytes are checked — the versioned zips and disk images, and the stable
    zips, disk images and manifest behind `releases/latest/download`. Then `release/bump-tap.sh`
    points the tap at it (a failure there is a warning: the release is out; run it again).
@@ -492,6 +493,19 @@ there was no release in between to bridge them. So:
   Copper on again in System Settings › Privacy & Security › Full Disk Access and Files & Folders.
   Keychain items made by 95X7XYUVNX's Copper ask once more (*Always Allow*), then move into
   Copper's own keychain group (*Keychain items* below) and stop asking.
+- **The release-page banner.** Releases up to 1.0.20261203.130 opened with this note
+  (`release/release-note.md`, since removed; release text now starts with *What's new*). Paste it
+  back above a release's notes by hand if people on .124 or older still need pointing at it:
+
+  > **Copper is now signed by Exowatt Inc** (Apple Developer ID, team 62D5L6T44Y), notarized as before.
+  >
+  > **On Copper 1.0.20261126.124 or older?** That version refuses this update (*"isn't signed with Copper's release certificate"*), because it only accepts the team that signed it before. Reinstall once, over the old copy; your settings, spaces, tabs and passwords stay:
+  >
+  > ```sh
+  > brew upgrade --cask copper
+  > ```
+  >
+  > or download the disk image or zip below. From this version on, Copper accepts updates signed by either team and updates itself again. macOS asks once more for Full Disk Access and Files & Folders (System Settings › Privacy & Security), and the keychain may ask once per saved password before Copper moves it into its own keychain group, where it stops asking.
 - **Later**: once no 95X7XYUVNX-signed Copper is left that a release needs to accept, the
   `previousTeam` clause can go from `release/designated-requirement.txt` and
   `Signing.developerIDRequirement` in one commit. Dropping it changes the requirement, and with
