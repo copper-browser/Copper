@@ -71,6 +71,13 @@ final class History: ObservableObject {
     /// Fork (ardia profiles): the profile the last snapshot was taken for.
     private var snapshotViewer: String??
     private var saving = false
+    /// Fork (launch): the file is read off the main thread (2 MB of JSON
+    /// held the launch's first pass ~13 ms). Until it is in, a save waits
+    /// for it — a save before then would write a nearly empty history over
+    /// the real one — and a `forget()` drops what comes back.
+    private var loaded = false
+    private var saveWhenLoaded = false
+    private var forgotten = false
 
     init() { load() }
 
@@ -173,6 +180,7 @@ final class History: ObservableObject {
     }
 
     func forget() {
+        forgotten = true
         visits = [:]
         save()
         CloudSync.shared.historyCleared() // Fork (cloud-history-delete): and on Copper Cloud, while history syncs
@@ -402,17 +410,41 @@ final class History: ObservableObject {
     private static var file: URL { Store.file("history.json") }
 
     private func load() {
-        guard let data = try? Data(contentsOf: History.file) else { return }
-        guard let list = try? JSONDecoder().decode([Visit].self, from: data) else {
-            Store.quarantine(History.file)
-            return
+        let file = History.file
+        DispatchQueue.global(qos: .userInitiated).async {
+            let data = try? Data(contentsOf: file)
+            let list = data.flatMap { try? JSONDecoder().decode([Visit].self, from: $0) }
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated { self.took(list, unreadable: data != nil && list == nil) }
+            }
         }
-        visits = Dictionary(uniqueKeysWithValues: list.map { ($0.key, $0) })
+    }
+
+    /// The file's visits, under whatever was recorded while it was read:
+    /// a place visited meanwhile keeps the file's count on top of its own.
+    private func took(_ list: [Visit]?, unreadable: Bool) {
+        loaded = true
+        if unreadable { Store.quarantine(History.file) }
+        if let list, !forgotten {
+            let file = Dictionary(list.map { ($0.key, $0) }, uniquingKeysWith: { a, _ in a })
+            visits = file.merging(visits) { old, new in
+                var visit = new
+                visit.count += old.count
+                if visit.title.isEmpty { visit.title = old.title }
+                if old.profiles == nil { visit.profiles = nil } else { old.profiles?.forEach { visit.widen($0) } }
+                return visit
+            }
+        }
+        if saveWhenLoaded {
+            saveWhenLoaded = false
+            save()
+        }
     }
 
     /// Coalesced: a busy minute of browsing writes the file once, not thirty
     /// times, and never on the main thread.
     private func save() {
+        guard loaded else { saveWhenLoaded = true; return }
         guard !saving else { return }
         saving = true
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in

@@ -279,10 +279,13 @@ final class Bitwarden: ObservableObject {
         for path in fixed + managedLocations(home: home) where files.isExecutableFile(atPath: path) {
             return URL(fileURLWithPath: path)
         }
+        // Fork (launch): nothing is started on the main thread — `which` held
+        // the launch's first pass 20–40 ms on a Mac without `bw` (usleep in
+        // lookUp); the launch's background probe (`probeShell`) asks it.
+        guard askShell else { return nil }
         if let path = lookUp(["/usr/bin/which", "bw"]) { return URL(fileURLWithPath: path) }
         // Last, the person's own shell, as their terminal starts it (login
         // and interactive, so .zshrc's PATH counts), capped at three seconds.
-        guard askShell else { return nil }
         let shell = ProcessInfo.processInfo.environment["SHELL"].flatMap { ["/bin/zsh", "/bin/bash", "/opt/homebrew/bin/fish"].contains($0) ? $0 : nil } ?? "/bin/zsh"
         if let path = lookUp([shell, "-ilc", "command -v bw"], timeout: 3) { return URL(fileURLWithPath: path) }
         return nil
