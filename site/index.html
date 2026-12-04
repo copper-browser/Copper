@@ -563,13 +563,15 @@ footer .wrap { display: flex; flex-wrap: wrap; align-items: center; justify-cont
 .send-more a:hover, .linkish:hover { text-decoration-color: var(--accent); }
 .hero-copy:has(.send:not([hidden])) .hero-actions { display: none; }
 
-/* ---------- the live demo: WP-3's try/?embed, a fixed 16:10 window ---------- */
-.demo-sec { margin-top: clamp(56px, 7vw, 96px); }
-.demo { position: relative; padding-top: 52px; max-width: max(720px, calc((100svh - 200px) * 1.6)); margin-inline: auto; }
-.demo-stage { position: relative; aspect-ratio: 16 / 10; border-radius: 14px; overflow: hidden; background: var(--surface); box-shadow: 0 0 0 1px var(--line), var(--shadow); }
+/* ---------- "Play with it": everything above sells, everything from here is to play with ---------- */
+.play { padding-top: clamp(64px, 7vw, 96px); }
+.play::before { content: ""; display: block; height: 1px; margin-bottom: clamp(48px, 5vw, 72px); background: var(--line-2); }
+/* the live demo, try/?embed: a 16:10 window as wide as the column, never taller than the screen */
+.demo { position: relative; margin-top: 40px; }
+.demo-stage { position: relative; aspect-ratio: 16 / 10; max-height: calc(100svh - 120px); min-height: 520px; border-radius: 12px; overflow: hidden; box-shadow: 0 0 0 1px var(--line), var(--shadow); }
 .demo-frame { display: block; width: 100%; height: 100%; border: 0; background: transparent; color-scheme: normal; }
 .cue {
-  position: absolute; top: 0; left: 0; display: flex; gap: .6em; margin: 0; padding: 9px 14px 8px; border-radius: 8px;
+  position: relative; display: inline-flex; gap: .6em; margin: 0 0 14px; padding: 9px 14px 8px; border-radius: 8px;
   background: var(--ink); color: var(--bg); font: 600 14px/1.2 var(--font); white-space: nowrap;
 }
 .cue::after { content: ""; position: absolute; top: 100%; left: 22px; border: 6px solid transparent; border-top-color: var(--ink); border-bottom: 0; }
@@ -727,9 +729,9 @@ html:not(.js) .demo { display: none; }
     <nav aria-label="Sections">
       <ul class="nav-links">
         <li><a href="arc/">Moving from Arc</a></li>
-        <li><a href="#try">Try it</a></li>
         <li><a href="benchmarks/">Benchmarks</a></li>
         <li><a href="#agents">Agents</a></li>
+        <li><a href="#try">Try it</a></li>
         <li><a href="release-notes/">Changelog</a></li>
         <li><a href="https://github.com/copper-browser/Copper">GitHub</a></li>
       </ul>
@@ -796,17 +798,6 @@ html:not(.js) .demo { display: none; }
         </a>
       </div>
     </section>
-
-    <section class="wrap demo-sec" id="try" aria-labelledby="try-title">
-      <h2 class="sr" id="try-title">Try Copper's window</h2>
-      <div class="demo" id="demo">
-        <p class="cue" aria-hidden="true"><span>Not a screenshot.</span><span class="cue-swap"><span class="cue-nudge">Go on, <span class="by-pointer">click</span><span class="by-touch">tap</span> a tab</span><span class="cue-told">Told you.</span></span></p>
-        <div class="demo-stage">
-          <iframe class="demo-frame" data-src="try/?embed" title="Copper's window, working: switch tabs and spaces, split the view, find a tab with ⌘K and hide part of a page" loading="lazy"></iframe>
-        </div>
-      </div>
-      <a class="demo-phone" href="try/"><strong>Try Copper's window</strong><span>A working copy runs in your browser. Not a screenshot.</span><svg aria-hidden="true"><use href="#i-arrow"/></svg></a>
-    </section>
   </div>
 
   <section class="sec wrap" id="spaces" aria-labelledby="spaces-title">
@@ -861,33 +852,6 @@ html:not(.js) .demo { display: none; }
     <div class="note-row">
       <h3>Your Chrome extensions work</h3>
       <p>Add them from the Chrome Web Store, or let the move-in bring them. They run on WebKit's own extension engine, the one Safari uses. Needs macOS&nbsp;15.4 or later.</p>
-    </div>
-  </section>
-
-  <section class="sec wrap" id="features" aria-labelledby="quiet-title">
-    <div class="quiet">
-      <div class="sec-head">
-        <h2 id="quiet-title">The rest is <em>built in.</em></h2>
-        <p>Ad blocking, reading mode, page cleanup and picture in picture, each a shortcut away. No toolbar, start page or feed in your way.</p>
-      </div>
-      <figure class="reel-fig">
-        <div class="reel">
-          <video class="loop" muted loop playsinline preload="none" width="2240" height="1480" data-light="assets/copper-motion.webp" data-dark="assets/copper-motion-dark.webp" aria-label="A recording of Copper: switching from Google to a Wikipedia tab, pressing ⌘K and typing “pat” to find the Patina tab in another space, changing to the Work space, moving the tabs to the top of the window and back." aria-describedby="motion-cap">
-            <source data-light="assets/copper-motion.mp4" data-dark="assets/copper-motion-dark.mp4" type="video/mp4">
-          </video><noscript><img src="assets/copper-motion.webp" alt=""></noscript>
-        </div>
-        <figcaption class="reel-cap" id="motion-cap"><span>Finding a tab with <kbd>⌘K</kbd>, changing space and moving the tabs to the top. Recorded in Copper.</span></figcaption>
-      </figure>
-      <ul class="ledger">
-        <li><h3>Blocks ads and trackers</h3><p>At the network level, so they never load. On by default, off per site.</p></li>
-        <li><h3>Hides what's in the way</h3><span class="keys"><kbd>⇧⌘H</kbd></span><p>Click a cookie banner or an overlay once. Next visit it's gone before the page draws.</p></li>
-        <li><h3>Reading mode</h3><span class="keys"><kbd>⇧⌘R</kbd></span><p>Strips a page down to the article.</p></li>
-        <li><h3>Picture in picture</h3><span class="keys"><kbd>⇧⌘P</kbd></span><p>The video floats above your other apps.</p></li>
-        <li><h3>One field</h3><span class="keys"><kbd>⌘L</kbd></span><p>Addresses, searches, sums and !bangs. Nothing is sent until you press Return.</p></li>
-        <li><h3>Tabs on top or on the left</h3><span class="keys"><kbd>⇧⌘S</kbd></span><p>Last session's tabs don't load until you click them.</p></li>
-        <li><h3>Passwords in your keychain</h3><span class="keys"><kbd>⌥⌘L</kbd></span><p>Saved once a sign-in works, filled when you pick them. macOS encrypts them.</p></li>
-        <li><h3>Updates itself</h3><p>New builds download and verify in the background. It restarts only when you say so.</p></li>
-      </ul>
     </div>
   </section>
 
@@ -984,119 +948,6 @@ Jev mode: <span class="ok">on</span>
       <figure class="media">
         <div class="frame"><img src="assets/post-bitwarden.webp" width="2000" height="1250" loading="lazy" decoding="async" alt="A terminal on a Mac mini. copper bitwarden login reads the vault from stdin and unlocks, sharing the Agents folder only. Then copper run “sign in to github and open my notifications” uses SIGN_IN with the saved account, and copper signin --otp fills the one-time code. A comment notes there is no password, code or session key in anything the agent sees."></div>
         <figcaption>Set up once on a headless Mac mini. After that any agent can sign in.</figcaption>
-      </figure>
-    </div>
-  </section>
-
-  <section class="sec wrap" id="jev" aria-labelledby="jev-title">
-    <div class="feature">
-      <div class="feature-copy">
-        <h2 id="jev-title">Or hand it to Jev: <em>a step in 300&nbsp;ms.</em></h2>
-        <p>Give Copper a goal in one sentence. Jev, Copper's built-in driver, picks each click in about 300&nbsp;ms on your own key, and shows every step as it goes.</p>
-        <ul class="chips" aria-label="Model access"><li>TypeSafe key</li><li>Claude account</li><li>OpenAI-compatible gateway</li></ul>
-      </div>
-      <figure class="media">
-        <div class="frame"><img src="assets/post-jev.webp" width="2000" height="1250" loading="lazy" decoding="async" alt="Copper on the Wikipedia article for Patina, with a small Jev pill at the top of the page and the driver timeline open on the right. The timeline lists each cycle: reading the page, asking Jev which move, clicking Search, typing “patina”, clicking the Patina result, and finally Jev said DONE, 96% sure."></div>
-        <figcaption>The driver timeline (<kbd>⌥⌘J</kbd>) shows each step. Stop works before the next one.</figcaption>
-      </figure>
-    </div>
-      <div class="scenario" role="group" aria-labelledby="scenario-title">
-        <div class="sec-head">
-          <h3 class="h3" id="scenario-title">One sentence, three clicks.</h3>
-          <p>On Wikipedia's Copper article we asked Jev to search for patina and stop at the article.</p>
-        </div>
-        <figure class="reel-fig">
-          <div class="reel">
-            <video class="loop" muted loop playsinline preload="none" width="2240" height="1480" data-light="assets/copper-jev.webp" data-dark="assets/copper-jev-dark.webp" aria-label="A recording of Jev driving Copper. On the Wikipedia article for Copper, Jev clicks Search, types “patina”, picks the Patina article from the suggestions and says DONE. The driver timeline beside the page lists each cycle as it happens." aria-describedby="jev-cap">
-              <source data-light="assets/copper-jev.mp4" data-dark="assets/copper-jev-dark.mp4" type="video/mp4">
-            </video><noscript><img src="assets/copper-jev.webp" alt=""></noscript>
-          </div>
-          <figcaption class="reel-cap" id="jev-cap"><span>The run, recorded in Copper with the driver timeline open on the right.</span></figcaption>
-        </figure>
-        <div class="scenario-body">
-          <div class="story">
-            <ol class="steps" aria-label="What Jev did">
-              <li><span><span class="op">Click</span>Search</span><small>372 ms</small></li>
-              <li><span><span class="op">Type</span>“patina” into Search Wikipedia</span><small>290 ms + 1.3 s text</small></li>
-              <li><span><span class="op">Click</span>Patina, change of object's surface…</span><small>268 ms</small></li>
-              <li class="done"><span>Done, 96% sure</span><small>verify it yourself</small></li>
-            </ol>
-            <p>Done means Jev thinks it finished. The tool tells your agent to check the page before it reports success.</p>
-          </div>
-          <figure class="term" aria-label="The command that started the run, and what it printed">
-            <div class="term-bar" aria-hidden="true"><i></i><i></i><i></i><span>zsh</span></div>
-<pre><code><span class="p">$</span> copper run "Search Wikipedia for patina and stop when the article is visible"
-<span class="hl">### Jev run — done in 11.4 s (3 actions, 4 decisions)</span>
-Jev said <span class="ok">DONE</span>, 96% sure
-
-1. CLICK Search <span class="d">(100%, 372 ms) → page changed</span>
-2. TYPE_TEXT Search Wikipedia = "patina" <span class="d">(100%, 290 ms + 1296 ms text) → page changed</span>
-3. CLICK Patina   Change of object's surface through age and exposure <span class="d">(61%, 268 ms) → page changed</span>
-
-<span class="d">### Page</span>
-- URL: https://en.wikipedia.org/wiki/Patina
-- Title: Patina - Wikipedia
-
-<span class="p">$</span> <span class="cursor" aria-hidden="true"></span></code></pre>
-          </figure>
-        </div>
-      </div>
-      <details class="fold">
-      <summary>Jev's tools and setup</summary>
-      <ul class="jev-facts">
-        <li>
-          <h3>Four tools on the MCP server</h3>
-          <p><span class="tools"><code>jev_run</code><code>jev_step</code><code>jev_observe</code><code>jev_extract</code></span></p>
-          <p>Run a goal to the end, take one step, see the page as Jev does, or pull values out of it. Copper never uses the model's output as a selector, a coordinate or JavaScript.</p>
-        </li>
-        <li>
-          <h3>Start it anywhere</h3>
-          <p>Type <code>/jev&nbsp;&lt;goal&gt;</code> in Claude Code or phi, or <code>copper run "goal"</code> in a terminal.</p>
-        </li>
-        <li>
-          <h3>One click to set up</h3>
-          <p>Settings › Agents › Terminal agents: press Set&nbsp;up for phi or Claude Code, or Install for the CLI.</p>
-        </li>
-        <li>
-          <h3>Your key, your model</h3>
-          <p>Jev runs on your TypeSafe key. A small model on your Claude account or any OpenAI-compatible gateway writes the text it types.</p>
-        </li>
-      </ul>
-      </details>
-  </section>
-
-  <section class="sec wrap" id="canvas" aria-labelledby="canvas-title">
-    <div class="feature">
-      <div class="feature-copy">
-        <span class="kicker">Also in the box</span>
-        <h2 id="canvas-title">Plan with your team <em>and your agents.</em></h2>
-        <p>Canvas is a whiteboard in a tab for stickies, arrows, images and live websites. Share a board and everyone works on it live, agents included. People without Copper join from any browser with <a href="https://github.com/copper-browser/canvas-app">Canvas App</a>.</p>
-        <ul class="keys-row" aria-label="Shortcuts">
-          <li><kbd>⌃⇧E</kbd>New canvas</li>
-          <li><kbd>⇧⌘O</kbd>Personal canvas</li>
-        </ul>
-      </div>
-      <figure class="media">
-        <div class="frame"><img src="assets/post-canvas.webp" width="2000" height="1250" loading="lazy" decoding="async" alt="A shared canvas called copper launch thread, marked Live, with a Share button. Inside a frame titled launch week: the Copper icon, stickies reading thread draft, real screenshots no mockups, bento for the site, copper cloud one curl on a fresh vm and post it, joined by arrows, beside a live copy of the Copper website."></div>
-        <figcaption>An agent laid out our launch on this board.</figcaption>
-      </figure>
-    </div>
-  </section>
-
-  <section class="sec wrap" id="cloud" aria-labelledby="cloud-title">
-    <div class="feature flip">
-      <div class="feature-copy">
-        <h2 id="cloud-title">Sync your Macs <em>on a server you own.</em></h2>
-        <p>Copper Cloud syncs spaces, tabs, bookmarks and history between your Macs and hosts shared canvases. It is one command on any Linux machine.</p>
-        <div class="cmd"><code>curl -fsSL https://raw.githubusercontent.com/<wbr>copper-browser/<wbr>copper-cloud/<wbr>main/<wbr>install.sh <span class="nw">| sudo sh</span></code><button class="copy" type="button" data-copy="curl -fsSL https://raw.githubusercontent.com/copper-browser/copper-cloud/main/install.sh | sudo sh" aria-label="Copy the Copper Cloud install command"><svg class="i-copy" aria-hidden="true"><use href="#i-copy"/></svg><svg class="i-check" aria-hidden="true"><use href="#i-check"/></svg><span>Copy</span></button></div>
-        <ul class="facts">
-          <li><span><strong>Off until you turn it on.</strong> You pick what syncs. Passwords never sync.</span></li>
-          <li><span><strong>Encrypted at rest</strong> with your account's key, and pinned by its certificate.</span></li>
-        </ul>
-      </div>
-      <figure class="media">
-        <div class="frame"><img src="assets/post-cloud.webp" width="2000" height="1250" loading="lazy" decoding="async" alt="A terminal on a fresh Ubuntu VM. The one-line install prints the admin portal address and a one-time password, the access mode, and a copper-cloud:// link code to paste into Copper's Settings › Cloud › Connect. A health check answers ok."></div>
-        <figcaption>One command on a fresh VM, then paste the link code into Settings › Cloud.</figcaption>
       </figure>
     </div>
   </section>
@@ -1312,6 +1163,161 @@ Jev said <span class="ok">DONE</span>, 96% sure
         <li><a href="https://github.com/copper-browser/homebrew-copper">Homebrew tap</a></li>
       </ul>
       <span>Swift and WebKit on the Mac. Rust with WebView2 on Windows and WebKitGTK on Linux.</span>
+    </div>
+  </section>
+
+  <section class="sec wrap play" id="try" aria-labelledby="try-title">
+    <div class="sec-head">
+      <span class="kicker">Play with it</span>
+      <h2 id="try-title">Now try <em>the window.</em></h2>
+      <p>It runs right here in the page. Then the extras: Jev, the built-in tools, Canvas and Copper Cloud.</p>
+    </div>
+    <div class="demo" id="demo">
+      <p class="cue" aria-hidden="true"><span>Not a screenshot.</span><span class="cue-swap"><span class="cue-nudge">Go on, <span class="by-pointer">click</span><span class="by-touch">tap</span> a tab</span><span class="cue-told">Told you.</span></span></p>
+      <div class="demo-stage">
+        <iframe class="demo-frame" data-src="try/?embed" title="Copper's window, working: switch tabs and spaces, split the view, find a tab with ⌘K and hide part of a page" loading="lazy"></iframe>
+      </div>
+    </div>
+    <a class="demo-phone" href="try/"><strong>Try Copper's window</strong><span>A working copy runs in your browser. Not a screenshot.</span><svg aria-hidden="true"><use href="#i-arrow"/></svg></a>
+  </section>
+
+  <section class="sec wrap" id="jev" aria-labelledby="jev-title">
+    <div class="feature">
+      <div class="feature-copy">
+        <h2 id="jev-title">Hand it to Jev: <em>a step in 300&nbsp;ms.</em></h2>
+        <p>Give Copper a goal in one sentence. Jev, Copper's built-in driver, picks each click in about 300&nbsp;ms on your own key, and shows every step as it goes.</p>
+        <ul class="chips" aria-label="Model access"><li>TypeSafe key</li><li>Claude account</li><li>OpenAI-compatible gateway</li></ul>
+      </div>
+      <figure class="media">
+        <div class="frame"><img src="assets/post-jev.webp" width="2000" height="1250" loading="lazy" decoding="async" alt="Copper on the Wikipedia article for Patina, with a small Jev pill at the top of the page and the driver timeline open on the right. The timeline lists each cycle: reading the page, asking Jev which move, clicking Search, typing “patina”, clicking the Patina result, and finally Jev said DONE, 96% sure."></div>
+        <figcaption>The driver timeline (<kbd>⌥⌘J</kbd>) shows each step. Stop works before the next one.</figcaption>
+      </figure>
+    </div>
+      <div class="scenario" role="group" aria-labelledby="scenario-title">
+        <div class="sec-head">
+          <h3 class="h3" id="scenario-title">One sentence, three clicks.</h3>
+          <p>On Wikipedia's Copper article we asked Jev to search for patina and stop at the article.</p>
+        </div>
+        <figure class="reel-fig">
+          <div class="reel">
+            <video class="loop" muted loop playsinline preload="none" width="2240" height="1480" data-light="assets/copper-jev.webp" data-dark="assets/copper-jev-dark.webp" aria-label="A recording of Jev driving Copper. On the Wikipedia article for Copper, Jev clicks Search, types “patina”, picks the Patina article from the suggestions and says DONE. The driver timeline beside the page lists each cycle as it happens." aria-describedby="jev-cap">
+              <source data-light="assets/copper-jev.mp4" data-dark="assets/copper-jev-dark.mp4" type="video/mp4">
+            </video><noscript><img src="assets/copper-jev.webp" alt=""></noscript>
+          </div>
+          <figcaption class="reel-cap" id="jev-cap"><span>The run, recorded in Copper with the driver timeline open on the right.</span></figcaption>
+        </figure>
+        <div class="scenario-body">
+          <div class="story">
+            <ol class="steps" aria-label="What Jev did">
+              <li><span><span class="op">Click</span>Search</span><small>372 ms</small></li>
+              <li><span><span class="op">Type</span>“patina” into Search Wikipedia</span><small>290 ms + 1.3 s text</small></li>
+              <li><span><span class="op">Click</span>Patina, change of object's surface…</span><small>268 ms</small></li>
+              <li class="done"><span>Done, 96% sure</span><small>verify it yourself</small></li>
+            </ol>
+            <p>Done means Jev thinks it finished. The tool tells your agent to check the page before it reports success.</p>
+          </div>
+          <figure class="term" aria-label="The command that started the run, and what it printed">
+            <div class="term-bar" aria-hidden="true"><i></i><i></i><i></i><span>zsh</span></div>
+<pre><code><span class="p">$</span> copper run "Search Wikipedia for patina and stop when the article is visible"
+<span class="hl">### Jev run — done in 11.4 s (3 actions, 4 decisions)</span>
+Jev said <span class="ok">DONE</span>, 96% sure
+
+1. CLICK Search <span class="d">(100%, 372 ms) → page changed</span>
+2. TYPE_TEXT Search Wikipedia = "patina" <span class="d">(100%, 290 ms + 1296 ms text) → page changed</span>
+3. CLICK Patina   Change of object's surface through age and exposure <span class="d">(61%, 268 ms) → page changed</span>
+
+<span class="d">### Page</span>
+- URL: https://en.wikipedia.org/wiki/Patina
+- Title: Patina - Wikipedia
+
+<span class="p">$</span> <span class="cursor" aria-hidden="true"></span></code></pre>
+          </figure>
+        </div>
+      </div>
+      <details class="fold">
+      <summary>Jev's tools and setup</summary>
+      <ul class="jev-facts">
+        <li>
+          <h3>Four tools on the MCP server</h3>
+          <p><span class="tools"><code>jev_run</code><code>jev_step</code><code>jev_observe</code><code>jev_extract</code></span></p>
+          <p>Run a goal to the end, take one step, see the page as Jev does, or pull values out of it. Copper never uses the model's output as a selector, a coordinate or JavaScript.</p>
+        </li>
+        <li>
+          <h3>Start it anywhere</h3>
+          <p>Type <code>/jev&nbsp;&lt;goal&gt;</code> in Claude Code or phi, or <code>copper run "goal"</code> in a terminal.</p>
+        </li>
+        <li>
+          <h3>One click to set up</h3>
+          <p>Settings › Agents › Terminal agents: press Set&nbsp;up for phi or Claude Code, or Install for the CLI.</p>
+        </li>
+        <li>
+          <h3>Your key, your model</h3>
+          <p>Jev runs on your TypeSafe key. A small model on your Claude account or any OpenAI-compatible gateway writes the text it types.</p>
+        </li>
+      </ul>
+      </details>
+  </section>
+
+  <section class="sec wrap" id="features" aria-labelledby="quiet-title">
+    <div class="quiet">
+      <div class="sec-head">
+        <h2 id="quiet-title">The rest is <em>built in.</em></h2>
+        <p>Ad blocking, reading mode, page cleanup and picture in picture, each a shortcut away. No toolbar, start page or feed in your way.</p>
+      </div>
+      <figure class="reel-fig">
+        <div class="reel">
+          <video class="loop" muted loop playsinline preload="none" width="2240" height="1480" data-light="assets/copper-motion.webp" data-dark="assets/copper-motion-dark.webp" aria-label="A recording of Copper: switching from Google to a Wikipedia tab, pressing ⌘K and typing “pat” to find the Patina tab in another space, changing to the Work space, moving the tabs to the top of the window and back." aria-describedby="motion-cap">
+            <source data-light="assets/copper-motion.mp4" data-dark="assets/copper-motion-dark.mp4" type="video/mp4">
+          </video><noscript><img src="assets/copper-motion.webp" alt=""></noscript>
+        </div>
+        <figcaption class="reel-cap" id="motion-cap"><span>Finding a tab with <kbd>⌘K</kbd>, changing space and moving the tabs to the top. Recorded in Copper.</span></figcaption>
+      </figure>
+      <ul class="ledger">
+        <li><h3>Blocks ads and trackers</h3><p>At the network level, so they never load. On by default, off per site.</p></li>
+        <li><h3>Hides what's in the way</h3><span class="keys"><kbd>⇧⌘H</kbd></span><p>Click a cookie banner or an overlay once. Next visit it's gone before the page draws.</p></li>
+        <li><h3>Reading mode</h3><span class="keys"><kbd>⇧⌘R</kbd></span><p>Strips a page down to the article.</p></li>
+        <li><h3>Picture in picture</h3><span class="keys"><kbd>⇧⌘P</kbd></span><p>The video floats above your other apps.</p></li>
+        <li><h3>One field</h3><span class="keys"><kbd>⌘L</kbd></span><p>Addresses, searches, sums and !bangs. Nothing is sent until you press Return.</p></li>
+        <li><h3>Tabs on top or on the left</h3><span class="keys"><kbd>⇧⌘S</kbd></span><p>Last session's tabs don't load until you click them.</p></li>
+        <li><h3>Passwords in your keychain</h3><span class="keys"><kbd>⌥⌘L</kbd></span><p>Saved once a sign-in works, filled when you pick them. macOS encrypts them.</p></li>
+        <li><h3>Updates itself</h3><p>New builds download and verify in the background. It restarts only when you say so.</p></li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="sec wrap" id="canvas" aria-labelledby="canvas-title">
+    <div class="feature">
+      <div class="feature-copy">
+        <span class="kicker">Also in the box</span>
+        <h2 id="canvas-title">Plan with your team <em>and your agents.</em></h2>
+        <p>Canvas is a whiteboard in a tab for stickies, arrows, images and live websites. Share a board and everyone works on it live, agents included. People without Copper join from any browser with <a href="https://github.com/copper-browser/canvas-app">Canvas App</a>.</p>
+        <ul class="keys-row" aria-label="Shortcuts">
+          <li><kbd>⌃⇧E</kbd>New canvas</li>
+          <li><kbd>⇧⌘O</kbd>Personal canvas</li>
+        </ul>
+      </div>
+      <figure class="media">
+        <div class="frame"><img src="assets/post-canvas.webp" width="2000" height="1250" loading="lazy" decoding="async" alt="A shared canvas called copper launch thread, marked Live, with a Share button. Inside a frame titled launch week: the Copper icon, stickies reading thread draft, real screenshots no mockups, bento for the site, copper cloud one curl on a fresh vm and post it, joined by arrows, beside a live copy of the Copper website."></div>
+        <figcaption>An agent laid out our launch on this board.</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section class="sec wrap" id="cloud" aria-labelledby="cloud-title">
+    <div class="feature flip">
+      <div class="feature-copy">
+        <h2 id="cloud-title">Sync your Macs <em>on a server you own.</em></h2>
+        <p>Copper Cloud syncs spaces, tabs, bookmarks and history between your Macs and hosts shared canvases. It is one command on any Linux machine.</p>
+        <div class="cmd"><code>curl -fsSL https://raw.githubusercontent.com/<wbr>copper-browser/<wbr>copper-cloud/<wbr>main/<wbr>install.sh <span class="nw">| sudo sh</span></code><button class="copy" type="button" data-copy="curl -fsSL https://raw.githubusercontent.com/copper-browser/copper-cloud/main/install.sh | sudo sh" aria-label="Copy the Copper Cloud install command"><svg class="i-copy" aria-hidden="true"><use href="#i-copy"/></svg><svg class="i-check" aria-hidden="true"><use href="#i-check"/></svg><span>Copy</span></button></div>
+        <ul class="facts">
+          <li><span><strong>Off until you turn it on.</strong> You pick what syncs. Passwords never sync.</span></li>
+          <li><span><strong>Encrypted at rest</strong> with your account's key, and pinned by its certificate.</span></li>
+        </ul>
+      </div>
+      <figure class="media">
+        <div class="frame"><img src="assets/post-cloud.webp" width="2000" height="1250" loading="lazy" decoding="async" alt="A terminal on a fresh Ubuntu VM. The one-line install prints the admin portal address and a one-time password, the access mode, and a copper-cloud:// link code to paste into Copper's Settings › Cloud › Connect. A health check answers ok."></div>
+        <figcaption>One command on a fresh VM, then paste the link code into Settings › Cloud.</figcaption>
+      </figure>
     </div>
   </section>
 
