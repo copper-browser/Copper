@@ -296,6 +296,20 @@ if [ -n "$released" ] && ! $dry_run && ! $again && { [ -z "$version" ] || [ "v$v
   rm -f "$OUT_ROOT/commits/$commit"
   exit 0
 fi
+# What's New (NOTES.md's first paragraph) must be this release's, not the last
+# one's: the update card and copper.exowatt.com/release-notes/ show it.
+# COPPER_SAME_NOTES=1 ships the same words on purpose (a re-cut).
+# shellcheck disable=SC2016  # JavaScript, not shell
+this_notes="$(git show "$commit:NOTES.md" 2> /dev/null | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const f=s.split(/\n\s*\n/).find(p=>p.trim());process.stdout.write((f||"").split("\n").map(l=>l.trim()).filter(Boolean).join(" "))})' || :)"
+# shellcheck disable=SC2016
+last_notes="$(curl -fsSL "https://github.com/$REPO/releases/latest/download/copper-version.json" 2> /dev/null \
+  | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{process.stdout.write(JSON.parse(s).notes||"")}catch{}})' 2> /dev/null || :)"
+if [ -z "$this_notes" ] || { [ -n "$last_notes" ] && [ "$this_notes" = "$last_notes" ]; }; then
+  if [ -z "$this_notes" ]; then msg="NOTES.md has no first paragraph"; else msg="NOTES.md's first paragraph is the latest release's"; fi
+  msg="$msg: write this release's What's New at the top of NOTES.md first"
+  if $dry_run || [ "${COPPER_SAME_NOTES:-}" = 1 ]; then note "warning: $msg"; else fail "$msg (COPPER_SAME_NOTES=1 to ship them anyway)"; fi
+fi
+
 # A run of this commit that stopped before publishing took a version and
 # left its state in <out>/<version>: carry on with that version.
 pointer="$OUT_ROOT/commits/$commit"

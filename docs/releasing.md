@@ -99,6 +99,10 @@ that doesn't need Apple's ticket, then stops: nothing is sent to Apple's notary 
 `NOTARIZE=1` / `--notarize`), no tag, no GitHub release, no upload, no tap. The version is the
 one a release would take; dry runs build any commit.
 
+## What's New, every release
+
+Before every release, write its What's New as the first paragraph of `NOTES.md` (plain words, what changed for the person using Copper). That paragraph becomes the manifest's `notes`: the update card shows it, and copper.exowatt.com/release-notes/ lists each build by it. `release-local.sh` refuses to publish when the paragraph is missing or the same as the latest release's (a dry run only warns; `COPPER_SAME_NOTES=1` ships the same words on purpose, for a re-cut).
+
 ## Cutting a release by hand (the fallback)
 
 ```sh
