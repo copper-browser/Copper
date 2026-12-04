@@ -84,6 +84,15 @@ extension Browser {
     /// Left this long, a page goes whatever the budget says.
     static let sleepCeiling: TimeInterval = 12 * 3600
 
+    /// Fork (over-budget): while more pages are loaded than the budgets
+    /// keep, a tab left this long may go to bring them back inside — five
+    /// minutes, not the half hour (or `sleep.after`, if shorter, for the
+    /// bench). Twenty tabs looked through held 2.7 GB for the half hour
+    /// after (perf/baseline.py); a tab woken comes back under its picture
+    /// (Fork/Covers.swift). The heavy, the hot and the agent's still wait
+    /// for the half hour; a tab under both budgets never goes for this.
+    static var overBudgetAfter: TimeInterval { min(sleepAfter, 5 * 60) }
+
     /// Fork (idle-memory): what the pages that may sleep keep between them:
     /// a sixteenth of this Mac's memory, at least 1 GB — or `sleep.budget`
     /// in megabytes, for the bench.
@@ -126,7 +135,10 @@ extension Browser {
         let now = Date()
         var seen = Set<Tab.ID>()
         let candidates = (Windows.all.flatMap(\.tabs) + Spaces.shared.parkedTabs).filter { seen.insert($0.id).inserted }
-        let rested = candidates.filter { now.timeIntervalSince($0.touched) >= wait && awake(because: $0) == nil }
+        let bench = given != nil || Store.settings.double(forKey: "sleep.after") > 0
+        // Fork (over-budget): the budgets may take a tab sooner (SleepPlan.after).
+        let soonest = bench ? wait : min(wait, Browser.overBudgetAfter)
+        let rested = candidates.filter { now.timeIntervalSince($0.touched) >= soonest && awake(because: $0) == nil }
         // Fork (tab-memory): weighed once, and only the ones that could go.
         // A tab an agent opened and is done with goes the same way: nobody
         // chose to keep it loaded.
@@ -134,7 +146,7 @@ extension Browser {
             // Fork (covers): a pin here may doze (awake(because:)): it goes whatever the budget says.
             $0.pin != nil || AgentTabs.opened.contains($0.id) || (Heat.shared.weight(of: $0)?.bytes ?? 0) >= Browser.heavy
         }.map(\.id))
-        guard given == nil, Store.settings.double(forKey: "sleep.after") <= 0 else {
+        guard !bench else {
             let idle = rested
                 // Fork (space-keepalive): a space's own tab waits for memory
                 // pressure — unless it is a heavy one.
@@ -156,7 +168,7 @@ extension Browser {
             return sum + weight.bytes
         }
         let plan = SleepPlan(overCount: loaded.count - Browser.awakeBudget,
-                             overBytes: Int64(bytes) - Int64(Browser.footprintBudget), ceiling: Browser.sleepCeiling)
+                             overBytes: Int64(bytes) - Int64(Browser.footprintBudget), ceiling: Browser.sleepCeiling, after: wait)
         let resting = rested.map { tab in
             SleepPlan.Resting(id: tab.id, left: now.timeIntervalSince(tab.touched),
                               bytes: heavy.contains(tab.id) || plan.overBytes > 0 ? Heat.shared.weight(of: tab)?.bytes ?? 0 : 0,
@@ -243,6 +255,9 @@ struct SleepPlan {
     /// Bytes the pages that may sleep hold over their footprint budget.
     var overBytes: Int64
     var ceiling: TimeInterval
+    /// Fork (over-budget): the half hour. A tab left less than this (but
+    /// `Browser.overBudgetAfter`) goes only to bring the budgets back.
+    var after: TimeInterval = 0
 
     /// Longest-left first: any heavy, hot or past the ceiling; any other
     /// while the count is over its budget — never a space's own tab for
@@ -251,7 +266,7 @@ struct SleepPlan {
         var count = overCount, bytes = overBytes
         var chosen: [UUID] = []
         for tab in resting.sorted(by: { $0.left > $1.left }) {
-            let must = tab.heavy || (!tab.remembered && (tab.hot || tab.left >= ceiling))
+            let must = tab.left >= after && (tab.heavy || (!tab.remembered && (tab.hot || tab.left >= ceiling)))
             guard must || (count > 0 && !tab.remembered) || bytes > 0 else { continue }
             chosen.append(tab.id)
             count -= 1

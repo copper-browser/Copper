@@ -35,3 +35,23 @@ struct SleepPlanTests {
         #expect(chosen == [space.id, b.id])
     }
 }
+
+// Fork (over-budget): past five minutes, a tab goes only to bring the budgets back.
+@Suite("Idle sleep: over the budgets sooner")
+struct SleepPlanSoonerTests {
+    private func tab(_ left: TimeInterval, remembered: Bool = false, heavy: Bool = false, hot: Bool = false) -> SleepPlan.Resting {
+        SleepPlan.Resting(id: UUID(), left: left, bytes: 100 * 1_048_576, remembered: remembered, heavy: heavy, hot: hot)
+    }
+
+    @Test("Under the budgets a tab left ten minutes stays, heavy or hot")
+    func underStays() {
+        let heavy = tab(600, heavy: true), hot = tab(600, hot: true), plain = tab(600)
+        #expect(SleepPlan(overCount: -2, overBytes: -1, ceiling: 12 * 3600, after: 1800).choose([heavy, hot, plain]).isEmpty)
+    }
+
+    @Test("Over the count, tabs left past five minutes go, longest-left first")
+    func overCountSooner() {
+        let a = tab(400), b = tab(900), space = tab(1000, remembered: true)
+        #expect(SleepPlan(overCount: 1, overBytes: -1, ceiling: 12 * 3600, after: 1800).choose([a, b, space]) == [b.id])
+    }
+}
