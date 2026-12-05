@@ -1501,6 +1501,7 @@ final class Tab: ObservableObject, Identifiable {
             if pictureSize.width > 0, pictureSize.height > 0 { image.size = pictureSize }
             coverGround = pictureGround
             cover = image
+            Pace.step("wake.cover") // Fork (pins-hidden): when the picture went up, for `bench pace`
             // Whatever happens to the page, the picture doesn't outstay it.
             uncover(after: 4)
         } else if Covers.keeps(self), let jar {
@@ -1513,6 +1514,7 @@ final class Tab: ObservableObject, Identifiable {
                       self.built?.unpainted ?? true else { return }
                 coverGround = kept.ground
                 cover = kept.image
+                Pace.step("wake.cover") // Fork (pins-hidden)
                 uncover(after: 4)
             }
         }
