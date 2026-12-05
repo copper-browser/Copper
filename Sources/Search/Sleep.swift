@@ -45,7 +45,9 @@ import WebKit
 // When macOS says memory is short, the half hour shrinks: to five minutes on
 // a warning, to nothing when it is critical. Fork (pins-short): and for ten
 // minutes after, a big pin left two hours may doze ("Let big pins sleep") —
-// never on the clock alone.
+// never on the clock alone. Fork (pins-hidden): unless you opt in to "Let
+// pinned tabs sleep after 2 hours hidden" (off by default): then any pin left
+// two hours goes on the clock, with every exemption below (`SleepRule`).
 //
 // Fork (idle-memory): the budget counts bytes too. The pages that may sleep
 // — every loaded page but the pins — keep at most `footprintBudget` between
@@ -205,7 +207,7 @@ extension Browser {
     /// the caller's business; this is everything else.
     func awake(because tab: Tab) -> String? {
         if Windows.all.contains(where: { $0.activeID == tab.id }) || Split.shared.has(tab.id) { return "on screen" } // Fork: windows — any window's stage
-        if tab.pin != nil, !PinsAwake.mayDoze(tab) { return "pinned" } // Fork (pins-awake): always — Tab.sleep(picture:) refuses a pin too; Fork (covers): unless big pins may sleep
+        if tab.pin != nil, !PinsAwake.mayDoze(tab) { return "pinned" } // Fork (pins-awake): always — Tab.sleep(picture:) refuses a pin too; Fork (covers): unless big pins may sleep; Fork (pins-hidden): or one hidden 2 h may
         if Backstage.shared.holds(tab.id) { return "an agent is working in it" } // Fork: agent-tabs
         if TabShare.shared.involves(tab.id) { return "being shared" } // Fork: tab-share — the shared tab and the page sharing it
         if PageMic.shared.serves(tab.id) { return "on a call" } // Fork (page-mic): its page hears Copper's own microphone (Fork/Capture/PageMic.swift)
@@ -214,10 +216,10 @@ extension Browser {
         if tab.asleep { return "already asleep" }
         guard let web = tab.built else { return "no page" }
         if tab.loading { return "still loading" }
-        if tab.noisy { return "playing sound" }
-        if tab.floating || floating == tab.id { return "its video is out" }
-        if web.cameraCaptureState != .none || web.microphoneCaptureState != .none { return "on a call" }
-        if downloading.contains(where: { $0.webView === web }) { return "downloading" }
+        // Fork (pins-hidden): one rule for these, so the tests can say a pin keeps them too.
+        if let reason = SleepRule.keeps(noisy: tab.noisy, videoOut: tab.floating || floating == tab.id,
+                                        onCall: web.cameraCaptureState != .none || web.microphoneCaptureState != .none,
+                                        downloading: downloading.contains(where: { $0.webView === web })) { return reason }
         // A sign-in window hands its answer back to the page that opened it.
         if active?.opener == tab.id { return "the page on screen came from it" }
         return nil
@@ -233,8 +235,8 @@ extension Browser {
         }
         tab.unsaved { [weak self, weak tab] typed in
             guard let self, let tab else { return }
-            if typed {
-                done?("holding something typed")
+            if let reason = SleepRule.keeps(typed: typed) {
+                done?(reason)
                 return
             }
             if let reason = self.awake(because: tab) {
@@ -257,6 +259,19 @@ extension Browser {
 
 /// Fork (idle-memory): which of the tabs left long enough go to sleep. Pure,
 /// so the tests can say it.
+/// What keeps a loaded page awake whoever's it is, a pin let sleep included
+/// (Fork: pins-hidden). Pure, for the tests; nil when nothing does.
+enum SleepRule {
+    static func keeps(noisy: Bool = false, videoOut: Bool = false, onCall: Bool = false, downloading: Bool = false, typed: Bool = false) -> String? {
+        if noisy { return "playing sound" }
+        if videoOut { return "its video is out" }
+        if onCall { return "on a call" }
+        if downloading { return "downloading" }
+        if typed { return "holding something typed" }
+        return nil
+    }
+}
+
 /// Fork (bf-cache): when a tab's back/forward cache goes. Pure, for the tests.
 enum BackForward {
     /// Two minutes off screen.

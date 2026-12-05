@@ -184,6 +184,9 @@ enum SettingsIndex {
         e(.tabs, "Tabs you leave", "Let big pins sleep", "When memory is short, a pinned page over 300 MB left two hours sleeps under its last picture (on by default); off, pins never sleep",
           ["pins", "pinned", "favourites", "memory", "sleep pins", "keep pins loaded"], "tabs.pins",
           toggle: { _ in Binding(get: { PinsAwake.bigPinsSleep }, set: { Store.settings.set($0, forKey: "pins.sleep") }) }),
+        e(.tabs, "Tabs you leave", "Let pinned tabs sleep after 2 hours hidden", "Off by default: pins stay loaded. On, a pin you haven't looked at for two hours sleeps under its last picture, never while it plays sound, is on a call or holds something typed",
+          ["pins", "pinned", "favourites", "memory", "sleep pins", "unload pins", "two hours"], "tabs.pins.hidden",
+          toggle: { _ in Binding(get: { PinsHidden.on }, set: { Store.settings.set($0, forKey: "pins.sleep.hidden") }) }),
         e(.tabs, "Tabs you leave", "Archive Today after", "Untouched rows below the New Tab line close themselves",
           ["auto archive", "archive", "close old tabs", "today", "clean up", "12 hours", "24 hours", "cleanup", "recently cleaned"], "tabs.archive"),
     ]

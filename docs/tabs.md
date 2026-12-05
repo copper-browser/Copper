@@ -90,6 +90,14 @@ Let big pins sleep (on by default), which lets a pin over 300 MB you haven't loo
 two hours sleep under its picture while macOS says memory is short — never on the clock
 alone, which reloaded Slack and YouTube on nearly every return (`Fork/PinsAwake.swift`).
 
+**Let pinned tabs sleep after 2 hours hidden** (Settings › Tabs, off by default) is the one
+way to give that up. On, a pin you haven't looked at for two hours sleeps the way any tab
+does and comes back under its last picture — memory short or not — never while it plays
+sound, is on a call, holds something typed, sends a download or has its video out. A launch
+leaves such a pin asleep under its picture instead of loading it in the background. Off,
+everything below holds as written (`PinsHidden` in `Fork/PinsAwake.swift`; the bench
+shortens the two hours with `defaults write <domain> pins.sleep.hidden.after -float SECONDS`).
+
 - **Nothing puts one to sleep.** The idle sweep and memory pressure pass over pins
   (`Browser.awake(because:)` says "pinned"), and `Tab.sleep(picture:)` and `Tab.rest()`
   refuse one whoever calls them — an extension's `chrome.tabs.discard` included. Only

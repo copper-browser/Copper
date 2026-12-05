@@ -399,6 +399,9 @@ struct SettingsPanel: View {
                 BigPinsLine() // Fork (covers): off by default, Fork/PinsAwake.swift
                     .settingsAnchor("tabs.pins")
                 Rule()
+                HiddenPinsLine() // Fork (pins-hidden): off by default, Fork/PinsAwake.swift
+                    .settingsAnchor("tabs.pins.hidden")
+                Rule()
                 ArchiveLine() // Fork: sections
                     .settingsAnchor("tabs.archive")
             }
