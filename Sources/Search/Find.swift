@@ -12,7 +12,7 @@ struct FindBar: View {
             ZStack(alignment: .leading) {
                 if browser.needle.isEmpty {
                     Text("Find on page")
-                        .foregroundStyle(Palette.ink.opacity(0.3))
+                        .foregroundStyle(Palette.placeholder) // Fork (find-missed): ink at 0.3 was ~2:1
                 }
                 TextField("", text: $browser.needle)
                     .textFieldStyle(.plain)
@@ -23,9 +23,16 @@ struct FindBar: View {
             .font(.system(size: 12.5))
             .frame(width: 160)
 
-            step("chevron.up") { browser.look(forward: false) }
-            step("chevron.down") { browser.look(forward: true) }
-            step("xmark") { browser.closeFind() }
+            // Fork (find-missed): a miss said in words, not only by a faint red outline
+            if browser.missed {
+                Text("No results")
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(Palette.danger)
+                    .fixedSize()
+            }
+            step("chevron.up", "Previous Match") { browser.look(forward: false) }
+            step("chevron.down", "Next Match") { browser.look(forward: true) }
+            step("xmark", "Close Find") { browser.closeFind() }
         }
         .padding(.leading, 16)
         .padding(.trailing, 8)
@@ -45,7 +52,7 @@ struct FindBar: View {
         .onChange(of: browser.findFocus) { _, _ in focused = true }
     }
 
-    private func step(_ icon: String, action: @escaping () -> Void) -> some View {
+    private func step(_ icon: String, _ name: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: icon)
                 .font(.system(size: 9, weight: .semibold))
@@ -54,5 +61,7 @@ struct FindBar: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .help(name)
+        .accessibilityLabel(name)
     }
 }
