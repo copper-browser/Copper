@@ -815,3 +815,34 @@ Long operations start and return; `status` says where they got to (`step`,
 `lastError`, `problem`) and never holds a secret. `docs/fixtures/login.html` is
 a sign-in form (it "signs in" by removing the form, the cue the save offer
 waits for) with a one-time-code box and two custom-field boxes.
+
+## The password matrix
+
+`docs/fixtures/passwords-matrix.sh` runs every password e2e and unit suite on a Mac
+and prints one Markdown row each (PASS, FAIL with the first failing line, SKIP when a
+prerequisite is missing):
+
+```sh
+COPPER_SKIP_BUILD=1 BW_ACCT=~/bw-acct BW_CLI=$(command -v bw) docs/fixtures/passwords-matrix.sh [ROW-FILTER]
+```
+
+Rows: Copper's own passwords (fill, cross-origin iframe, list after submit, accounts
+popup with several accounts, passkeys native and beside an extension, TOTP after a
+pick), 1Password through the op mock (new password, save, update, agent fill), the
+Bitwarden CLI and the Bitwarden extension against a real throwaway account, and the
+unit suites. Every e2e runs in its own headless probe world with the probe file
+keychain, so it works over ssh with the login keychain locked.
+
+`docs/fixtures/bitwarden-cli-e2e.sh` is the Bitwarden CLI row: sign in, two
+localhost logins listed and the picked one filled, its two-step code, a
+cross-origin frame, save and update offers kept in Bitwarden, agent access (only
+the `Agents` folder shared; `copper bitwarden save -` lands there), lock and
+unlock, stay unlocked across a relaunch, the auto-lock, and a vault locked
+outside Copper. It needs a throwaway account (`BW_ACCT`: a 0600 file with `ADDR=`
+and `BWPASS=`) seeded with: `alice@example.invalid` and `bob@example.invalid`
+(bob with a two-step key) for `http://localhost`, and `agent@example.invalid`
+(with a key) for `http://127.0.0.1` in a folder named `Agents`. Items it makes are
+deleted at the end. Never point it at a real vault.
+
+Each fix found by the matrix adds the step that failed before it to one of these
+scripts, so the row keeps it from coming back.

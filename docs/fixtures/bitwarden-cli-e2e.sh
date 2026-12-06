@@ -27,6 +27,7 @@ set -euo pipefail
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 [ -r "${BW_ACCT:-}" ] || { echo "BW_ACCT must name the account file"; exit 2; }
 source "$BW_ACCT"
+export ADDR
 [ -n "${ADDR:-}" ] && [ -n "${BWPASS:-}" ] || { echo "BW_ACCT needs ADDR and BWPASS"; exit 2; }
 cli="${BW_CLI:-$(command -v bw || true)}"
 [ -x "$cli" ] || { echo "no bw CLI (set BW_CLI)"; exit 2; }
@@ -35,16 +36,14 @@ suite="com.collinrijock.copper.test.$world"
 folder="$HOME/Library/Application Support/Copper ($world)"
 tmp="$(mktemp -d)"
 pid="" server=""
-run_id="mx$$"
+run_id="mx$(openssl rand -hex 6)"
 bench() { "$root/bench" --world "$world" "$@"; }
 # Our own bw, in its own data folder, to seed checks and clean up (never Copper's).
 own() { BITWARDENCLI_APPDATA_DIR="$tmp/own" BW_SESSION="${own_session:-}" "$cli" "$@"; }
 cleanup() {
   if [ -n "${own_session:-}" ]; then
-    own sync >/dev/null 2>&1 || true
-    for id in $(own list items --search "$run_id" 2>/dev/null | python3 -c 'import json,sys; [print(i["id"]) for i in json.load(sys.stdin)]' 2>/dev/null); do
-      own delete item "$id" --permanent >/dev/null 2>&1 || true
-    done
+    # Only the items this run saw itself make (holds records them), never a search's hits.
+    sort -u "$tmp/made" 2>/dev/null | while read -r id; do own delete item "$id" --permanent >/dev/null 2>&1 || true; done
     own logout >/dev/null 2>&1 || true
   fi
   [ -n "$pid" ] && { kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; }
@@ -63,14 +62,20 @@ if [ "${COPPER_SKIP_BUILD:-0}" != 1 ]; then (cd "$root" && ./build.sh) >"$tmp/bu
 app="$root/build/Copper.app/Contents/MacOS/Copper"
 [ -x "$app" ] || fail "no Copper executable at $app"
 
-export BW_PASSWORD="$BWPASS"
 mkdir -p "$tmp/own"
-own login "$ADDR" --passwordenv BW_PASSWORD --raw </dev/null >/dev/null 2>"$tmp/own.err" || fail "our own bw can't sign in: $(head -c 200 "$tmp/own.err")"
-own_session=$(own unlock --passwordenv BW_PASSWORD --raw </dev/null)
-# A login's password compared in Python, never printed: has USER on HOST the password PW?
+BW_PASSWORD="$BWPASS" own login "$ADDR" --passwordenv BW_PASSWORD --raw </dev/null >/dev/null 2>"$tmp/own.err" || fail "our own bw can't sign in: $(head -c 200 "$tmp/own.err")"
+own_session=$(BW_PASSWORD="$BWPASS" own unlock --passwordenv BW_PASSWORD --raw </dev/null)
+# Does a login for USER (unique to this run) hold the password PW? Compared in Python, never
+# printed; its id goes in $tmp/made for the cleanup.
 holds() { own sync >/dev/null; own list items --search "$1" | python3 -c '
 import json,sys; u,pw=sys.argv[1],sys.argv[2]
-sys.exit(0 if any((i.get("login") or {}).get("username")==u and i["login"].get("password")==pw for i in json.load(sys.stdin)) else 1)' "$1" "$2"; }
+hit=[i["id"] for i in json.load(sys.stdin) if (i.get("login") or {}).get("username")==u and i["login"].get("password")==pw]
+print("\n".join(hit)); sys.exit(0 if hit else 1)' "$1" "$2" >>"$tmp/made"; }
+# Sign in or unlock the way the headless Mac page does: the password on stdin, never in argv.
+vault_login() {
+  BW_PASSWORD="$BWPASS" python3 -c 'import json,os; print(json.dumps({"email": os.environ["ADDR"], "password": os.environ["BW_PASSWORD"]}))' \
+    | SEARCH_PROBE="$world" SEARCH_MCP_PORT="$mcp_port" "$app" --cli bitwarden login - >"$tmp/login.json" 2>&1 || true
+}
 
 port=$(python3 -c "import socket; s = socket.socket(); s.bind(('127.0.0.1', 0)); print(s.getsockname()[1])")
 (cd "$root/docs/fixtures" && exec python3 -m http.server "$port" --bind 127.0.0.1) >"$tmp/http.log" 2>&1 &
@@ -88,7 +93,7 @@ launch() {
   SEARCH_PROBE="$world" SEARCH_HEADLESS=1 SEARCH_MCP_PORT="$mcp_port" SEARCH_BW_PATH="$tmp/bin/bw" PATH=/usr/bin:/bin:/usr/sbin:/sbin \
     "$app" >>"$tmp/copper.log" 2>&1 &
   pid=$!
-  for _ in {1..80}; do bench tabs >/dev/null 2>&1 && return 0; sleep 0.25; done
+  for _ in {1..240}; do bench tabs >/dev/null 2>&1 && return 0; sleep 0.25; done
   fail "headless bench did not start: $(tail -1 "$tmp/copper.log")"
 }
 state() { json "$(bench bw status)" "d['state']"; }
@@ -113,7 +118,7 @@ launch
 [ "$(state)" = unauthenticated ] || fail "a fresh world isn't signed out: $(bench bw status)"
 
 # 1. Sign in + unlock.
-bench bw login "$ADDR" "$BWPASS" >/dev/null
+vault_login
 until_state unlocked 180 || fail "sign-in didn't unlock: $(bench bw status)"
 for _ in {1..60}; do logins=$(json "$(bench bw counts)" "d['counts']['logins']"); [ "$logins" -ge 3 ] && break; sleep 1; done
 [ "$logins" -ge 3 ] || fail "only $logins logins after sign-in"
@@ -199,7 +204,7 @@ ok "only the Agents login is shared; copper bitwarden save lands in Agents, shar
 bench bw lock >/dev/null
 until_state locked 40 || fail "lock: $(bench bw status)"
 [ "$(json "$(bench bw candidates localhost)" "sum(1 for c in d['candidates'] if 'itwarden' in c['source'])")" = 0 ] || fail "Bitwarden logins listed while locked"
-bench bw unlock "$BWPASS" >/dev/null
+vault_login
 until_state unlocked 120 || fail "unlock: $(bench bw status)"
 grep -q "$bob" <<<"$(bench bw candidates localhost)" || fail "the logins didn't come back after unlock"
 ok "locked: no Bitwarden logins; unlocked: back"
@@ -219,7 +224,7 @@ defaults delete "$suite" bitwarden.autolockMinutes
 ok "the auto-lock locks an idle vault"
 
 # 11. Locked outside Copper: its session key stops working.
-bench bw unlock "$BWPASS" >/dev/null
+vault_login
 until_state unlocked 120 || fail "unlock again: $(bench bw status)"
 BITWARDENCLI_APPDATA_DIR="$folder/bitwarden ($world)" "$cli" lock >/dev/null
 bench bw sync >/dev/null; sleep 5
