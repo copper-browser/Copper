@@ -13,7 +13,7 @@ software factory ([videos](https://www.youtube.com/watch?v=GQatuTWSRqY),
    (`git worktree add ../copper-<topic> -b <topic> origin/fork`), never a shared checkout. Never
    restart or drive the Copper someone is using without asking; test in a bench or headless one.
 3. **Smallest diff.** Delete before you add; reuse what is there. At most **500 changed lines**
-   (Markdown, fixtures, vendored files and lockfiles don't count). Bigger: split it into stacked
+   (Markdown, test fixtures, lockfiles and the vendored Bitwarden and canvas builds don't count). Bigger: split it into stacked
    PRs, or label `big-diff` and say in the body why it can't split. No new dependency (a package
    or vendored code) without a `Dependency: <what, why Foundation/WebKit can't>` line in the body.
    New code goes in `Sources/Search/Fork/`; a line in an upstream file gets its PATCHES.md row.

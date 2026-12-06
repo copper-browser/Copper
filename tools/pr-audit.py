@@ -10,9 +10,12 @@ BUDGET = 500  # changed lines (adds + deletes) outside NOT_COUNTED; label `big-d
 LOGIC = 40    # lines added under Sources/ before a test or bench is asked for
 NOT_COUNTED = ["*.md", "*/Fixtures/*", "docs/fixtures/*", "perf/results/*", "release/bitwarden/*",
                "Canvas/canvas.html", "*.resolved", "*.lock", "*-lock.json", "*.png", "*.jpg", "*.svg"]
-DEP_FILES = {"Package.swift": r"\.package\(", "Package.resolved": r'"identity"', "package.json": r'"\S+": "',
-             "requirements.txt": r"\S", "pyproject.toml": r"\S", "Cargo.toml": r"\S", "go.mod": r"\S"}
-EVIDENCE = re.compile(r"swift test|Tests/|\./bench|\bbench \w|perf/|python3 \S+\.py")
+# How each manifest names a dependency; a name on an added line and no removed line is a new one.
+DEP_NAME = {"Package.swift": r'\.package\(\s*(?:name:\s*"[^"]*",\s*)?(?:url|path):\s*"([^"]+)"',
+            "Package.resolved": r'"identity"\s*:\s*"([^"]+)"', "package.json": r'^\s*"(@?[\w./-]+)"\s*:\s*"[\^~<>=]*\d',
+            "requirements.txt": r"^\s*([A-Za-z0-9_.-]+)", "pyproject.toml": r'^\s*"([A-Za-z0-9_.-]+)\s*[<>=~"]'}
+VENDORED = re.compile(r"(^|/)(LICENSE|NOTICE|COPYING)[^/]*$")  # a new licence file = code copied in
+EVIDENCE = re.compile(r"swift test|\bbench [a-z]|python3 \S+\.py|perf/\S+\.(py|sh)")
 
 
 def gh(path, *args):
@@ -22,7 +25,8 @@ def gh(path, *args):
 def check(files, body, labels):
     """files: GitHub's PR files (filename, additions, deletions, patch). Returns (size, failures)."""
     paths = [f["filename"] for f in files]
-    added = lambda f: [l[1:] for l in (f.get("patch") or "").splitlines() if l.startswith("+") and not l.startswith("+++")]
+    lines = lambda f, sign: [l[1:] for l in (f.get("patch") or "").splitlines() if l[:1] == sign and l[:3] != sign * 3]
+    names = lambda f, sign, rx: {m.group(1) for l in lines(f, sign) if (m := re.search(rx, l))}
     fails = []
 
     size = sum(f["additions"] + f["deletions"] for f in files
@@ -30,17 +34,21 @@ def check(files, body, labels):
     if size > BUDGET and "big-diff" not in labels:
         fails.append(f"{size} changed lines > {BUDGET}: split it, or label `big-diff` and say why in the body")
 
-    deps = [f["filename"] for f in files if (rx := DEP_FILES.get(f["filename"].rsplit("/", 1)[-1]))
-            and any(re.search(rx, l) for l in added(f))]
+    deps = [n for f in files if (rx := DEP_NAME.get(f["filename"].rsplit("/", 1)[-1]))
+            for n in names(f, "+", rx) - names(f, "-", rx)]
+    deps += [f["filename"] for f in files if f.get("status") == "added" and VENDORED.search(f["filename"])]
     if deps and not re.search(r"^Dependency:", body, re.M):
         fails.append(f"{', '.join(deps)} adds a dependency: add a `Dependency: <what, why Foundation/WebKit can't>` line to the body")
 
     logic = sum(f["additions"] for f in files if f["filename"].startswith("Sources/"))
-    tested = any(p.startswith(("Tests/", "perf/", "docs/fixtures/")) or p == "bench" for p in paths)
+    tested = any(f["additions"] and (f["filename"] == "bench" or f["filename"].startswith(("Tests/", "perf/", "docs/fixtures/"))
+                 and not fnmatch.fnmatch(f["filename"], "*.md") and not f["filename"].startswith("perf/results/")) for f in files)
     if logic >= LOGIC and not tested and not EVIDENCE.search(body):
         fails.append(f"{logic} lines of Sources/ with no test, bench or perf change and no test command in the body")
 
-    if any(p.startswith("Sources/") for p in paths) and "CHANGELOG.md" not in paths and "no-changelog" not in labels:
+    # shortcut: any added CHANGELOG.md line counts, not only one under Unreleased; check the hunk if agents game it
+    logged = any(f["filename"] == "CHANGELOG.md" and f["additions"] for f in files)
+    if any(p.startswith("Sources/") for p in paths) and not logged and "no-changelog" not in labels:
         fails.append("Sources/ changed without a CHANGELOG.md line under Unreleased: add one, or label `no-changelog` (internal only)")
 
     return size, fails
@@ -67,6 +75,12 @@ def selftest():
     assert len(check([dep], "", set())[1]) == 1
     assert check([dep], "Dependency: y, because z", set())[1] == []
     assert check([f("Package.swift", 1, '+ exclude: ["a"],')], "", set())[1] == []
+    bump = '-    "left-pad": "1.0.0",\n+    "left-pad": "1.0.1",\n+    "build": "swift build",'
+    assert check([f("package.json", 2, bump)], "", set())[1] == []         # a bump or a script is no new dependency
+    assert len(check([dict(f("Sources/X/LICENSE", 1), status="added")], "", {"no-changelog"})[1]) == 1  # vendored
+    gone = {"filename": "Tests/T.swift", "additions": 0, "deletions": 9}
+    assert len(check([src, log, gone, f("perf/README.md", 3)], "No Tests/ changes", set())[1]) == 1
+    assert len(check([src, {"filename": "CHANGELOG.md", "additions": 0, "deletions": 4}, f("Tests/T.swift", 1)], "", set())[1]) == 1
     print("pr-audit self-test ok")
 
 
