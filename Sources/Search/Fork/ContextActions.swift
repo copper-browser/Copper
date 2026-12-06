@@ -131,9 +131,14 @@ final class ContextActions: ObservableObject {
         task.standardInput = input
         task.standardOutput = output
         task.standardError = output
+        // A command that never reads its stdin must not take Copper down with SIGPIPE.
+        _ = fcntl(input.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
         do { try task.run() } catch { return Ran(title: title, status: -1, output: error.localizedDescription) }
-        input.fileHandleForWriting.write(stdin)
-        try? input.fileHandleForWriting.close()
+        // Fed beside the read below, so a command that talks before it listens can't wedge both ends.
+        DispatchQueue.global(qos: .utility).async {
+            try? input.fileHandleForWriting.write(contentsOf: stdin)
+            try? input.fileHandleForWriting.close()
+        }
         let timer = DispatchWorkItem { if task.isRunning { task.terminate() } }
         DispatchQueue.global().asyncAfter(deadline: .now() + 60, execute: timer)
         let data = output.fileHandleForReading.readDataToEndOfFile()

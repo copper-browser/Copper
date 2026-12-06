@@ -35,4 +35,6 @@ import Testing
     let ran = ContextActions.shell("read -r line; print -r -- \"$COPPER_WHAT|$line\"", stdin: Data("{\"a\":1}\n".utf8), env: ["COPPER_WHAT": "hi", "PATH": "/usr/bin:/bin"], title: "t")
     #expect(ran.status == 0 && ran.output == "hi|{\"a\":1}")
     #expect(ContextActions.shell("echo nope >&2; exit 3", stdin: Data(), env: [:], title: "t").status == 3)
+    // Never reads its stdin, which is bigger than a pipe holds: no SIGPIPE, no wedge.
+    #expect(ContextActions.shell("exit 0", stdin: Data(repeating: 65, count: 200_000), env: [:], title: "t").status == 0)
 }
