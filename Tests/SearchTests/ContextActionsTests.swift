@@ -20,6 +20,8 @@ import Testing
     let list = [ContextAction(title: "Send to Intake", command: "~/bin/copper-to-intake")]
     #expect(ContextActions.decode(ContextActions.encode(list)) == list)
     #expect(ContextActions.decode("[]") == [])
+    let long = ContextActions.clean([ContextAction(title: String(repeating: "x", count: 90) + "\n", command: "y")])
+    #expect(ContextActions.decode(ContextActions.encode(long)) == long && long[0].title.count == 80)
     #expect(ContextActions.decode("not json") == nil)
     #expect(ContextActions.decode(ContextActions.encode([ContextAction(title: "two\nlines", command: "x")])) == nil)
     #expect(ContextActions.decode(ContextActions.encode(Array(repeating: ContextAction(title: "x", command: "y"), count: 31))) == nil)
@@ -35,6 +37,9 @@ import Testing
     let ran = ContextActions.shell("read -r line; print -r -- \"$COPPER_WHAT|$line\"", stdin: Data("{\"a\":1}\n".utf8), env: ["COPPER_WHAT": "hi", "PATH": "/usr/bin:/bin"], title: "t")
     #expect(ran.status == 0 && ran.output == "hi|{\"a\":1}")
     #expect(ContextActions.shell("echo nope >&2; exit 3", stdin: Data(), env: [:], title: "t").status == 3)
+    // Its last line even past the 64 KB kept, and a background child holding the pipe doesn't hold the answer.
+    #expect(ContextActions.shell("yes | head -c 200000; echo; echo last", stdin: Data(), env: ["PATH": "/usr/bin:/bin"], title: "t").output == "last")
+    #expect(ContextActions.shell("(sleep 30 &); echo up", stdin: Data(), env: ["PATH": "/usr/bin:/bin"], title: "t").output == "up")
     // Never reads its stdin, which is bigger than a pipe holds: no SIGPIPE, no wedge.
     #expect(ContextActions.shell("exit 0", stdin: Data(repeating: 65, count: 200_000), env: [:], title: "t").status == 0)
 }

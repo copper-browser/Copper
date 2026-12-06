@@ -21,7 +21,12 @@ final class ContextActions: ObservableObject {
     static let key = "menu.actions"
 
     @Published var all: [ContextAction] {
-        didSet { if all != oldValue { Store.settings.set(Self.encode(all), forKey: Self.key) } }
+        didSet {
+            // Settings' fields can type past what decode takes back; kept as typed, the next launch would lose them all.
+            let clean = Self.clean(all)
+            if clean != all { all = clean }
+            if all != oldValue { Store.settings.set(Self.encode(all), forKey: Self.key) }
+        }
     }
     /// The last thing run, for Settings and the bench.
     @Published private(set) var last: Ran?
@@ -37,6 +42,15 @@ final class ContextActions: ObservableObject {
     }
 
     // MARK: - the stored and synced form
+
+    nonisolated static func clean(_ list: [ContextAction]) -> [ContextAction] {
+        list.prefix(30).map { action in
+            var action = action
+            action.title = String(action.title.replacingOccurrences(of: "\n", with: " ").prefix(80))
+            action.command = String(action.command.prefix(8_000))
+            return action
+        }
+    }
 
     nonisolated static func encode(_ list: [ContextAction]) -> String {
         let coder = JSONEncoder()
@@ -139,12 +153,29 @@ final class ContextActions: ObservableObject {
             try? input.fileHandleForWriting.write(contentsOf: stdin)
             try? input.fileHandleForWriting.close()
         }
-        let timer = DispatchWorkItem { if task.isRunning { task.terminate() } }
+        // Read as it comes, kept to 64 KB: only the last line is ever shown.
+        let tail = OutputTail()
+        let reader = output.fileHandleForReading
+        reader.readabilityHandler = { handle in
+            let chunk = handle.availableData
+            if chunk.isEmpty { handle.readabilityHandler = nil } else { tail.keep(chunk) } // empty: the end, or it would fire for ever
+        }
+        // A minute, then asked to stop, then made to.
+        let timer = DispatchWorkItem {
+            guard task.isRunning else { return }
+            task.terminate()
+            let pid = task.processIdentifier
+            DispatchQueue.global().asyncAfter(deadline: .now() + 2) { if task.isRunning { kill(pid, SIGKILL) } }
+        }
         DispatchQueue.global().asyncAfter(deadline: .now() + 60, execute: timer)
-        let data = output.fileHandleForReading.readDataToEndOfFile()
         task.waitUntilExit()
         timer.cancel()
-        let text = String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+        reader.readabilityHandler = nil
+        // What it wrote last, without waiting on anything it left running that still holds the pipe.
+        _ = fcntl(reader.fileDescriptor, F_SETFL, O_NONBLOCK)
+        var buffer = [UInt8](repeating: 0, count: 16_384)
+        while case let n = read(reader.fileDescriptor, &buffer, buffer.count), n > 0 { tail.keep(Data(buffer[0..<n])) }
+        let text = String(decoding: tail.data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
         // The last line is what a failure says; the toast has room for one.
         return Ran(title: title, status: task.terminationStatus, output: String((text.split(separator: "\n").last ?? "").prefix(200)))
     }
@@ -202,6 +233,20 @@ final class ContextActions: ObservableObject {
         default: answer(["error": "actions list|add TITLE = COMMAND|remove N|run N [SELECTOR]"])
         }
     }
+}
+
+/// A command's output as it comes, the last 64 KB of it.
+private final class OutputTail: @unchecked Sendable {
+    private let lock = NSLock()
+    private var kept = Data()
+
+    func keep(_ chunk: Data) {
+        lock.lock(); defer { lock.unlock() }
+        kept.append(chunk)
+        if kept.count > 65_536 { kept = kept.suffix(65_536) }
+    }
+
+    var data: Data { lock.lock(); defer { lock.unlock() }; return kept }
 }
 
 /// A menu item that runs a closure.
