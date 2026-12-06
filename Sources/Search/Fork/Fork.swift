@@ -165,7 +165,7 @@ enum Fork {
                 let key = argument.lowercased()
                 guard !key.isEmpty, let item = downloads.items.first(where: { $0.id.uuidString.lowercased().hasPrefix(key) }) else { return ["error": "no download \(argument)"] }
                 if op == "cancel" { downloads.cancel(item) } else { downloads.retry(item, in: browser) }
-            case "clear": downloads.clearFinished()
+            case "clear": downloads.clearList(browser.loot)
             case "start":
                 guard Store.testing, let raw = URL(string: argument), let tab = browser.active else {
                     return ["error": "downloads start needs a URL in a probe world"]
@@ -180,7 +180,7 @@ enum Fork {
             case "list": break
             default: return ["error": "unknown downloads operation \(op)"]
             }
-            return ["items": downloads.items.map(describe), "unseen": downloads.unseen,
+            return ["items": downloads.items.map(describe), "kept": browser.loot.kept.count, "unseen": downloads.unseen,
                     "doorShowing": downloads.doorShowing, "popoverOpen": downloads.popoverOpen]
         case "op":
             // 1Password's twin of `bw` (Fork/Credentials/OnePasswordBench.swift).
@@ -578,6 +578,11 @@ enum Fork {
                 browser.typed = text
             }
             var out: [String: Any] = ["offers": browser.offers.count]
+            // `--click N`: row N as a click on it takes it (Browser.take), not as ↩ does (submit)
+            if let n = request["click"] as? Int, browser.offers.indices.contains(n) {
+                browser.take(browser.offers[n])
+                out["clicked"] = n
+            }
             if let keys {
                 let pressed = CardSections.press(keys, in: browser)
                 out["keys"] = pressed.steps

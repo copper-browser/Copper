@@ -253,9 +253,13 @@ equivalent (`--json` may be placed with the command).
 
 Jev's fast path exposes a `SIGN_IN` control labelled “Sign in with the saved
 account for this site” only when the current tab has a password field and at
-least one permitted candidate. It routes through the same password fill and
-submit path. OTP fills use `browser_sign_in` with `what: "otp"` (or `copper
-signin --otp`); Jev `SIGN_IN` does not guess an OTP. Unshared credentials,
+least one permitted candidate, and a `SIGN_IN_OTP` control labelled “Fill the
+saved 2FA authenticator code for this site” only when the current tab has a
+visible one-time-code field (single or split-digit) and at least one permitted
+candidate for that exact origin has a saved TOTP secret. Both route through the
+same in-process fill and submit path (`SignIn.run`), so neither passwords nor
+codes ever leave Copper; SMS/email/push 2FA prompts with no saved TOTP never
+expose `SIGN_IN_OTP`. Unshared credentials,
 missing fields, locked Bitwarden, and private (`shy`) tabs return an error;
 there is no agent prompt or audit record in this flattened lane. When a
 credential (or the named account) exists but is not shared, the error points

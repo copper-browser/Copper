@@ -1,6 +1,6 @@
 # What Collin is working on — Copper
 
-Copper is Collin's 3 MB WebKit browser for macOS. The goal is an Arc-class replacement built on WebKit: spaces, profiles, split view, a command bar, and the rest of the daily Arc features, without a Chromium engine. On top of that, Copper adds a Liquid Glass aesthetic for macOS 26, deep customizability through one theme file and one settings pane, and a sidebar widget board. Scope: Part 1, Part 1b A/B/D and Part 2 of FORK-PLAN.md, in the order listed there.
+Copper is Collin's WebKit browser for macOS (about 32 MB on disk, an 18 MB download). The goal is an Arc-class replacement built on WebKit: spaces, profiles, split view, a command bar, and the rest of the daily Arc features, without a Chromium engine. On top of that, Copper adds a Liquid Glass aesthetic for macOS 26, deep customizability through one theme file and one settings pane, and a sidebar widget board. Scope: Part 1, Part 1b A/B/D and Part 2 of FORK-PLAN.md, in the order listed there.
 
 **Not Collin's — Felipe owns the agent side:** MCP integration (Copper as an MCP server / client) and any Jev integration. Those sections stay in the plan below for context only; do not start them from this document. Stagehand-style automation is **dropped**: Jev mode (`jev_run` act, `jev_extract` extract, `jev_observe` observe) covers it natively, no second automation layer needed.
 
@@ -43,14 +43,14 @@ Full story: `docs/releasing.md`.
 | Gauntlet · folders | Arc-grade | **shipped** (`Fork/Folders.swift`, `GroupsUI.swift`): groups drawn as Arc's nested folders from ` › ` names, chevron + tinted folder glyph, 16pt indent per level, New Folder Inside, `bench groups toggle` |
 | Gauntlet · command bar | Arc-grade | **shipped** (`Fork/CommandPalette.swift`): floating 640pt card, 40pt rows with site marks and a right-side hint, Switch to <space>; **partly**: input is 17.5pt not Arc's ~18, no extension-action rows |
 | Gauntlet · split | Arc-grade | **shipped** (`Fork/SplitPane.swift`, `SplitSpill.swift`): panes as rounded cards in an 8pt gutter, per-pane toolbar (← → · title · ✕), live pane outlined in the space hue, hover divider; **partly**: still 2 panes |
-| 7. Little Arc | Tier 2 | not started |
-| 8. Peek | Tier 2 | not started |
-| 9. Site Search / search engine choice | Tier 2 | not started |
+| 7. Little Arc | Tier 2 | **shipped** as Little Copper, ⌥⌘N (#208) |
+| 8. Peek | Tier 2 | **shipped**, ⇧-click (#208) |
+| 9. Site Search / search engine choice | Tier 2 | **shipped** (`Fork/SearchEngines.swift`, `Fork/BangList.swift`: engine picker, !bangs, Tab-to-search) |
 | 10. Boosts (per-site CSS/JS) | Tier 2 | not started |
-| 11. Space colour theming | Tier 3 | not started |
+| 11. Space colour theming | Tier 3 | **shipped** (`Fork/SpaceTint.swift`, Edit Space › Customize) |
 | 12. Pinned tab favicons + reset to pinned URL | Tier 3 | not started |
 | 13. Tab search across spaces | Tier 3 | **shipped** with the command bar (⌘K lists other spaces’ pages) |
-| 14. Media controls / now-playing in sidebar | Tier 3 | not started |
+| 14. Media controls / now-playing in sidebar | Tier 3 | **shipped** as the sidebar mini player (#223) |
 | 15. Downloads tray in sidebar | Tier 3 | not started |
 | 16. Reader mode auto-detect + Ask on page | Tier 3 | reader auto-detect only; Ask on page **shipped** on the agent side (⌘⇧E opens the agent pane with the page in front) |
 | A. Apple aesthetic (Liquid Glass) | Part 1b | not started |

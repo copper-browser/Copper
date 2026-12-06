@@ -1065,9 +1065,15 @@ REMOTE
 mini 600 bash "$job/launch.sh" "$job" "$version" < /dev/null 2>&1 | tee "$logs/mini-launch.log"
 fi
 
-# The release text, as the workflow writes it.
+# The release text: what is new (the first paragraph of NOTES.md at this
+# commit, as Settings and the updater show it), then how to install.
+whats_new="$(awk 'NF { p = 1; print; next } p { exit }' "$work/meta/NOTES.md")"
 cat > "$out/release-notes.md" <<EOF
-Copper ${version} — built from ${REPO}@${commit:0:12}.
+**What's new**
+
+${whats_new:-Fixes and improvements.}
+
+Every change: [CHANGELOG.md](https://github.com/${REPO}/blob/${commit}/CHANGELOG.md) · [release notes](https://copper.exowatt.com/release-notes/)
 
 **Install**
 
@@ -1086,12 +1092,9 @@ or download the disk image or zip below — \`copper-${version}-macos-arm64.dmg\
 macOS 14 Sonoma or later, Apple Silicon. Already installed? Copper updates itself — Settings › Updates.
 
 sha256 \`${sha256}\` (arm64)
+
+Copper ${version}, built from ${REPO}@${commit:0:12}.
 EOF
-# A note for this release alone (release/release-note.md at this commit), above the rest.
-if git cat-file -e "$commit:release/release-note.md" 2> /dev/null; then
-  { git show "$commit:release/release-note.md"; echo; cat "$out/release-notes.md"; } > "$work/release-notes.md"
-  mv "$work/release-notes.md" "$out/release-notes.md"
-fi
 
 # ---------------------------------------------------------------------------
 if $dry_run; then
