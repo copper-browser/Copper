@@ -5,10 +5,11 @@ Reads the PR with `gh` (GH_TOKEN in CI). Exit 1 when a rule fails; each failure 
 or override it. Overrides are labels, so a re-run (labeling re-triggers CI) picks them up.
 """
 import fnmatch, json, re, subprocess, sys
+from pathlib import Path
 
 BUDGET = 500  # effective changed lines (adds + deletes, see NOT_COUNTED); label `big-diff` to go over
-SIZES = [(10, "XS"), (30, "S"), (100, "M"), (500, "L"), (1000, "XL")]  # T3 Code's size labels
-# As T3 Code's size count, tests don't count, so a fix never pays for its test.
+SIZES = [(10, "XS"), (30, "S"), (100, "M"), (500, "L"), (1000, "XL")]  # T3 Code's size buckets, Copper's count:
+# tests never count (T3 skips them only in mixed PRs), so a fix never pays for its test.
 NOT_COUNTED = ["*.md", "Tests/*", "docs/fixtures/*", "perf/results/*", "release/bitwarden/*",
                "Canvas/canvas.html", "*.resolved", "*.lock", "*-lock.json", "*.png", "*.jpg", "*.svg"]
 # How each manifest names a dependency; a name on an added line and no removed line is a new one.
@@ -16,9 +17,29 @@ DEP_NAME = {"Package.swift": r'\.package\(\s*(?:name:\s*"[^"]*",\s*)?(?:url|path
             "Package.resolved": r'"identity"\s*:\s*"([^"]+)"', "package.json": r'^\s*"(@?[\w./-]+)"\s*:\s*"[\^~<>=]*\d',
             "requirements.txt": r"^\s*([A-Za-z0-9_.-]+)", "pyproject.toml": r'^\s*"([A-Za-z0-9_.-]+)\s*[<>=~"]'}
 VENDORED = re.compile(r"(^|/)(LICENSE|NOTICE|COPYING)[^/]*$")  # a new licence file = code copied in
-# The body's proof: a Verification (or Evidence, Measured, Tested...) heading and what follows it, up to the next heading.
-PROOF = re.compile(r"^(?:#+ *|\*\*)(?:Verification|Verified|Validation|Evidence|Tested|Testing|Tests?|Proof|Measured|Checked|Behaviou?r checks)\b(.*?)(?=^#|^\*\*[A-Z][^*\n]*:?\*\*|\Z)",
-                   re.I | re.M | re.S)
+HEAD = re.compile(r"(Verification|Verified|Validation|Evidence|Tested|Testing|Tests?|Proof|Measured|Checked|Behaviou?r checks)\b", re.I)
+BARE = re.compile(r"\b(all |the )?(unit )?tests? (are |all )?(pass(ed|es|ing)?|green)\b( (on|in) \S+)?|\b(ci|roadrunner|build)( is)? green\b|\bgreen (on|in) \S+", re.I)
+
+
+def proof(body):
+    """The text under the body's Verification heading (or Evidence, Measured, Tests...): a `#` heading's
+    section runs to the next heading of its level or higher, a bold one's to the next bold or `#` heading."""
+    out, level, fence = [], None, False
+    for line in re.sub(r"<!--.*?-->", "", body, flags=re.S).splitlines():
+        fence ^= line.lstrip().startswith("```")
+        h, b = re.match(r"(#{1,6}) +(.*)", line), re.match(r"\*\*([^*]+)\*\*(.*)", line)
+        if not fence and h:
+            if HEAD.match(h.group(2)):
+                level = len(h.group(1)); continue
+            if level and len(h.group(1)) <= level:
+                level = None
+        elif not fence and b and (level == 7 or level is None):
+            level = 7 if HEAD.match(b.group(1)) else None
+            if level: out.append(b.group(2))
+            continue
+        if level:
+            out.append(line)
+    return "\n".join(out)
 
 
 def gh(path, *args):
@@ -44,8 +65,7 @@ def check(files, body, labels):
         fails.append(f"{', '.join(deps)} adds a dependency: add a `Dependency: <what, why Foundation/WebKit can't>` line to the body")
 
     if any(p.startswith("Sources/") for p in paths):
-        proof = " ".join(m.group(1) for m in PROOF.finditer(body))
-        if len(re.sub(r"\b(all )?tests? (pass(ed|es)?|green)\b", "", proof, flags=re.I).split()) < 5:
+        if len(re.findall(r"\w+", BARE.sub("", proof(body)))) < 2:
             fails.append("no Verification section: say how you checked it and what you saw (a command and its output, "
                          "before/after screenshots for UI); \"tests pass\" is not evidence")
 
@@ -88,6 +108,14 @@ def selftest():
     bump = '-    "left-pad": "1.0.0",\n+    "left-pad": "1.0.1",\n+    "build": "swift build",'
     assert check([f("package.json", 2, bump)], "", set())[1] == []                    # a bump or a script is no new dependency
     assert len(check([dict(f("Vendor/X/LICENSE", 1), status="added")], "", set())[1]) == 1  # vendored
+    template = Path(__file__).resolve().parent.parent / ".github/pull_request_template.md"  # left as is: no proof
+    for body, good in [("## Verification\n### Repro\n`bench foo`: failures=[]", True),
+                       ("## Verification\n```\n# run\nok 3/3\n```", True),
+                       ("### Measured before and after on mac-mini\nAll tests pass.", False),
+                       ("## Verification\nAll tests are green on Roadrunner.", False),
+                       ("## Verification\nok\n## Notes\nlong unrelated words here", False),
+                       (template.read_text() if template.exists() else "", False)]:
+        assert (check([src, log], body, set())[1] == []) == good, body
     print("pr-audit self-test ok")
 
 

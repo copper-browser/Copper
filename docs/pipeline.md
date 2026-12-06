@@ -24,7 +24,7 @@ and size checks; his videos "How I code with AI changed a lot", "You're using AI
 5. **Show that it works.** The body's **Verification** says how you found it, how you checked it
    and what you saw: the command and its output, `perf/` numbers before and after for speed or
    memory, before/after screenshots for UI (a short video for motion). "Tests pass" is not
-   evidence. Walk the change once in a real Copper as a user would. Keep a new test only if it
+   evidence. Walk a user-visible change once in a real Copper as a user would. Keep a new test only if it
    catches a regression people would hit, or guards passwords, data, sync or agent safety;
    "Tests kept: none" is fine.
 6. **Review, then fix every finding.** A second agent that didn't write it reviews the diff
