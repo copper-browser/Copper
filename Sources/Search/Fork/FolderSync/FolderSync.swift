@@ -730,7 +730,7 @@ extension FolderSync {
                             brake: { CloudMerge.losses(from: $0, to: $1) })
         case .settings:
             return document(domain, records: SyncRecords.records, doc: SyncRecords.settings,
-                            build: { _ in CloudApply.settings(browser) },
+                            build: { CloudApply.settings(browser, base: $0) },
                             merge: CloudMerge.settings,
                             apply: { doc, _ in CloudApply.apply(settings: doc, in: browser) })
         case .bookmarks:

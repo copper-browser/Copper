@@ -509,7 +509,7 @@ final class CloudSync: ObservableObject {
             await pullDoc(domain, as: CloudDocs.Spaces.self, build: { CloudApply.spaces(browser, base: $0) },
                           merge: CloudMerge.spaces, apply: { CloudApply.apply(spaces: $0, base: $1, in: browser) })
         case .settings:
-            await pullDoc(domain, as: CloudDocs.Settings.self, build: { _ in CloudApply.settings(browser) },
+            await pullDoc(domain, as: CloudDocs.Settings.self, build: { CloudApply.settings(browser, base: $0) },
                           merge: CloudMerge.settings, apply: { doc, _ in CloudApply.apply(settings: doc, in: browser) })
         case .bookmarks:
             await pullDoc(domain, as: CloudDocs.Bookmarks.self, build: { _ in CloudApply.bookmarks(browser) },
@@ -540,7 +540,7 @@ final class CloudSync: ObservableObject {
             if active(.tabs) { await push(.tabs) }
         case .settings:
             guard active(domain) else { return }
-            await pushDoc(domain, as: CloudDocs.Settings.self, build: { _ in CloudApply.settings(browser) },
+            await pushDoc(domain, as: CloudDocs.Settings.self, build: { CloudApply.settings(browser, base: $0) },
                           merge: CloudMerge.settings, apply: { doc, _ in CloudApply.apply(settings: doc, in: browser) })
         case .bookmarks:
             guard active(domain) else { return }
