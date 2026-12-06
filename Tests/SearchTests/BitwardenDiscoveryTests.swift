@@ -42,4 +42,27 @@ struct BitwardenDiscoveryTests {
         #expect(Bitwarden.lookUp(["/bin/sh", "-c", "echo /nowhere/bw"]) == nil)
         #expect(Bitwarden.lookUp(["/bin/sh", "-c", "sleep 5"], timeout: 0.3) == nil)
     }
+
+    // An npm bw is `#!/usr/bin/env node`: its own folder goes first on the child's
+    // PATH (Copper from the Dock has launchd's), unless someone else could write there.
+    @Test func bwFolderFirstOnlyWhenNobodyElseWrites() throws {
+        let files = FileManager.default
+        let root = files.temporaryDirectory.appendingPathComponent("bwpath-\(UUID().uuidString)")
+        defer { try? files.removeItem(at: root) }
+        let own = root.appendingPathComponent("own"), shared = root.appendingPathComponent("shared")
+        for folder in [own, shared] { try files.createDirectory(at: folder, withIntermediateDirectories: true) }
+        try files.setAttributes([.posixPermissions: 0o755], ofItemAtPath: own.path)
+        try files.setAttributes([.posixPermissions: 0o1777], ofItemAtPath: shared.path)
+        let mine = Bitwarden.childPath(for: own.appendingPathComponent("bw"), path: "/usr/bin:/bin")
+        #expect(mine.split(separator: ":").first.map { $0.hasSuffix("/own") } == true)
+        #expect(mine.hasSuffix(":/usr/bin:/bin"))
+        #expect(Bitwarden.childPath(for: shared.appendingPathComponent("bw"), path: "/usr/bin:/bin") == "/usr/bin:/bin")
+        // 0755 but an ACL letting everyone add files (`chmod +a`) is as shared.
+        let acl = Process()
+        acl.executableURL = URL(fileURLWithPath: "/bin/chmod")
+        acl.arguments = ["+a", "everyone allow add_file", own.path]
+        try acl.run(); acl.waitUntilExit()
+        #expect(acl.terminationStatus == 0)
+        #expect(Bitwarden.childPath(for: own.appendingPathComponent("bw"), path: "/usr/bin:/bin") == "/usr/bin:/bin")
+    }
 }

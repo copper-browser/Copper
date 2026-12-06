@@ -361,6 +361,49 @@ final class Bitwarden: ObservableObject {
         pendingLogin = nil
     }
 
+    /// An npm-installed bw is `#!/usr/bin/env node`, and Copper opened from the
+    /// Dock has launchd's PATH: node sits beside bw (nvm, npm -g, Homebrew), so
+    /// that folder goes first, or every call fails "env: node: No such file".
+    /// Only a folder nobody else can write to, or above it, is put first: a
+    /// `node` planted beside bw in a shared folder would get the vault's secrets.
+    nonisolated static func childPath(for executable: URL, path: String?) -> String {
+        let folders = [executable, executable.resolvingSymlinksInPath()]
+            .map { $0.deletingLastPathComponent() }.filter(ownOnly).map(\.path)
+        return (folders + [path ?? "/usr/bin:/bin:/usr/sbin:/sbin"]).joined(separator: ":")
+    }
+
+    /// An extended ACL entry that allows adding or changing files (macOS
+    /// `chmod +a`); deny entries, like the home folder's, are fine.
+    nonisolated static func aclLetsOthersWrite(_ path: String) -> Bool {
+        guard let acl = acl_get_file(path, ACL_TYPE_EXTENDED) else { return false }
+        defer { acl_free(UnsafeMutableRawPointer(acl)) }
+        var entry: acl_entry_t?
+        var which = ACL_FIRST_ENTRY.rawValue
+        while acl_get_entry(acl, Int32(which), &entry) == 0, let entry {
+            which = ACL_NEXT_ENTRY.rawValue
+            var tag = ACL_UNDEFINED_TAG
+            var perms: acl_permset_t?
+            guard acl_get_tag_type(entry, &tag) == 0, tag == ACL_EXTENDED_ALLOW,
+                  acl_get_permset(entry, &perms) == 0, let perms else { continue }
+            for perm in [ACL_WRITE_DATA, ACL_ADD_FILE, ACL_ADD_SUBDIRECTORY, ACL_DELETE_CHILD, ACL_WRITE_SECURITY, ACL_CHANGE_OWNER]
+            where acl_get_perm_np(perms, perm) == 1 { return true }
+        }
+        return false
+    }
+
+    /// Owned by this user or root, and not group- or world-writable, up to `/`.
+    nonisolated static func ownOnly(_ folder: URL) -> Bool {
+        var url = folder.resolvingSymlinksInPath()
+        while true {
+            guard let a = try? FileManager.default.attributesOfItem(atPath: url.path),
+                  let owner = (a[.ownerAccountID] as? NSNumber)?.uint32Value,
+                  let mode = (a[.posixPermissions] as? NSNumber)?.intValue,
+                  owner == getuid() || owner == 0, mode & 0o022 == 0, !aclLetsOthersWrite(url.path) else { return false }
+            if url.path == "/" { return true }
+            url.deleteLastPathComponent()
+        }
+    }
+
     /// Run a CLI command away from the main actor. `extra` is used for the
     /// password environment during login/unlock; secrets are never arguments.
     private func run(_ args: [String], env extra: [String: String] = [:], stdin: Data? = nil,
@@ -379,6 +422,7 @@ final class Bitwarden: ObservableObject {
         environment.removeValue(forKey: "BW_CLIENTSECRET")
         environment["BITWARDENCLI_APPDATA_DIR"] = appDataURL.path
         environment["BW_NOINTERACTION"] = "true"
+        environment["PATH"] = Self.childPath(for: executable, path: environment["PATH"])
         if let sessionKey { environment["BW_SESSION"] = sessionKey }
         extra.forEach { environment[$0.key] = $0.value }
         let executablePath = executable.path
