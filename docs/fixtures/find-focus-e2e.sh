@@ -49,3 +49,9 @@ press "⎋"
 press " "; sleep 0.4
 y="$(bench eval "$t" 'window.scrollY')"; [ "${y%.*}" -gt 0 ] || fail "Space after ⎋ did not scroll the page (scrollY $y)"
 ok "⎋ on the find bar gives the page its keys back (Space scrolled to $y)"
+
+# The address field open over the find bar keeps the keyboard when ⎋ closes find.
+press "⌘f"; press "calibration"; press "⌘l"
+press "⎋"
+[ "$(responder)" != PageView ] || fail "⎋ with ⌘L open over find moved the keyboard to the page behind the field"
+ok "⌘L's field keeps the keyboard when ⎋ closes find ($(responder))"
