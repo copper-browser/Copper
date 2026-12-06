@@ -24,7 +24,7 @@ struct FindBar: View {
             .frame(width: 160)
 
             // Fork (find-missed): a miss said in words, not only by a faint red outline
-            if browser.missed {
+            if browser.missed, !browser.needle.isEmpty { // a late answer after ⎋ must not greet the next ⌘F
                 Text("No results")
                     .font(.system(size: 11.5))
                     .foregroundStyle(Palette.danger)
