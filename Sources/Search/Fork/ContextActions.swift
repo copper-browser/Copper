@@ -175,8 +175,9 @@ final class ContextActions: ObservableObject {
             while !tail.stopped {
                 let got = poll(&ready, 1, 200)
                 if got == 0 || (got < 0 && errno == EINTR) { continue }
+                guard got > 0 else { break }
                 let n = Darwin.read(fd, &buffer, buffer.count)
-                if got < 0 || n <= 0 || !tail.keep(Data(buffer[0..<n])) { break }
+                if n <= 0 || !tail.keep(Data(buffer[0..<n])) { break }
             }
             try? output.fileHandleForReading.close()
             read.signal()
