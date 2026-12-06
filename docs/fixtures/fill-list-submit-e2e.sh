@@ -9,6 +9,7 @@
 #      takes the list with it.
 #   3. A sign-in sent with the caret still in a box that stays (submit, form
 #      kept) takes the list too.
+#   4. A pick replaces a prefix typed into the name box.
 #
 # ./build.sh first unless COPPER_SKIP_BUILD=1.
 set -euo pipefail
@@ -86,4 +87,11 @@ gone || fail "the list stayed after the sign-in was sent ($(bench bw rows | jq -
   || [ "$(bench eval "$tab" 'document.activeElement && document.activeElement.id')" = 'username' ] \
   || echo "   (note: the caret left the box on submit: $(bench eval "$tab" 'document.activeElement && document.activeElement.id'))"
 echo "ok sending the sign-in takes the list with it"
+# 4. A pick replaces a prefix typed to narrow the list (it used to stay beside the account's password).
+tab=$(hang 'document.getElementById("username").value = "pa"; 1')
+bench bw pick "$(bench bw rows | jq -r '.rows[0]')" >/dev/null
+sleep 1
+got=$(bench eval "$tab" 'document.getElementById("username").value + " " + document.getElementById("password").value.length')
+[ "$got" = "page@example.invalid 11" ] || fail "a typed prefix stayed in the name box after the pick ($got)"
+echo "ok a pick replaces a prefix typed into the name box"
 echo "ok fill list submit e2e"
