@@ -11,6 +11,7 @@
 #      it holds: the name, and the password's length only).
 #   4. A sign-in in the page itself (login.html) still gets the page's account.
 #   5. A frame with no fields keeps only the forms stub; one that grows a field gets the whole script.
+#   6. A name-first sign-in (login-name-first.html, Google's shape): name, Next, password.
 #
 # ./build.sh first unless COPPER_SKIP_BUILD=1.
 set -euo pipefail
@@ -129,6 +130,35 @@ for _ in {1..20}; do
 done
 [ "$got" = '[[true,false,null],[true,true,true]]' ] || fail "a frame that grew a password box didn't get the forms script under its stub's name: $got"
 echo "ok a frame with no fields keeps the stub; one that grows a password box gets the whole forms script ($got)"
+# 6. A name-first sign-in (Google, Slack): the pick fills the name alone, then the password on its page.
+nf=$(bench open "http://127.0.0.1:$port/login-name-first.html" | grep -oE '[0-9a-f]{8}' | head -1)
+bench wait "$nf" 10 >/dev/null
+bench select "$nf" >/dev/null 2>&1 || true
+sleep 1
+for box in identifier password; do
+  for _ in {1..20}; do
+    bench eval "$nf" "document.getElementById('$box').blur(); document.getElementById('$box').focus(); 1" >/dev/null
+    sleep 0.5
+    rows=$(bench bw rows)
+    jq -e '.rows | length > 0' <<<"$rows" >/dev/null && break
+  done
+  jq -e '.rows | length > 0' <<<"$rows" >/dev/null || fail "no list on the name-first page's $box box"
+  bench bw pick "$(jq -r '.rows[0]' <<<"$rows")" >/dev/null
+  sleep 1
+  [ "$box" = identifier ] && bench click "$nf" '#next' >/dev/null && sleep 0.5
+done
+got=$(bench eval "$nf" 'document.getElementById("identifier").value + " " + document.getElementById("password").value.length + " " + document.querySelector("[name=hiddenPassword]").value.length')
+[ "$got" = 'page@example.invalid 11 0' ] || fail "the name-first sign-in wasn't filled step by step ($got)"
+echo "ok a name-first sign-in fills the name, then the password on the next page (hidden box left empty)"
+# With no caret, the name goes only into the page's one shown name box: none when two are shown.
+for case in "two=false |" "faded=true |page@example.invalid"; do
+  q=${case%%=*}; want=${case#*=}
+  bench go "$nf" "http://127.0.0.1:$port/login-name-first.html?$q" >/dev/null; bench wait "$nf" 10 >/dev/null; sleep 0.5
+  got=$(bench eval "$nf" 'document.activeElement && document.activeElement.blur(); String(window.__officeForms.fill("page@example.invalid", "x")) + " " + document.getElementById("newsletter").value + "|" + document.getElementById("identifier").value' --copper)
+  [ "$got" = "$want" ] || fail "name-first with no caret ($q): $got"
+done
+echo "ok with no caret the name goes only into the one shown name box (two shown: none; one faded out: the other)"
+
 bench select "$tab" >/dev/null 2>&1 || true
 [ -n "${COPPER_FRAME_SHOT:-}" ] && bench shot "$tab" "$COPPER_FRAME_SHOT" >/dev/null && echo "ok page drawn to $COPPER_FRAME_SHOT"
 echo "ok embedded sign-in e2e"

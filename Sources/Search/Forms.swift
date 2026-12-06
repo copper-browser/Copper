@@ -996,12 +996,33 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
         return 'ok';
       }
 
+      // The caret's name box, or else the page's only shown one (two, say a
+      // newsletter box beside the sign-in, and nothing is guessed).
+      function fillName(user) {
+        function named(el) {
+          var field = classifyCore(el);
+          return !!field && (field.kind === 'username' || field.kind === 'email') &&
+            (!el.checkVisibility || el.checkVisibility({ opacityProperty: true, visibilityProperty: true }));
+        }
+        var box = document.activeElement;
+        if (!named(box)) {
+          var shown = [].filter.call(document.querySelectorAll('input'), named);
+          box = shown.length === 1 ? shown[0] : null;
+        }
+        if (!box) return false;
+        put(box, user);
+        return true;
+      }
+
       window.__officeForms = {
         doc: doc,
         unsaved: unsaved,
         fill: function (user, password) {
           var both = pair();
-          if (!both) return false;
+          // A sign-in that asks for the name first (Google, Slack, Microsoft): no
+          // password box yet, so the name goes in alone; the list comes back on
+          // the password page (copper-linux's fillName).
+          if (!both) return fillName(user);
           // A prefix typed to narrow the list, or another account picked before, gives way.
           if (both.user && (!both.user.value || !sameAccount(both.user.value, user))) put(both.user, user);
           hide(both.pass);

@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Copper name-first sign-in fixture</title></head>
+<body>
+  <!-- Shaped like Google's and Slack's sign-in: the name first (with a hidden
+       password box, as Google keeps one), Next, then the password page. -->
+  <form id="name" action="#">
+    <input id="identifier" type="email" name="identifier" autocomplete="username">
+    <input type="password" name="hiddenPassword" tabindex="-1" aria-hidden="true" style="display:none">
+    <button id="next" type="button">Next</button>
+  </form>
+  <form id="pass" action="#" hidden>
+    <input id="password" type="password" name="password" autocomplete="current-password">
+    <button type="submit">Sign in</button>
+  </form>
+  <script>
+    // ?two: a newsletter email box beside the sign-in; ?faded: one inside an opacity:0 block.
+    const extra = location.search.slice(1);
+    if (extra) document.body.insertAdjacentHTML('afterbegin', `<div style="opacity:${extra === 'faded' ? 0 : 1}"><input id="newsletter" type="email" name="newsletter"></div>`);
+    document.getElementById('next').onclick = () => {
+      document.getElementById('name').hidden = true;
+      document.getElementById('pass').hidden = false;
+      document.getElementById('password').focus();
+    };
+  </script>
+</body>
+</html>
