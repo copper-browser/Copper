@@ -45,6 +45,8 @@ launch() { # host world port app [keep: relaunch on its own data]
   for _ in $(seq 1 60); do on "$1" "$2" tabs >/dev/null 2>&1 && return 0; sleep 1; done
   echo "bench never answered in $2 on $1"; exit 1
 }
+# sig HOST WORLD APP SIGNAL: only to the Copper this run started there, at that exact path
+sig() { timeout 20 ssh -o BatchMode=yes "$1" "pid=\$(cat /tmp/copper-sync-$S-$2.pid 2>/dev/null) && [ \"\$(ps -p \$pid -o command= 2>/dev/null)\" = \"$3/Contents/MacOS/Copper\" ] && kill -$4 \$pid"; }
 stop() { # host world app [keep]: only the Copper this run started, at that exact path, resumed if stopped, gone before its files go
   timeout 60 ssh -o BatchMode=yes "$1" "f=/tmp/copper-sync-$S-$2.pid; pid=\$(cat \$f 2>/dev/null) || exit 0
     if [ \"\$(ps -p \$pid -o command= 2>/dev/null)\" = \"$3/Contents/MacOS/Copper\" ]; then
@@ -114,9 +116,9 @@ until_ "after a relaunch A still has both example.org pins" "[ \"\$(A pins | gre
 until_ "and B still the first only" "[ \"\$(B pins | grep -c example.org/)\" = 1 ] && B pins | grep -q example.org/pin-$S" 5
 
 echo "== B asleep (SIGSTOP) while A changes things"
-timeout 20 ssh "$HB" "kill -STOP \$(cat /tmp/copper-sync-$S-sdvb.pid)"
+sig "$HB" sdvb "$APP_B" STOP
 A cloud bookmark "https://example.com/slept-$S" "while B slept" >/dev/null; sleep 20
-timeout 20 ssh "$HB" "kill -CONT \$(cat /tmp/copper-sync-$S-sdvb.pid)"
+sig "$HB" sdvb "$APP_B" CONT
 until_ "B has it after waking" "B cloud doc bookmarks | grep -q slept-$S"
 
 if [ -n "${DOWN:-}" ] && [ -n "${UP:-}" ]; then
