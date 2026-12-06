@@ -896,6 +896,7 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
       function hasFields(group) {
         var controls = document.querySelectorAll('input, select, textarea');
         for (var i = 0; i < controls.length; i++) {
+          if (!visible(controls[i])) continue;
           var info = classify(controls[i]);
           if (info && info.group === group) return true;
         }
@@ -907,6 +908,7 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
         var seen = {};
         var result = [];
         for (var i = 0; i < controls.length; i++) {
+          if (!visible(controls[i])) continue;
           var info = classify(controls[i]);
           if (info && !seen[info.kind]) {
             seen[info.kind] = true;

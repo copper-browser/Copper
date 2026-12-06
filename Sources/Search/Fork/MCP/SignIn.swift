@@ -193,7 +193,7 @@ enum SignIn {
     }
 
     @MainActor
-    private static func spot(_ frame: WKFrameInfo) -> Tab.FormTarget? {
+    static func spot(_ frame: WKFrameInfo) -> Tab.FormTarget? {
         guard let host = Tab.bare(frame.securityOrigin.host), let origin = Credentials.origin(of: frame.securityOrigin) else { return nil }
         return Tab.FormTarget(frame: frame, host: host, origin: origin)
     }

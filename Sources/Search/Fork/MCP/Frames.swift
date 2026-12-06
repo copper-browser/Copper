@@ -210,5 +210,26 @@ enum Frames {
         }
         return total
     }
+
+    /// True only when `frame` is genuinely visible through every ancestor
+    /// document (non-zero size, non-zero opacity, not hidden/offscreen).
+    static func isVisible(_ frame: WKFrameInfo, in web: WKWebView) async -> Bool {
+        guard var path = (try? await Page.js(web, "window.__copper.where()", in: frame) as? [NSNumber])?.map(\.intValue),
+              !path.isEmpty else { return false }
+        let liveFrames = await live(web)
+        while let at = path.popLast() {
+            var parent: WKFrameInfo?
+            if !path.isEmpty {
+                for entry in liveFrames where parent == nil {
+                    if let its = try? await Page.js(web, "window.__copper.where()", in: entry.info) as? [NSNumber],
+                       its.map(\.intValue) == path { parent = entry.info }
+                }
+                guard parent != nil else { return false }
+            }
+            let ok = (try? await Page.js(web, "window.__copper.frameVisible(\(at))", in: parent) as? Bool) ?? false
+            if !ok { return false }
+        }
+        return true
+    }
 }
 }

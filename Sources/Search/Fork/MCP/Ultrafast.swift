@@ -1421,12 +1421,17 @@ enum Ultrafast {
         if let target = try? await SignIn.place([:], tab: tab, otp: false, account: nil) {
             signIn = await tab.hasPasswordField(at: target) && !SignIn.shared(for: target).isEmpty
         }
-        let present = await tab.fieldsPresent()
+        // Fork (agent-frames): check the same target AgentAutofill.place would
+        // fill (page first, else unique live embedded frame — never the caret).
         var autofill = Set<String>()
-        if present.contains(where: { $0.group == .card }), Autofill.cards.contains(where: { Autofill.isAllowed($0.id) }) {
+        if Autofill.cards.contains(where: { Autofill.isAllowed($0.id) }),
+           let target = try? await AgentAutofill.place([:], tab: tab, kind: "card"),
+           await tab.hasFields(.card, at: target) {
             autofill.insert("AUTOFILL_CARD")
         }
-        if present.contains(where: { $0.group == .identity }), Autofill.identities.contains(where: { Autofill.isAllowed($0.id) }) {
+        if Autofill.identities.contains(where: { Autofill.isAllowed($0.id) }),
+           let target = try? await AgentAutofill.place([:], tab: tab, kind: "identity"),
+           await tab.hasFields(.identity, at: target) {
             autofill.insert("AUTOFILL_IDENTITY")
         }
         return (signIn, autofill)

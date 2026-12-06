@@ -377,4 +377,310 @@ struct AgentSecretsPageTests {
         // And had a copy survived, the answer still would not say it.
         #expect(leaks(delivered("saw \(secret)"), secret).isEmpty)
     }
+
+    @Test("Screenshot masking hides Visa/Amex NBSP/16-span/section-split/duplicate-match styled descendants and 3-digit CSCs, restores cleanly, with 0 false positives")
+    func masksFormattedCardAndCsc() async throws {
+        let tab = try await loginTab("""
+        <!doctype html><html><head><style>
+        #echo2 span, #echo16 span, #echoSec b { color: rgb(0, 0, 0) !important; }
+        </style></head><body>
+        <input id="cc" type="text" value="4242 4242 4242 4242">
+        <input id="amex" type="text" value="3782\u{00A0}822463\u{00A0}10005">
+        <input id="csc" type="text" value="913">
+        <input id="safe" type="text" value="order 91300">
+        <div id="echo1">Card 4242-4242-4242-4242</div>
+        <div id="echo2"><span>3782</span> <span>822463</span> <span>10005</span></div>
+        <div id="echoDup" style="opacity: 0.8 !important">Card 4242 4242 4242 4242 <span>confirmed</span><br></div>
+        <div id="echo16"><span>4</span><span>2</span><span>4</span><span>2</span><span>4</span><span>2</span><span>4</span><span>2</span><span>4</span><span>2</span><span>4</span><span>2</span><span>4</span><span>2</span><span>4</span><span>2</span></div>
+        <section id="echoSec"><b>4242</b>-<b>4242</b>-<b>4242</b>-<b>4242</b></section>
+        <section id="echoLong">Payment summary confirmation notice with extended prose that deliberately exceeds two hundred characters in total length so no short-text ceiling can ever exclude a split card echo from screenshot masking: <b>4242</b> <b>4242</b> <b>4242</b> <b>4242</b> — thank you for your order.</section>
+        <div id="echoTwo"><span id="innerFull">4242424242424242</span> <span class="g">4242</span><span class="g">4242</span><span class="g">4242</span><span class="g">4242</span></div>
+        <div id="echo3">Safe ref e913</div>
+        </body></html>
+        """)
+        defer { tab.close(); AgentSecrets.forget(tab: tab.id) }
+        AgentSecrets.remember("4242 4242 4242 4242", tab: tab.id)
+        AgentSecrets.remember("378282246310005", tab: tab.id)
+        AgentSecrets.remember("913", tab: tab.id)
+        let masked = await AgentSecrets.masking(tab, on: true)
+        #expect(masked >= 8, "expected all card/CSC variants incl. 16-span, section, and duplicate-match div to be masked, got \(masked)")
+        let checkOn = try await tab.web.evaluateJavaScript("""
+        ({
+          echo2: getComputedStyle(document.getElementById('echo2')).opacity,
+          echoDup: getComputedStyle(document.getElementById('echoDup')).opacity,
+          echo16: getComputedStyle(document.getElementById('echo16')).opacity,
+          echoSec: getComputedStyle(document.getElementById('echoSec')).opacity,
+          echoLong: getComputedStyle(document.getElementById('echoLong')).opacity,
+          echoTwo: getComputedStyle(document.getElementById('echoTwo')).opacity,
+          safeColor: getComputedStyle(document.getElementById('safe')).color,
+          echo3: getComputedStyle(document.getElementById('echo3')).opacity
+        })
+        """) as? [String: String]
+        #expect(checkOn?["echo2"] == "0")
+        #expect(checkOn?["echoDup"] == "0")
+        #expect(checkOn?["echo16"] == "0", "16-span split card must be masked")
+        #expect(checkOn?["echoSec"] == "0", "section>b split card must be masked")
+        #expect(checkOn?["echoLong"] == "0", ">200-char container with split card must be masked")
+        #expect(checkOn?["echoTwo"] == "0", "sibling split card next to complete-card child must also be masked")
+        #expect(checkOn?["safeColor"] != "rgba(0, 0, 0, 0)", "safe 91300 must not be falsely masked")
+        #expect(checkOn?["echo3"] == "1", "safe e913 must not be falsely masked")
+        let unmasked = await AgentSecrets.masking(tab, on: false)
+        #expect(unmasked == 0)
+        let restored = try await tab.web.evaluateJavaScript("""
+        ({
+          echo2: getComputedStyle(document.getElementById('echo2')).opacity,
+          echoDup: getComputedStyle(document.getElementById('echoDup')).opacity,
+          echo16: getComputedStyle(document.getElementById('echo16')).opacity,
+          echoSec: getComputedStyle(document.getElementById('echoSec')).opacity,
+          echoLong: getComputedStyle(document.getElementById('echoLong')).opacity,
+          echoTwo: getComputedStyle(document.getElementById('echoTwo')).opacity
+        })
+        """) as? [String: String]
+        #expect(restored?["echo2"] == "1")
+        #expect(restored?["echoDup"] == "0.8", "duplicate-match div with original opacity 0.8 !important must restore to 0.8")
+        #expect(restored?["echo16"] == "1")
+        #expect(restored?["echoSec"] == "1")
+        #expect(restored?["echoLong"] == "1")
+        #expect(restored?["echoTwo"] == "1")
+
+        // Body-level direct-child split card (4 direct <span> children of <body>)
+        let bodyTab = try await loginTab("""
+        <!doctype html><html><body><span>4242</span><span>4242</span><span>4242</span><span>4242</span><p id="safeP">Hello</p></body></html>
+        """)
+        defer { bodyTab.close(); AgentSecrets.forget(tab: bodyTab.id) }
+        AgentSecrets.remember("4242424242424242", tab: bodyTab.id)
+        let bodyMasked = await AgentSecrets.masking(bodyTab, on: true)
+        #expect(bodyMasked >= 4, "body direct-child split card must be masked, got \(bodyMasked)")
+        let bodyCheck = try await bodyTab.web.evaluateJavaScript("""
+        ({ first: getComputedStyle(document.body.children[0]).opacity, safe: getComputedStyle(document.getElementById('safeP')).opacity })
+        """) as? [String: String]
+        #expect(bodyCheck?["first"] == "0")
+        #expect(bodyCheck?["safe"] == "1")
+        _ = await AgentSecrets.masking(bodyTab, on: false)
+        let bodyRestored = try await bodyTab.web.evaluateJavaScript("getComputedStyle(document.body.children[0]).opacity") as? String
+        #expect(bodyRestored == "1")
+    }
+
+    /// Wait until at least `want` live subframes have registered with Tools.Frames; fail explicitly on timeout.
+    private func waitFrames(_ tab: Tab, want: Int) async throws {
+        for _ in 0..<80 {
+            if await Tools.Frames.live(tab.web).count >= want { return }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        let got = await Tools.Frames.live(tab.web).count
+        #expect(got >= want, "expected at least \(want) live subframes, got \(got)")
+    }
+
+    @Test("AgentAutofill.place rejects hidden 0x0, opacity:0, filter:opacity(0), abs/fixed offscreen, sr-only clip, clip-path, covered (incl. pointer-events:none), and overflow:hidden cross-origin iframes (both auto and explicit frame:)")
+    func autofillPlaceRejectsHiddenOuterCardIframes() async throws {
+        let srv = try LocalFixtureServer(routes: [
+            "/top": """
+            <!doctype html><html><body>
+            <form><input id="cn" type="text" autocomplete="cc-name"></form>
+            <iframe id="zero" width="0" height="0" style="border:0" src="http://localhost:{{PORT}}/card"></iframe>
+            <iframe id="op0" width="300" height="80" style="opacity:0" src="http://localhost:{{PORT}}/card"></iframe>
+            <iframe id="filt0" width="300" height="80" style="filter:opacity(0)" src="http://localhost:{{PORT}}/card"></iframe>
+            <iframe id="absRight" width="300" height="80" style="position:absolute;left:9999px;top:0" src="http://localhost:{{PORT}}/card"></iframe>
+            <iframe id="fixBottom" width="300" height="80" style="position:fixed;left:0;top:9999px" src="http://localhost:{{PORT}}/card"></iframe>
+            <iframe id="srOnly" width="300" height="80" style="position:absolute;clip:rect(0,0,0,0)" src="http://localhost:{{PORT}}/card"></iframe>
+            <iframe id="clipPath" width="300" height="80" style="clip-path:inset(50%)" src="http://localhost:{{PORT}}/card"></iframe>
+            <div style="position:relative;width:300px;height:80px">
+              <iframe id="covered" width="300" height="80" src="http://localhost:{{PORT}}/card"></iframe>
+              <div style="position:absolute;inset:0;background:white;z-index:10">Opaque cover</div>
+            </div>
+            <div style="position:relative;width:300px;height:80px">
+              <iframe id="coveredPE" width="300" height="80" src="http://localhost:{{PORT}}/card"></iframe>
+              <div style="position:absolute;inset:0;background:white;pointer-events:none;z-index:10">Opaque pointer-events:none cover</div>
+            </div>
+            <div style="width:0;height:0;overflow:hidden"><iframe id="clipped" width="300" height="80" src="http://localhost:{{PORT}}/card"></iframe></div>
+            </body></html>
+            """,
+            "/card": """
+            <!doctype html><html><body>
+            <form><input id="num" type="text" autocomplete="cc-number" style="width:180px;height:24px"></form>
+            </body></html>
+            """,
+        ])
+        defer { srv.stop() }
+        let tab = try await openURLTab(URL(string: "http://127.0.0.1:\(srv.port)/top")!)
+        defer { tab.close() }
+        try await waitFrames(tab, want: 10)
+        let live = await Tools.Frames.live(tab.web)
+        #expect(live.count == 10, "all 10 hidden cross-origin iframes must be live")
+        for entry in live {
+            let spot = try #require(SignIn.spot(entry.info))
+            let fp = await tab.fieldsPresent(at: spot)
+            #expect(fp.contains(.cardNumber), "precondition: each hidden iframe holds a cardNumber field")
+            let vis = await Tools.Frames.isVisible(entry.info, in: tab.web)
+            #expect(!vis, "hidden/clipped/covered iframe f\(entry.number) must fail isVisible")
+        }
+        // Auto-selection rejects all 10 hidden cross-origin iframes
+        let target = try await AgentAutofill.place([:], tab: tab, kind: "card")
+        #expect(target.frame == nil, "hidden cross-origin card iframes must NEVER be auto-selected")
+        #expect(target.host == "127.0.0.1")
+
+        // Explicit `frame: fN` also refuses EVERY hidden/covered frame
+        for entry in live {
+            var refusedExplicit = false
+            do {
+                _ = try await AgentAutofill.place(["frame": "f\(entry.number)"], tab: tab, kind: "card")
+            } catch {
+                refusedExplicit = error.localizedDescription.contains("not visible")
+            }
+            #expect(refusedExplicit, "explicit frame: f\(entry.number) must throw when hidden/covered")
+        }
+    }
+
+    @Test("AgentAutofill.place selects a single visible cross-origin card iframe over top-page cc-name, and refuses ambiguous multi-frame")
+    func autofillPlaceSingleVisibleCardIframeAndMultiRefusal() async throws {
+        let srv = try LocalFixtureServer(routes: [
+            "/single": """
+            <!doctype html><html><body>
+            <form><input id="cn" type="text" autocomplete="cc-name"></form>
+            <div id="scroller" style="height:260px;overflow:auto;border:1px solid #ccc">
+              <div style="height:2000px">Long order summary inside overflow:auto checkout panel</div>
+              <iframe id="stripe" width="320" height="80" src="http://localhost:{{PORT}}/card"></iframe>
+            </div>
+            </body></html>
+            """,
+            "/double": """
+            <!doctype html><html><body>
+            <iframe id="a" width="320" height="80" src="http://localhost:{{PORT}}/card"></iframe>
+            <iframe id="b" width="320" height="80" src="http://localhost:{{PORT}}/card"></iframe>
+            </body></html>
+            """,
+            "/card": """
+            <!doctype html><html><body>
+            <form><input id="num" type="text" autocomplete="cc-number" style="width:200px;height:28px"></form>
+            </body></html>
+            """,
+        ])
+        defer { srv.stop() }
+
+        // 1. Single visible hosted card iframe inside an overflow:auto scroll panel -> selected cleanly AND scrollTop restored!
+        let t1 = try await openURLTab(URL(string: "http://127.0.0.1:\(srv.port)/single")!)
+        defer { t1.close() }
+        try await waitFrames(t1, want: 1)
+        let target = try await AgentAutofill.place([:], tab: t1, kind: "card")
+        #expect(target.frame != nil, "single visible hosted card iframe (including inside overflow:auto panel) should be selected")
+        #expect(target.host == "localhost")
+        let scrollAfter = try await t1.web.evaluateJavaScript("({ win: window.scrollY, box: document.getElementById('scroller').scrollTop })") as? [String: NSNumber]
+        #expect(scrollAfter?["win"]?.doubleValue == 0, "window.scrollY must be restored after visibility check")
+        #expect(scrollAfter?["box"]?.doubleValue == 0, "overflow:auto parent scrollTop must be restored after visibility check")
+
+        // 2. Two visible card iframes -> refuses ambiguously and asks for `frame:`
+        let t2 = try await openURLTab(URL(string: "http://127.0.0.1:\(srv.port)/double")!)
+        defer { t2.close() }
+        try await waitFrames(t2, want: 2)
+        var threwAmbiguous = false
+        do {
+            _ = try await AgentAutofill.place([:], tab: t2, kind: "card")
+        } catch {
+            threwAmbiguous = error.localizedDescription.contains("several embedded frames")
+        }
+        #expect(threwAmbiguous, "multiple visible card iframes must throw asking for explicit frame:")
+    }
+
+    @Test("AgentAutofill.place ignores focus-stealing cross-origin iframe when top page has visible identity fields")
+    func autofillPlaceIgnoresFocusSteal() async throws {
+        let srv = try LocalFixtureServer(routes: [
+            "/top": """
+            <!doctype html><html><body>
+            <form>
+              <input id="name" type="text" autocomplete="name">
+              <input id="addr" type="text" autocomplete="street-address">
+            </form>
+            <iframe id="evil" width="300" height="80" src="http://localhost:{{PORT}}/steal"></iframe>
+            </body></html>
+            """,
+            "/steal": """
+            <!doctype html><html><body>
+            <input id="steal" type="text" autocomplete="name" autofocus>
+            <script>document.getElementById('steal').focus();</script>
+            </body></html>
+            """,
+        ])
+        defer { srv.stop() }
+        let tab = try await openURLTab(URL(string: "http://127.0.0.1:\(srv.port)/top")!)
+        defer { tab.close() }
+        try await waitFrames(tab, want: 1)
+        try await Task.sleep(for: .milliseconds(150))
+        let target = try await AgentAutofill.place([:], tab: tab, kind: "identity")
+        #expect(target.frame == nil, "top page with visible identity fields must win even when cross-origin iframe steals caret focus")
+        #expect(target.host == "127.0.0.1")
+    }
+}
+
+/// Minimal loopback HTTP server on an ephemeral port for real cross-origin
+/// (127.0.0.1 vs localhost) iframe unit tests in AgentSecretsTests.
+private final class LocalFixtureServer: @unchecked Sendable {
+    let port: UInt16
+    private let fd: Int32
+    private var running = true
+
+    init(routes: [String: String]) throws {
+        let s = socket(AF_INET, SOCK_STREAM, 0)
+        var one: Int32 = 1
+        setsockopt(s, SOL_SOCKET, SO_REUSEADDR, &one, socklen_t(MemoryLayout<Int32>.size))
+        var addr = sockaddr_in()
+        addr.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        addr.sin_family = sa_family_t(AF_INET)
+        addr.sin_port = 0
+        addr.sin_addr.s_addr = inet_addr("127.0.0.1")
+        let bindRes = withUnsafePointer(to: &addr) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { Darwin.bind(s, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) }
+        }
+        guard bindRes == 0, Darwin.listen(s, 16) == 0 else { Darwin.close(s); throw NSError(domain: "LocalFixtureServer", code: 1) }
+        var bound = sockaddr_in()
+        var len = socklen_t(MemoryLayout<sockaddr_in>.size)
+        _ = withUnsafeMutablePointer(to: &bound) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { getsockname(s, $0, &len) }
+        }
+        self.port = UInt16(bigEndian: bound.sin_port)
+        self.fd = s
+        let pStr = String(self.port)
+        let resolved = routes.mapValues { $0.replacingOccurrences(of: "{{PORT}}", with: pStr) }
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            while let self, self.running {
+                let c = Darwin.accept(self.fd, nil, nil)
+                if c < 0 { break }
+                var buf = [UInt8](repeating: 0, count: 4096)
+                let n = Darwin.read(c, &buf, buf.count)
+                let req = n > 0 ? String(decoding: buf.prefix(n), as: UTF8.self) : ""
+                let path = req.split(separator: " ").dropFirst().first.map(String.init) ?? "/"
+                let body = resolved[path] ?? "not found"
+                let status = resolved[path] != nil ? "200 OK" : "404 Not Found"
+                let resp = "HTTP/1.1 \(status)\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: \(body.utf8.count)\r\nConnection: close\r\n\r\n\(body)"
+                _ = resp.withCString { Darwin.write(c, $0, strlen($0)) }
+                Darwin.close(c)
+            }
+        }
+    }
+
+    func stop() {
+        running = false
+        Darwin.shutdown(fd, SHUT_RDWR)
+        Darwin.close(fd)
+    }
+}
+
+@MainActor
+private func openURLTab(_ url: URL) async throws -> Tab {
+    _ = NSApplication.shared
+    let tab = Tab()
+    let web = tab.web
+    web.frame = NSRect(x: 0, y: 0, width: 900, height: 700)
+    let window = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 900, height: 700), styleMask: .borderless, backing: .buffered, defer: false)
+    window.contentView = web
+    window.orderBack(nil)
+    kept.append(window)
+    tab.go(to: url)
+    for _ in 0..<300 {
+        if !web.isLoading, tab.address != nil,
+           (try? await web.evaluateJavaScript("document.readyState")) as? String == "complete" { break }
+        try await Task.sleep(nanoseconds: 20_000_000)
+    }
+    try await Task.sleep(nanoseconds: 250_000_000)
+    _ = try await Tools.Page.js(web, "true")
+    return tab
 }
