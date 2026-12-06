@@ -57,5 +57,12 @@ struct BitwardenDiscoveryTests {
         #expect(mine.split(separator: ":").first.map { $0.hasSuffix("/own") } == true)
         #expect(mine.hasSuffix(":/usr/bin:/bin"))
         #expect(Bitwarden.childPath(for: shared.appendingPathComponent("bw"), path: "/usr/bin:/bin") == "/usr/bin:/bin")
+        // 0755 but an ACL letting everyone add files (`chmod +a`) is as shared.
+        let acl = Process()
+        acl.executableURL = URL(fileURLWithPath: "/bin/chmod")
+        acl.arguments = ["+a", "everyone allow add_file", own.path]
+        try acl.run(); acl.waitUntilExit()
+        #expect(acl.terminationStatus == 0)
+        #expect(Bitwarden.childPath(for: own.appendingPathComponent("bw"), path: "/usr/bin:/bin") == "/usr/bin:/bin")
     }
 }

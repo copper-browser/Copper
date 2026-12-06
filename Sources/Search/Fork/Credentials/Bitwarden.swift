@@ -372,6 +372,25 @@ final class Bitwarden: ObservableObject {
         return (folders + [path ?? "/usr/bin:/bin:/usr/sbin:/sbin"]).joined(separator: ":")
     }
 
+    /// An extended ACL entry that allows adding or changing files (macOS
+    /// `chmod +a`); deny entries, like the home folder's, are fine.
+    nonisolated static func aclLetsOthersWrite(_ path: String) -> Bool {
+        guard let acl = acl_get_file(path, ACL_TYPE_EXTENDED) else { return false }
+        defer { acl_free(UnsafeMutableRawPointer(acl)) }
+        var entry: acl_entry_t?
+        var which = ACL_FIRST_ENTRY.rawValue
+        while acl_get_entry(acl, Int32(which), &entry) == 0, let entry {
+            which = ACL_NEXT_ENTRY.rawValue
+            var tag = ACL_UNDEFINED_TAG
+            var perms: acl_permset_t?
+            guard acl_get_tag_type(entry, &tag) == 0, tag == ACL_EXTENDED_ALLOW,
+                  acl_get_permset(entry, &perms) == 0, let perms else { continue }
+            for perm in [ACL_WRITE_DATA, ACL_ADD_FILE, ACL_ADD_SUBDIRECTORY, ACL_DELETE_CHILD, ACL_WRITE_SECURITY, ACL_CHANGE_OWNER]
+            where acl_get_perm_np(perms, perm) == 1 { return true }
+        }
+        return false
+    }
+
     /// Owned by this user or root, and not group- or world-writable, up to `/`.
     nonisolated static func ownOnly(_ folder: URL) -> Bool {
         var url = folder.resolvingSymlinksInPath()
@@ -379,7 +398,7 @@ final class Bitwarden: ObservableObject {
             guard let a = try? FileManager.default.attributesOfItem(atPath: url.path),
                   let owner = (a[.ownerAccountID] as? NSNumber)?.uint32Value,
                   let mode = (a[.posixPermissions] as? NSNumber)?.intValue,
-                  owner == getuid() || owner == 0, mode & 0o022 == 0 else { return false }
+                  owner == getuid() || owner == 0, mode & 0o022 == 0, !aclLetsOthersWrite(url.path) else { return false }
             if url.path == "/" { return true }
             url.deleteLastPathComponent()
         }
