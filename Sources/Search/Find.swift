@@ -19,6 +19,12 @@ struct FindBar: View {
                     .foregroundStyle(Palette.ink)
                     .focused($focused)
                     .onSubmit { browser.look(forward: true) }
+                    // Fork (find-keys): ⇧↩ steps back, as in Safari and Chrome
+                    .onKeyPress(.return, phases: .down) { press in
+                        guard press.modifiers.contains(.shift) else { return .ignored }
+                        browser.look(forward: false)
+                        return .handled
+                    }
             }
             .font(.system(size: 12.5))
             .frame(width: 160)
@@ -49,7 +55,11 @@ struct FindBar: View {
         .padding(.trailing, 14)
         .animation(Motion.quick, value: browser.missed)
         .onAppear { focused = true }
-        .onChange(of: browser.findFocus) { _, _ in focused = true }
+        .onChange(of: browser.findFocus) { _, _ in
+            focused = true
+            // Fork (find-keys): ⌘F on an open bar selects the word, so typing replaces it
+            DispatchQueue.main.async { NSApp.sendAction(#selector(NSText.selectAll(_:)), to: nil, from: nil) }
+        }
     }
 
     private func step(_ icon: String, _ name: String, action: @escaping () -> Void) -> some View {
