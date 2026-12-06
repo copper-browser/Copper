@@ -2386,6 +2386,7 @@ final class Browser: NSObject {
         if let id = offer.tab, let tab = tabs.first(where: { $0.id == id }) {
             select(tab)
         } else if let id = offer.tab, Spaces.shared.reveal(id, in: self) {
+            // switched to it, in its own space
         } else if !CommandBar.run(offer.url, in: self) { // Fork (omnibox): a sum's row copies, not opens
             (active ?? tabs.first)?.go(to: offer.url)
         }
