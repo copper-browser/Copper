@@ -1216,7 +1216,8 @@ final class Tab: ObservableObject, Identifiable {
     /// last looked at it (the session's, not the launch's: a pin loaded in
     /// the background isn't looked at) and whether it stays asleep under its
     /// picture until you do (PinsAwake.restored).
-    func restorePin(seen: Date?, weighed: UInt64?, dozed: Bool) {
+    func restorePin(seen: Date?, weighed: UInt64?, dozed: Bool, home: URL? = nil) {
+        if let home { self.home = home } // Fork (sync): where it was pinned, not where it was left
         if let seen { touched = min(seen, Date()) }
         self.weighed = weighed
         self.dozed = dozed && asleep

@@ -142,7 +142,11 @@ enum CloudApply {
         let folders = Groups.shared.all.map {
             CloudDocs.Folder(id: $0.id, name: $0.name, hue: $0.hue, space: $0.space, slot: $0.slot)
         }
-        return CloudDocs.Spaces(spaces: Spaces.shared.all, tabs: CloudMerge.onePinPerSite(tabs).sorted { $0.key < $1.key }, groups: folders)
+        // A site the synced document already pins keeps that pin: another
+        // pin made here on it stays on this Mac, never in its place.
+        let syncedSites = Set(tabs.filter { $0.pinned && baseBy[$0.key] != nil }.map { CloudMerge.site($0.url) })
+        let sent = tabs.filter { !$0.pinned || baseBy[$0.key] != nil || !syncedSites.contains(CloudMerge.site($0.url)) }
+        return CloudDocs.Spaces(spaces: Spaces.shared.all, tabs: CloudMerge.onePinPerSite(sent).sorted { $0.key < $1.key }, groups: folders)
     }
 
     /// Make this Mac's spaces the merged document's: spaces added, edited,
