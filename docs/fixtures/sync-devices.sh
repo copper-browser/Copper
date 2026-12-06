@@ -7,7 +7,7 @@
 #   docs/fixtures/sync-devices.sh "<link code of a TEST copper-cloud>"
 #
 # Run it from any machine that can ssh to both Macs. Never touches anyone's own
-# Copper: every Copper here is a headless probe world (syncA/syncB/syncC), with
+# Copper: every Copper here is a headless probe world (sdva/sdvb/sdvc), with
 # a fresh account on the test instance, and is stopped at the end.
 #
 #   HA, HB      ssh hosts of the two Macs (mac-mini, personal-laptop)
@@ -24,26 +24,34 @@ LINK=${1:?link code of a test copper-cloud}
 HA=${HA:-mac-mini}; HB=${HB:-personal-laptop}
 APP_A=${APP_A:-'$HOME/hc/sync/Copper.app'}; APP_B=${APP_B:-'$HOME/hc/sync/Copper.app'}
 BENCH_DIR=${BENCH_DIR:-hc/sync}; WAIT=${WAIT:-90}
+case "$APP_A$APP_B" in */Applications/*) echo "APP_A/APP_B must be a test copy, not an installed Copper"; exit 1 ;; esac
 S=$(date +%s); EMAIL="sync-$S@example.com"; PW="correct-horse-battery"
 PASS=0; FAIL=0; FAILED=()
 
 on() { local host=$1 world=$2; shift 2; timeout 60 ssh -o BatchMode=yes "$host" "cd ~/$BENCH_DIR && ./bench --world $world $(printf '%q ' "$@")"; }
-A() { on "$HA" syncA "$@"; }; B() { on "$HB" syncB "$@"; }; C() { on "$HA" syncC "$@"; }
-E() { on "$HA" syncE "$@"; }; F() { on "$HB" syncF "$@"; }
+A() { on "$HA" sdva "$@"; }; B() { on "$HB" sdvb "$@"; }; C() { on "$HA" sdvc "$@"; }
+E() { on "$HA" sdve "$@"; }; F() { on "$HB" sdvf "$@"; }
 j() { python3 -c "import sys,json; d=json.load(sys.stdin); print($1)"; }
 
-launch() { # host world port app
+APPS=()  # host world app, for stop
+launch() { # host world port app [keep: relaunch on its own data]
+  [ -n "${5:-}" ] || APPS+=("$1 $2 $4")
   timeout 60 ssh -o BatchMode=yes "$1" "
-    pid=\$(cat /tmp/copper-$2.pid 2>/dev/null); [ -n \"\$pid\" ] && ps -p \$pid -o command= | grep -q '/Copper.app/' && kill \$pid; sleep 1
-    rm -rf ~/Library/Application\ Support/Copper\ \($2\); defaults delete com.collinrijock.copper.test.$2 2>/dev/null
+    [ -n '${5:-}' ] || { rm -rf ~/Library/Application\ Support/Copper\ \($2\); defaults delete com.collinrijock.copper.test.$2 2>/dev/null; }
     defaults write com.collinrijock.copper.test.$2 bench -bool true
     defaults write com.collinrijock.copper.test.$2 welcomed -bool true
-    SEARCH_PROBE=$2 SEARCH_HEADLESS=1 SEARCH_MCP_PORT=$3 nohup $4/Contents/MacOS/Copper > /tmp/copper-$2.log 2>&1 &
-    echo \$! > /tmp/copper-$2.pid"
+    SEARCH_PROBE=$2 SEARCH_HEADLESS=1 SEARCH_MCP_PORT=$3 nohup $4/Contents/MacOS/Copper > /tmp/copper-sync-$S-$2.log 2>&1 &
+    echo \$! > /tmp/copper-sync-$S-$2.pid"
   for _ in $(seq 1 60); do on "$1" "$2" tabs >/dev/null 2>&1 && return 0; sleep 1; done
   echo "bench never answered in $2 on $1"; exit 1
 }
-stop() { timeout 30 ssh -o BatchMode=yes "$1" "pid=\$(cat /tmp/copper-$2.pid 2>/dev/null); [ -n \"\$pid\" ] && ps -p \$pid -o command= | grep -q '/Copper.app/' && kill \$pid && sleep 2; rm -f /tmp/copper-$2.pid; rm -rf ~/Library/Application\ Support/Copper\ \($2\); defaults delete com.collinrijock.copper.test.$2 2>/dev/null; true"; }
+stop() { # host world app [keep]: only the Copper this run started, at that exact path, resumed if stopped, gone before its files go
+  timeout 60 ssh -o BatchMode=yes "$1" "f=/tmp/copper-sync-$S-$2.pid; pid=\$(cat \$f 2>/dev/null) || exit 0
+    if [ \"\$(ps -p \$pid -o command= 2>/dev/null)\" = \"$3/Contents/MacOS/Copper\" ]; then
+      kill -CONT \$pid; kill \$pid; for _ in 1 2 3 4 5 6 7 8 9 10; do ps -p \$pid >/dev/null || break; sleep 1; done
+      ps -p \$pid >/dev/null && { echo 'probe $2 would not quit; its files stay'; exit 1; }
+    fi
+    rm -f \$f; [ -n '${4:-}' ] && exit 0; rm -rf ~/Library/Application\\ Support/Copper\\ \\($2\\); defaults delete com.collinrijock.copper.test.$2 2>/dev/null; true"; }
 
 # until NAME CONDITION [SECONDS]: no "sync now" — the time the real path takes.
 until_() {
@@ -54,12 +62,16 @@ until_() {
   done
   FAIL=$((FAIL+1)); FAILED+=("$what"); printf '  FAIL %-52s (>%s s)\n' "$what" "$n"; return 1
 }
-pin_id() { "$1" pins | awk -v u="$2" 'index($0,u){print $1; exit}'; }
-cleanup() { for w in "$HA syncA" "$HB syncB" "$HA syncC" "$HA syncE" "$HB syncF"; do stop $w; done; }
+# pin_id WORLD URL-PART: the tab id of that pin (the active pin's line starts with ●)
+pin_id() { local id; id=$("$1" pins | awk -v u="$2" 'index($0,u){for(i=1;i<=NF;i++) if ($i ~ /^[0-9a-f]{8}$/) {print $i; exit}}'); [ -n "$id" ] && echo "$id"; }
+# lacks PATTERN CMD…: CMD answered, and without PATTERN (a failed read is never a pass)
+lacks() { local pat=$1 out; shift; out=$("$@") || return 1; [ -n "$out" ] && ! grep -q -- "$pat" <<<"$out"; }
+look() { "$1" cloud doc settings | grep -o '"look": "[a-z]*"'; }
+cleanup() { for a in "${APPS[@]}"; do stop $a; done; }
 trap cleanup EXIT
 
 echo "== two Macs on one account: $HA (A), $HB (B)"
-launch "$HA" syncA 4621 "$APP_A"; launch "$HB" syncB 4622 "$APP_B"
+launch "$HA" sdva 4631 "$APP_A"; launch "$HB" sdvb 4632 "$APP_B"
 A cloud link "$LINK" >/dev/null; B cloud link "$LINK" >/dev/null
 A cloud signup "$EMAIL" "$PW" Sync | j 'd.get("signedIn")' | grep -q True || { echo "signup failed"; exit 1; }
 B cloud signin "$EMAIL" "$PW" >/dev/null
@@ -80,11 +92,11 @@ until_ "history A → B" "B spaces history open-$S | grep -q open-$S"
 
 echo "== deletes"
 A icloud unbookmark "https://example.com/bm-$S" >/dev/null
-until_ "bookmark deleted on A, gone on B" "! B cloud doc bookmarks | grep -q bm-$S"
+until_ "bookmark deleted on A, gone on B" "lacks bm-$S B cloud doc bookmarks"
 A cloud pin "https://www.iana.org/unpin-$S" >/dev/null
 until_ "second pin A → B" "B pins | grep -q unpin-$S"
 A unpin "$(pin_id A unpin-$S)" >/dev/null
-until_ "unpinned on A, gone on B" "! B pins | grep -q unpin-$S"
+until_ "unpinned on A, gone on B" "lacks unpin-$S B pins"
 
 echo "== conflict: the same pin filed in two folders at once"
 A groups new FA >/dev/null; B groups new FB >/dev/null; sleep 5
@@ -93,14 +105,18 @@ folder() { "$1" groups | j '",".join(g["name"] for g in d["groups"] if g["tabs"]
 until_ "both Macs agree on the pin's folder" '[ -n "$(folder A)" ] && [ "$(folder A)" = "$(folder B)" ]' 30
 
 echo "== a second pin on a site already pinned stays where it was made"
-A cloud pin "https://example.org/second-$S" >/dev/null; sleep 20
-until_ "A keeps its second example.org pin" "A pins | grep -q second-$S" 5
-until_ "B still has one example.org pin (only the first syncs)" "[ \"\$(B pins | grep -c example.org/)\" = 1 ]" 5
+# /a sorts before /pin: the site's synced pin must stay the first one, not the lowest key
+A cloud pin "https://example.org/a-$S" >/dev/null; sleep 20
+until_ "A keeps its second example.org pin" "A pins | grep -q example.org/a-$S" 5
+until_ "B still has one example.org pin, the first" "[ \"\$(B pins | grep -c example.org/)\" = 1 ] && B pins | grep -q example.org/pin-$S" 5
+stop "$HA" sdva "$APP_A" keep; launch "$HA" sdva 4631 "$APP_A" keep; sleep 20
+until_ "after a relaunch A still has both example.org pins" "[ \"\$(A pins | grep -c example.org/)\" = 2 ]" 5
+until_ "and B still the first only" "[ \"\$(B pins | grep -c example.org/)\" = 1 ] && B pins | grep -q example.org/pin-$S" 5
 
 echo "== B asleep (SIGSTOP) while A changes things"
-timeout 20 ssh "$HB" 'kill -STOP $(cat /tmp/copper-syncB.pid)'
+timeout 20 ssh "$HB" "kill -STOP \$(cat /tmp/copper-sync-$S-sdvb.pid)"
 A cloud bookmark "https://example.com/slept-$S" "while B slept" >/dev/null; sleep 20
-timeout 20 ssh "$HB" 'kill -CONT $(cat /tmp/copper-syncB.pid)'
+timeout 20 ssh "$HB" "kill -CONT \$(cat /tmp/copper-sync-$S-sdvb.pid)"
 until_ "B has it after waking" "B cloud doc bookmarks | grep -q slept-$S"
 
 if [ -n "${DOWN:-}" ] && [ -n "${UP:-}" ]; then
@@ -116,25 +132,26 @@ if [ -n "${DOWN:-}" ] && [ -n "${UP:-}" ]; then
   until_ "offline bookmark B → A" "A cloud doc bookmarks | grep -q offB-$S" 120
   until_ "offline pin A → B" "B pins | grep -qi offA-$S" 120
   until_ "offline setting B → A" "A cloud doc settings | grep -q '\"look\": \"light\"'" 120
-  until_ "offline delete B → A" "! A cloud doc bookmarks | grep -q bmb-$S" 120
+  until_ "offline delete B → A" "lacks bmb-$S A cloud doc bookmarks" 120
 else
   echo "== offline leg skipped (set DOWN and UP)"
 fi
 
 echo "== a new device joins with a pairing code"
-launch "$HA" syncC 4623 "$APP_A"
+launch "$HA" sdvc 4633 "$APP_A"
 C cloud bookmark "https://example.com/c-own-$S" "C's own" >/dev/null
 C cloud pair "$(A cloud pairing-code | j 'd.get("link") or d.get("code")')" >/dev/null
 until_ "C has A's pins" "C pins | grep -q pin-$S"
+until_ "C got the site's first pin, not A's second" "[ \"\$(C pins | grep -c example.org/)\" = 1 ] && C pins | grep -q example.org/pin-$S" 30
 until_ "C has the bookmarks" "C cloud doc bookmarks | grep -q slept-$S"
 until_ "C's own bookmark reaches A" "A cloud doc bookmarks | grep -q c-own-$S"
-until_ "C took the account's look, not its own default" "[ \"\$(C cloud doc settings | grep '\"look\"')\" = \"\$(A cloud doc settings | grep '\"look\"')\" ]" 30
+until_ "C took the account's look, not its own default" "a=\$(look A) && [ -n \"\$a\" ] && [ \"\$(look C)\" = \"\$a\" ]" 30
 
 if [ -n "${ICLOUD:-}" ]; then
   echo "== iCloud Drive: two other worlds through a test folder"
   T="Copper Sync Test $S"; ID="Library/Mobile Documents/com~apple~CloudDocs/$T"
   for h in "$HA" "$HB"; do timeout 30 ssh "$h" "mkdir -p ~/'$ID'; ln -sfn ~/'$ID' ~/$BENCH_DIR/icloud-$S"; done
-  launch "$HA" syncE 4625 "$APP_A"; launch "$HB" syncF 4626 "$APP_B"
+  launch "$HA" sdve 4635 "$APP_A"; launch "$HB" sdvf 4636 "$APP_B"
   E icloud folder "~/$BENCH_DIR/icloud-$S" >/dev/null
   E cloud bookmark "https://example.com/ic-a-$S" "iCloud A" >/dev/null
   PHRASE=$(E icloud on | j 'd.get("phrase","")')
@@ -146,7 +163,7 @@ if [ -n "${ICLOUD:-}" ]; then
   E cloud pin "https://example.org/ic-pin-$S" >/dev/null
   until_ "pin A → B (iCloud)" "F pins | grep -q ic-pin-$S" 300
   E icloud unbookmark "https://example.com/ic-a-$S" >/dev/null
-  until_ "delete A → B (iCloud)" "! F cloud doc bookmarks | grep -q ic-a-$S" 300
+  until_ "delete A → B (iCloud)" "lacks ic-a-$S F cloud doc bookmarks" 300
   E icloud off delete >/dev/null 2>&1
   for h in "$HA" "$HB"; do timeout 30 ssh "$h" "rm -rf ~/'$ID' ~/$BENCH_DIR/icloud-$S"; done
 fi
