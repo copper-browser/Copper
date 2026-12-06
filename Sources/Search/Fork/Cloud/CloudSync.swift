@@ -355,9 +355,10 @@ final class CloudSync: ObservableObject {
         switch type {
         case "ready", "resync":
             // Connected again: anything may have been missed meanwhile, and
-            // the spaces are taken from the server before anything goes up.
+            // the spaces are taken from the server before anything goes up;
+            // then what changed here while the cloud was out of reach goes.
             pulled = []
-            Task { await pullAll() }
+            Task { await syncNow() }
         case "doc":
             guard let domain = event["domain"] as? String else { return }
             let from = (event["device_id"] as? String)?.lowercased()
