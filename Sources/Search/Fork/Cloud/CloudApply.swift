@@ -55,7 +55,9 @@ enum CloudApply {
     /// (Fork/Sections.swift); only taking it out of Saved deletes it.
     static func keptURL(of tab: Tab, saved: Bool) -> URL? {
         guard !tab.shy, !tab.bench, tab.pin != nil || saved,
-              let url = tab.pending ?? tab.address, url.scheme?.hasPrefix("http") == true else { return nil }
+              // A pin is where it was pinned (`home`), wherever it has browsed since:
+              // the same entry across relaunches and sign-in detours.
+              let url = (tab.pin != nil ? tab.home : nil) ?? tab.pending ?? tab.address, url.scheme?.hasPrefix("http") == true else { return nil }
         return url
     }
 
@@ -204,7 +206,9 @@ enum CloudApply {
                 let site = CloudMerge.site(entry.url)
                 let same = kept().filter { $0.pinned && CloudMerge.site($0.url.absoluteString) == site }.map(\.tab)
                 if !same.isEmpty {
-                    if let free = same.first(where: { tab in tabKeys[tab.id].map { !docKeys.contains($0) } ?? true }) {
+                    let free = { (tab: Tab) in tabKeys[tab.id].map { !docKeys.contains($0) } ?? true }
+                    // The pin pinned at this address first: a second pin on the site stays local.
+                    if let free = same.first(where: { free($0) && ($0.home ?? $0.address)?.absoluteString == entry.url }) ?? same.first(where: free) {
                         tabKeys[free.id] = entry.key
                     }
                     continue

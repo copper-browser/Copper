@@ -150,11 +150,14 @@ enum CloudMerge {
     /// each opened the other's copy of a pin, or an older build that keyed
     /// pins by the space on screen, otherwise send every copy round again.
     // shortcut: two pins on one host (two Google accounts, say) sync as one — the second stays on its own Mac only; key by host+path if that is ever wanted.
-    static func onePinPerSite(_ tabs: [CloudDocs.KeptTab]) -> [CloudDocs.KeptTab] {
+    /// `prefer`: keys that win their site whatever they sort as (the server's, so a
+    /// Mac's first sync never swaps the account's pin for one of its own).
+    static func onePinPerSite(_ tabs: [CloudDocs.KeptTab], prefer: Set<String> = []) -> [CloudDocs.KeptTab] {
         var keep: [String: String] = [:]
+        func rank(_ key: String) -> (Int, String) { (prefer.contains(key) ? 0 : 1, key) }
         for tab in tabs where tab.pinned {
             let site = site(tab.url)
-            if keep[site].map({ tab.key < $0 }) ?? true { keep[site] = tab.key }
+            if keep[site].map({ rank(tab.key) < rank($0) }) ?? true { keep[site] = tab.key }
         }
         return tabs.filter { !$0.pinned || keep[site($0.url)] == $0.key }
     }
@@ -181,7 +184,7 @@ enum CloudMerge {
         let spaces = list(base: base?.spaces, local: local.spaces, server: server.spaces) { $0.id.uuidString }
         let alive = Set(spaces.map(\.id))
         var tabs = oneSavedPerAddress(onePinPerSite(list(base: base?.tabs, local: local.tabs, server: server.tabs) { $0.key }
-            .filter { alive.contains($0.space) }))
+            .filter { alive.contains($0.space) }, prefer: Set(server.tabs.filter(\.pinned).map(\.key))))
         // A server document without folders is an older build's: its blank
         // `group`s say nothing, so each tab stays filed where it is here.
         if server.groups == nil, local.groups != nil {
