@@ -1034,7 +1034,7 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
           put(box, code);
           return true;
         },
-        hasOTP: function () { return !!otpField(); },
+        hasOTP: function () { return !!(splitOTPFields() || otpField()); },
         plainOTP: plainOTP,
         caret: function () { caret(); },
         // Whether there is still a sign-in on the page. Asked after a

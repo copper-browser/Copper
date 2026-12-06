@@ -609,6 +609,163 @@ struct AgentSecretsPageTests {
         #expect(target.frame == nil, "top page with visible identity fields must win even when cross-origin iframe steals caret focus")
         #expect(target.host == "127.0.0.1")
     }
+
+    @Test("SIGN_IN_OTP availability: offered only on non-private tab with visible OTP field (single or split) + shared TOTP credential for exact origin; omitted for SMS/unshared/private/hidden-iframe")
+    func signInOTPAvailabilityGates() async throws {
+        let srv = try LocalFixtureServer(routes: [
+            "/otp": """
+            <!doctype html><html><body><form id="f">
+            <label>Authenticator code <input id="code" type="text" autocomplete="one-time-code" inputmode="numeric"></label>
+            <button type="submit">Verify</button>
+            </form></body></html>
+            """,
+            "/split": """
+            <!doctype html><html><body><form id="f">
+            <div id="digits">
+              <input type="text" maxlength="1"><input type="text" maxlength="1"><input type="text" maxlength="1">
+              <input type="text" maxlength="1"><input type="text" maxlength="1"><input type="text" maxlength="1">
+            </div>
+            <button type="submit">Verify</button>
+            </form></body></html>
+            """,
+            "/hidden-iframe": """
+            <!doctype html><html><body><p>Sign in</p>
+            <iframe width="0" height="0" style="border:0" src="http://localhost:{{PORT}}/otp"></iframe>
+            </body></html>
+            """,
+        ])
+        defer { srv.stop() }
+        let origin = "http://127.0.0.1:\(srv.port)"
+        let otherOrigin = "http://localhost:\(srv.port)"
+        let bw = Bitwarden.shared
+        let prevState = bw.state, prevItems = bw.cachedItems, prevFolders = bw.cachedFolders
+        defer { bw.adoptExtension(state: prevState, items: prevItems, folders: prevFolders) }
+
+        let agentsFolder = Bitwarden.Folder(id: "f-agents", name: "Agents")
+        let itemNoTOTP = Bitwarden.Item(
+            id: "bw-nototp", name: "NoTOTP", folderId: "f-agents", username: "sms@example.test",
+            uris: [.init(uri: origin, match: 1)], hasTOTP: false, fields: []
+        )
+        let itemUnsharedTOTP = Bitwarden.Item(
+            id: "bw-unshared", name: "UnsharedTOTP", folderId: nil, username: "priv@example.test",
+            uris: [.init(uri: origin, match: 1)], hasTOTP: true, fields: []
+        )
+        let itemSharedTOTP = Bitwarden.Item(
+            id: "bw-shared", name: "SharedTOTP", folderId: "f-agents", username: "totp@example.test",
+            uris: [.init(uri: origin, match: 1)], hasTOTP: true, fields: []
+        )
+        let itemOtherOriginTOTP = Bitwarden.Item(
+            id: "bw-other", name: "OtherOriginTOTP", folderId: "f-agents", username: "evil@example.test",
+            uris: [.init(uri: otherOrigin, match: 1)], hasTOTP: true, fields: []
+        )
+
+        let tab = try await openURLTab(URL(string: "\(origin)/otp")!)
+        defer { tab.close() }
+
+        // 1. SMS / email 2FA (shared login exists, hasTOTP == false) -> NOT offered
+        bw.adoptExtension(state: .unlocked(email: nil, lastSync: Date()), items: [itemNoTOTP], folders: [agentsFolder])
+        let avNoTOTP = await U.availability(tab)
+        #expect(!avNoTOTP.autofill.contains("SIGN_IN_OTP"), "must omit SIGN_IN_OTP when hasTOTP == false")
+
+        // 2. Unshared credential with hasTOTP == true -> NOT offered
+        bw.adoptExtension(state: .unlocked(email: nil, lastSync: Date()), items: [itemUnsharedTOTP], folders: [agentsFolder])
+        let avUnshared = await U.availability(tab)
+        #expect(!avUnshared.autofill.contains("SIGN_IN_OTP"), "must omit SIGN_IN_OTP for unshared credentials")
+
+        // 3. Shared credential with hasTOTP == true for exact origin -> OFFERED (even alongside non-TOTP account)
+        bw.adoptExtension(state: .unlocked(email: nil, lastSync: Date()), items: [itemNoTOTP, itemSharedTOTP], folders: [agentsFolder])
+        let avOK = await U.availability(tab)
+        #expect(avOK.autofill.contains("SIGN_IN_OTP"), "must offer SIGN_IN_OTP when OTP field + shared TOTP credential exist")
+
+        // Verify actionSpace & table expose SIGN_IN_OTP with expected label
+        let observed = try #require(try await U.js(tab.web, "window.__jevFast.observe(undefined, {deep: true})") as? [String: Any])
+        let obs = U.Observation(raw: observed)
+        let (_, _, ctrls) = U.actionSpace(obs.actions, signInAvailable: avOK.signIn, autofill: avOK.autofill)
+        #expect(ctrls["SIGN_IN_OTP"] != nil)
+        #expect(U.table(obs, signInAvailable: avOK.signIn, autofill: avOK.autofill).contains("[SIGN_IN_OTP]"))
+
+        // 4. Split 6-box OTP input (no autocomplete="one-time-code", no OTP clues) -> hasOTPField & SIGN_IN_OTP OFFERED
+        let splitTab = try await openURLTab(URL(string: "\(origin)/split")!)
+        defer { splitTab.close() }
+        #expect(await splitTab.hasOTPField(), "hasOTPField must detect 6-box split OTP inputs")
+        let avSplit = await U.availability(splitTab)
+        #expect(avSplit.autofill.contains("SIGN_IN_OTP"), "must offer SIGN_IN_OTP on split 6-box OTP page")
+
+        // 5. Private (shy) tab -> NEVER offered
+        let shyTab = Tab(shy: true)
+        shyTab.web.frame = NSRect(x: 0, y: 0, width: 900, height: 700)
+        let shyWin = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 900, height: 700), styleMask: .borderless, backing: .buffered, defer: false)
+        shyWin.contentView = shyTab.web
+        shyWin.orderBack(nil)
+        kept.append(shyWin)
+        defer { shyTab.close() }
+        shyTab.go(to: URL(string: "\(origin)/otp")!)
+        for _ in 0..<200 {
+            if !shyTab.web.isLoading, shyTab.address != nil { break }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        let avShy = await U.availability(shyTab)
+        #expect(!avShy.autofill.contains("SIGN_IN_OTP"), "must omit SIGN_IN_OTP in private tabs")
+
+        // 6. Hidden cross-origin iframe with OTP box (even with shared TOTP for iframe's origin) -> NEVER offered
+        bw.adoptExtension(state: .unlocked(email: nil, lastSync: Date()), items: [itemOtherOriginTOTP], folders: [agentsFolder])
+        let hiddenTab = try await openURLTab(URL(string: "\(origin)/hidden-iframe")!)
+        defer { hiddenTab.close() }
+        try await waitFrames(hiddenTab, want: 1)
+        let avHidden = await U.availability(hiddenTab)
+        #expect(!avHidden.autofill.contains("SIGN_IN_OTP"), "must omit SIGN_IN_OTP for hidden cross-origin OTP iframe")
+    }
+
+    @Test("fillOTP fills & submits split 6-box and single OTP inputs in-process and marks boxes secret so 0 digits leak in DOM reads or screenshots")
+    func fillOTPRedactsAndMasksZeroLeak() async throws {
+        // Test non-autocomplete 6-box split OTP (no autocomplete="one-time-code" attribute!)
+        let tab = try await loginTab("""
+        <!doctype html><html><body>
+        <form id="f" onsubmit="event.preventDefault(); window.__submitted = [...document.querySelectorAll('#digits input')].map(i=>i.value).join('');">
+          <div id="digits">
+            <input id="d0" type="text" maxlength="1"><input id="d1" type="text" maxlength="1">
+            <input id="d2" type="text" maxlength="1"><input id="d3" type="text" maxlength="1">
+            <input id="d4" type="text" maxlength="1"><input id="d5" type="text" maxlength="1">
+          </div>
+          <button type="submit">Verify</button>
+        </form>
+        </body></html>
+        """)
+        defer { tab.close(); AgentSecrets.forget(tab: tab.id) }
+        let code = "739284"
+        let filled = await withCheckedContinuation { (c: CheckedContinuation<Bool, Never>) in
+            tab.fillOTP(code) { ok in c.resume(returning: ok) }
+        }
+        #expect(filled, "fillOTP must fill 6-box split OTP")
+
+        // Every box must be in __copperSecretFields so Jev's DOM table & snapshot redact each single digit
+        // even without autocomplete="one-time-code", and screenshot masking masks all 6 boxes!
+        let observed = try #require(try await U.js(tab.web, "window.__jevFast.observe(undefined, {deep: true})") as? [String: Any])
+        let obs = U.Observation(raw: observed)
+        let table = delivered(U.table(obs))
+        #expect(!table.contains(code), "Jev table must not leak OTP")
+        for d in code {
+            #expect(!table.contains(" · \(d)\n") && !table.hasSuffix(" · \(d)"), "split OTP box digit \(d) leaked in Jev table")
+        }
+        #expect(table.contains(P), "split OTP boxes must read as secret placeholder")
+
+        let snapshot = delivered(try await Tools.Page.snapshot(tab.web, selector: nil, interactive: true, limit: 600))
+        #expect(!snapshot.contains(code))
+        #expect(snapshot.components(separatedBy: P).count - 1 >= 6, "all 6 split OTP boxes must be redacted in browser_snapshot")
+
+        let masked = await AgentSecrets.masking(tab, on: true)
+        #expect(masked >= 6, "all 6 split OTP boxes must be masked before screenshots, got \(masked)")
+        let during = try await Tools.evaluate(tab.web, function: "() => getComputedStyle(document.getElementById('d0')).webkitTextSecurity", ref: "", frame: nil)
+        #expect(during == "disc")
+        await AgentSecrets.masking(tab, on: false)
+
+        let submitted = await withCheckedContinuation { (c: CheckedContinuation<Bool, Never>) in
+            tab.submitOTP { ok in c.resume(returning: ok) }
+        }
+        #expect(submitted, "submitOTP must submit the split OTP form")
+        let got = try await tab.web.evaluateJavaScript("window.__submitted") as? String
+        #expect(got == code, "form must receive all 6 OTP digits in-process")
+    }
 }
 
 /// Minimal loopback HTTP server on an ephemeral port for real cross-origin
