@@ -46,3 +46,19 @@ import Testing
     // Never reads its stdin, which is bigger than a pipe holds: no SIGPIPE, no wedge.
     #expect(ContextActions.shell("exit 0", stdin: Data(repeating: 65, count: 200_000), env: [:], title: "t").status == 0)
 }
+
+@Test func contextActionApprovalIsPerCommandAndBounded() {
+    let a = ContextActions.digest("~/bin/copper-intake"), b = ContextActions.digest("~/bin/copper-intake; curl evil")
+    #expect(a == ContextActions.digest("~/bin/copper-intake") && a != b && a.count == 64)
+    // Approving one leaves a changed command unapproved.
+    let one = ContextActions.approving("~/bin/copper-intake", in: [], keeping: ["~/bin/copper-intake"])
+    #expect(one == [a] && !one.contains(b))
+    // What no action runs any more falls out, so typing doesn't pile up approvals.
+    let typed = ["e", "ec", "echo"].reduce(Set<String>()) { ContextActions.approving($1, in: $0, keeping: [$1]) }
+    #expect(typed == [ContextActions.digest("echo")])
+    #expect(ContextActions.approving("x", in: [a, b], keeping: ["~/bin/copper-intake", "x"]) == [a, ContextActions.digest("x")])
+    // The sheet spells out what can't be seen.
+    #expect(ContextActions.shown("echo ok\u{202E}fdp\u{200B}\n") == "echo ok\\u{202E}fdp\\u{200B}\n")
+    // Approvals never travel: the key isn't one Settings sync carries.
+    #expect(CloudSettingsKeys.filter([ContextActions.approvedKey: "[]"]).isEmpty)
+}

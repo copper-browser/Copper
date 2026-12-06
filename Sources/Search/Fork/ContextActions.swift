@@ -1,4 +1,5 @@
 import AppKit
+import CryptoKit
 import SwiftUI
 
 // Right-click actions you write yourself (Settings › General › Right-click
@@ -8,6 +9,8 @@ import SwiftUI
 // as JSON on stdin and as COPPER_* variables. They are kept with the other
 // settings and travel with them through Copper Cloud (CloudSettingsKeys), so
 // every Mac on the account gets the same menu. None ships with the app.
+// A command this Mac hasn't approved (it came from another Mac, or changed
+// since) asks once first, showing it; approvals stay on this Mac.
 
 struct ContextAction: Codable, Equatable, Identifiable {
     var id = UUID()
@@ -19,6 +22,8 @@ struct ContextAction: Codable, Equatable, Identifiable {
 final class ContextActions: ObservableObject {
     static let shared = ContextActions()
     static let key = "menu.actions"
+    /// The commands this Mac said yes to, by hash. Never synced: not in CloudSettingsKeys.
+    static let approvedKey = "menu.actions.approved"
 
     @Published var all: [ContextAction] {
         didSet {
@@ -76,6 +81,50 @@ final class ContextActions: ObservableObject {
         return list
     }
 
+    // MARK: - approval, per Mac
+
+    nonisolated static func digest(_ command: String) -> String {
+        SHA256.hash(data: Data(command.utf8)).map { String(format: "%02x", $0) }.joined()
+    }
+
+    /// `approved` plus `command`, less any no action here still runs (so it can't grow).
+    nonisolated static func approving(_ command: String, in approved: Set<String>, keeping commands: [String]) -> Set<String> {
+        approved.intersection(commands.map(digest)).union([digest(command)])
+    }
+
+    var approved: Set<String> { Set(Store.settings.stringArray(forKey: Self.approvedKey) ?? []) }
+
+    func isApproved(_ command: String) -> Bool { approved.contains(Self.digest(command)) }
+
+    /// Typed here (Settings, the bench) or said yes to in the sheet.
+    func approve(_ command: String) {
+        Store.settings.set(Array(Self.approving(command, in: approved, keeping: all.map(\.command))).sorted(), forKey: Self.approvedKey)
+    }
+
+    /// The command as the sheet shows it: invisible and direction-changing characters spelled out, so it reads as what runs.
+    nonisolated static func shown(_ command: String) -> String {
+        command.unicodeScalars.map { c in
+            let hidden = (c.properties.generalCategory == .format || c.properties.generalCategory == .control) && c != "\n" && c != "\t"
+            return hidden ? String(format: "\\u{%04X}", c.value) : String(c)
+        }.joined()
+    }
+
+    /// Runs `go` now if this Mac approved the command, else after a yes to a sheet showing it.
+    func confirm(_ action: ContextAction, on window: NSWindow?, go: @escaping () -> Void) {
+        guard !isApproved(action.command) else { return go() }
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "Run “\(action.title)”?"
+        alert.informativeText = "This command came from another Mac on your account, or changed since this Mac last ran it. It runs in your shell:\n\n\(Self.shown(action.command))"
+        alert.addButton(withTitle: "Run")
+        alert.addButton(withTitle: "Cancel")
+        TestConfirm.present(alert, kind: "actions.run", window: window) { response in
+            guard response == .alertFirstButtonReturn else { return }
+            self.approve(action.command)
+            go()
+        }
+    }
+
     // MARK: - what was right-clicked
 
     /// What the page's contextmenu listener saw last (ImageRelay.watch), and when.
@@ -121,8 +170,10 @@ final class ContextActions: ObservableObject {
         menu.addItem(.separator())
         for action in list {
             menu.addItem(ActionItem(action.title) {
-                shared.run(action, payload(info, url: url, title: title, device: Cloud.shared.deviceName, action: action.title)) { ran in
-                    browser.announce(ran.status == 0 ? "\(action.title): done" : "\(action.title) failed: \(ran.output.isEmpty ? "exit \(ran.status)" : ran.output)")
+                shared.confirm(action, on: Windows.window(of: browser) ?? view.window) {
+                    shared.run(action, payload(info, url: url, title: title, device: Cloud.shared.deviceName, action: action.title)) { ran in
+                        browser.announce(ran.status == 0 ? "\(action.title): done" : "\(action.title) failed: \(ran.output.isEmpty ? "exit \(ran.status)" : ran.output)")
+                    }
                 }
             })
         }
@@ -208,7 +259,7 @@ final class ContextActions: ObservableObject {
         let op = request["op"] as? String ?? "list"
         let arg = request["arg"] as? String ?? ""
         func list() -> [String: Any] {
-            ["actions": shared.all.enumerated().map { ["n": $0.offset, "title": $0.element.title, "command": $0.element.command] },
+            ["actions": shared.all.enumerated().map { ["n": $0.offset, "title": $0.element.title, "command": $0.element.command, "approved": shared.isApproved($0.element.command)] },
              "last": shared.last.map { ["title": $0.title, "status": Int($0.status), "output": $0.output] } ?? [:]]
         }
         switch op {
@@ -219,6 +270,7 @@ final class ContextActions: ObservableObject {
             let next = shared.all + [ContextAction(title: parts[0], command: parts.dropFirst().joined(separator: " = "))]
             guard decode(encode(next)) != nil else { return answer(["error": "not a valid action"]) }
             shared.all = next
+            shared.approve(next.last!.command)
             answer(list())
         case "remove":
             guard let n = Int(arg), shared.all.indices.contains(n) else { return answer(["error": "usage: actions remove N"]) }
@@ -240,6 +292,8 @@ final class ContextActions: ObservableObject {
                     guard items.indices.contains(n) else { return answer(["error": "the menu has no action \(n)"]) }
                     shared.last = nil
                     items[n].fire()
+                    // Not approved here yet: the sheet waits for `bench settings confirm answer Run|Cancel`.
+                    if TestConfirm.waiting?.kind == "actions.run" { return answer(list().merging(["asking": TestConfirm.describe]) { $1 }) }
                     for _ in 0..<230 where shared.last == nil { try? await Task.sleep(for: .milliseconds(100)) }
                     var out = list()
                     out["found"] = found
@@ -298,7 +352,7 @@ struct ContextActionsSection: View {
     @Environment(\.settingsLook) private var settings
 
     var body: some View {
-        SettingsSection("Right-click actions", note: "Each runs its command in your shell with what you right-clicked as JSON on stdin and COPPER_WHAT, COPPER_LINK, COPPER_TEXT, COPPER_URL, COPPER_TITLE… They sync with Settings to your other Macs, so keep keys and passwords out of them.") {
+        SettingsSection("Right-click actions", note: "Each runs its command in your shell with what you right-clicked as JSON on stdin and COPPER_WHAT, COPPER_LINK, COPPER_TEXT, COPPER_URL, COPPER_TITLE… They sync with Settings to your other Macs, so keep keys and passwords out of them; one changed on another Mac asks here before it first runs.") {
             Line("Your actions", "At the end of the menu when you right-click a page") {
                 Pill("Add Action") { actions.all.append(ContextAction()) }
             }
@@ -307,7 +361,11 @@ struct ContextActionsSection: View {
                 Rule()
                 HStack(spacing: 8) {
                     field("Title", "Send to Intake", $action.title).frame(width: 140)
-                    field("Command", "~/bin/copper-to-intake", $action.command, mono: true)
+                    // Typed here counts as approved on this Mac; a synced change asks before it runs.
+                    field("Command", "~/bin/copper-to-intake", Binding(get: { action.command }, set: { new in
+                        $action.command.wrappedValue = new
+                        actions.approve($action.command.wrappedValue) // as stored, after clean
+                    }), mono: true)
                     Button { actions.all.removeAll { $0.id == action.id } } label: {
                         Image(systemName: "xmark").font(.system(size: 11, weight: .medium)).foregroundStyle(Palette.muted)
                             .frame(width: 22, height: 22).contentShape(Rectangle())
