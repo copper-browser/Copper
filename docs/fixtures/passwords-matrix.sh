@@ -40,7 +40,7 @@ for row in "${rows[@]}"; do
   name=$(basename "${cmd%% *}" .sh); [ "$name" = swift ] && name=unit
   if needs_account "$cmd" && [ ! -r "${BW_ACCT:-}" ]; then echo "| $who | $what | SKIP | no BW_ACCT |"; continue; fi
   start=$SECONDS
-  if [ "$name" = unit ]; then timeout 1800 swift test --filter "${cmd#swift test --filter }" >"$logs/$name.log" 2>&1; else timeout 900 bash $cmd >"$logs/$name.log" 2>&1; fi
+  if [ "$name" = unit ]; then timeout 1800 swift test --filter "${cmd#swift test --filter }" >"$logs/$name.log" 2>&1; else timeout 900 $cmd >"$logs/$name.log" 2>&1; fi
   rc=$?; took=$((SECONDS - start))s
   case $rc in
     0) echo "| $who | $what | PASS | $took |" ;;
