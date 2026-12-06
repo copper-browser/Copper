@@ -56,7 +56,8 @@ got="$(bench eval "$t" 'String(window.getSelection())')"
 ok "⌘F on an open bar: typing replaces the word"
 
 # ⌘F again after a click in the page: the word is replaced, the page is not selected.
-bench select "$t" >/dev/null; sleep 0.4
+bench key "$t" "↓" >/dev/null; sleep 0.4 # without --app: the page takes the keyboard first
+[ "$(bench probe | jq -r .firstResponder)" = PageView ] || fail "the page did not take the keyboard"
 press "⌘f"; press "line 9"
 got="$(bench eval "$t" 'String(window.getSelection())')"
 [ "$got" = "line 9" ] || fail "⌘F from the page then typing gave '${got:0:40}' as the selection, not 'line 9'"
