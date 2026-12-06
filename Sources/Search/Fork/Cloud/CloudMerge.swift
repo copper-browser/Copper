@@ -149,7 +149,7 @@ enum CloudMerge {
     /// lowest key stays (the same choice on every device). Two Macs that
     /// each opened the other's copy of a pin, or an older build that keyed
     /// pins by the space on screen, otherwise send every copy round again.
-    // shortcut: two pins on one host (two Google accounts, say) sync as one; key by host+path prefix if that is ever wanted.
+    // shortcut: two pins on one host (two Google accounts, say) sync as one — the second stays on its own Mac only; key by host+path if that is ever wanted.
     static func onePinPerSite(_ tabs: [CloudDocs.KeptTab]) -> [CloudDocs.KeptTab] {
         var keep: [String: String] = [:]
         for tab in tabs where tab.pinned {
