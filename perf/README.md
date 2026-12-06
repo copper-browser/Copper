@@ -74,7 +74,7 @@ python3 perf/manytabs.py report OUT                                             
 
 Each session seeds the world afresh, launches, waits 30 s, then: idle CPU (30 s) and the whole family's memory, every space in turn twice (first visit, back again), ten tabs of the biggest space twice (asleep, awake), ⌘F on a 3 MB page typed a letter at a time (a word that's there and one that isn't), and ⌘K and ⌘T typed a letter at a time, plus the offers' own computation (`bench bar`). Numbers are `bench pace` main-thread time from just before the action to a second after (0.3 s for keys). It keeps the display awake (`caffeinate -d -u`): with the display asleep the window stops updating and every number reads 0.
 
-Mac mini M6, `origin/fork` 01757b45, 10 sessions (medians, min–max):
+Mac mini M6, `origin/fork` eefe6817, 10 sessions (medians, min–max):
 
 | | main thread |
 |---|---|
