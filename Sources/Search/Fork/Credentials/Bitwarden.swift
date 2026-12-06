@@ -361,6 +361,14 @@ final class Bitwarden: ObservableObject {
         pendingLogin = nil
     }
 
+    /// An npm-installed bw is `#!/usr/bin/env node`, and Copper opened from the
+    /// Dock has launchd's PATH: node sits beside bw (nvm, npm -g, Homebrew), so
+    /// that folder goes first, or every call fails "env: node: No such file".
+    nonisolated static func childPath(for executable: URL, path: String?) -> String {
+        let folders = [executable, executable.resolvingSymlinksInPath()].map { $0.deletingLastPathComponent().path }
+        return (folders + [path ?? "/usr/bin:/bin:/usr/sbin:/sbin"]).joined(separator: ":")
+    }
+
     /// Run a CLI command away from the main actor. `extra` is used for the
     /// password environment during login/unlock; secrets are never arguments.
     private func run(_ args: [String], env extra: [String: String] = [:], stdin: Data? = nil,
@@ -379,6 +387,7 @@ final class Bitwarden: ObservableObject {
         environment.removeValue(forKey: "BW_CLIENTSECRET")
         environment["BITWARDENCLI_APPDATA_DIR"] = appDataURL.path
         environment["BW_NOINTERACTION"] = "true"
+        environment["PATH"] = Self.childPath(for: executable, path: environment["PATH"])
         if let sessionKey { environment["BW_SESSION"] = sessionKey }
         extra.forEach { environment[$0.key] = $0.value }
         let executablePath = executable.path

@@ -11,6 +11,7 @@ in [ROADMAP.md](ROADMAP.md).
 
 ## Unreleased
 
+- **Bitwarden works when Copper is opened from the Dock with an npm-installed `bw`.** That `bw` starts with `#!/usr/bin/env node`, and an app from the Dock (or relaunched by its updater) doesn't have the terminal's PATH, so every call failed with "env: node: No such file or directory": sign-in, fills and two-step codes. Copper now puts `bw`'s own folder, where npm, nvm and Homebrew keep `node`, first on its PATH. (`BW_ACCT=… COPPER_SKIP_BUILD=1 docs/fixtures/bitwarden-cli-e2e.sh`)
 - **Every release says what's new.** A release now refuses to publish when NOTES.md's first paragraph (the update card's What's New and the site's release notes) is missing or unchanged since the last one. 1.0.20261203.129 to .131 shipped with .128's words; their notes are fixed.
 - **Report a crash in one click, only if you want to.** Settings › About's last crash has Report This Crash: it opens a new GitHub issue in a Copper tab, filled in with the version, macOS and the crash's summary and breadcrumbs, with site names and your home folder taken out and cut to fit GitHub's address limit (oldest breadcrumbs first). Nothing is sent until you read it and press Submit; Copy Report still copies all of it. ([docs/crashes.md](docs/crashes.md) › Reporting one)
 - docs/releasing.md › Rolling back a bad release: hand *Latest* back to the good release, re-cut its commit as the next version, revert on `fork`, and the launch-week release freeze.

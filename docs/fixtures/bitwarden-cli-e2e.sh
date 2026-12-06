@@ -18,6 +18,8 @@
 #   9. stay unlocked: a relaunch opens the vault without the password
 #  10. vault timeout: the auto-lock locks an idle vault
 #  11. a vault locked outside Copper (bw lock in its data) reads as locked, not as empty
+# Copper runs with launchd's PATH (as from the Dock) and bw in a folder beside node, as
+# npm -g / nvm put them: an npm bw is `#!/usr/bin/env node`.
 # Items this run made are deleted at the end, and the world wiped.
 #
 #   BW_ACCT=~/bw-acct [BW_CLI=path/to/bw] COPPER_SKIP_BUILD=1 docs/fixtures/bitwarden-cli-e2e.sh
@@ -79,8 +81,12 @@ defaults write "$suite" bench -bool true
 defaults write "$suite" welcomed -bool true
 defaults write "$suite" probe.keychain -string file
 mcp_port=$((42000 + $$ % 9000))
+# As Copper opened from the Dock sees an npm-installed bw: launchd's PATH, and node beside bw.
+mkdir -p "$tmp/bin"; ln -s "$cli" "$tmp/bin/bw"
+node=$(command -v node || true); [ -n "$node" ] && ln -s "$node" "$tmp/bin/node"
 launch() {
-  SEARCH_PROBE="$world" SEARCH_HEADLESS=1 SEARCH_MCP_PORT="$mcp_port" SEARCH_BW_PATH="$cli" "$app" >>"$tmp/copper.log" 2>&1 &
+  SEARCH_PROBE="$world" SEARCH_HEADLESS=1 SEARCH_MCP_PORT="$mcp_port" SEARCH_BW_PATH="$tmp/bin/bw" PATH=/usr/bin:/bin:/usr/sbin:/sbin \
+    "$app" >>"$tmp/copper.log" 2>&1 &
   pid=$!
   for _ in {1..80}; do bench tabs >/dev/null 2>&1 && return 0; sleep 0.25; done
   fail "headless bench did not start: $(tail -1 "$tmp/copper.log")"

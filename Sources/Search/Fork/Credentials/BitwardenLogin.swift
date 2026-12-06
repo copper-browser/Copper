@@ -344,6 +344,7 @@ extension Bitwarden {
             environment.removeValue(forKey: key)
         }
         environment["BITWARDENCLI_APPDATA_DIR"] = appDataURL.path
+        environment["PATH"] = Self.childPath(for: executable, path: environment["PATH"])
         environment["BW_PASSWORD"] = password
         // inquirer measures the terminal it draws in; a pipe has no width.
         environment["COLUMNS"] = "120"
