@@ -13,9 +13,24 @@
   var live = $('#cw-live');
   function say(msg) { live.textContent = ''; setTimeout(function () { live.textContent = msg; }, 30); }
 
+  /* favicons for the made-up sites: white glyphs on each site's colour, keyed by its letter */
+  var S_ = ' viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" width="72%" height="72%">';
+  var ICONS = {
+    L: '<svg' + S_ + '<path d="M5 4h11v16H6a1 1 0 0 1-1-1z"/><path d="M16 8h3v11a1 1 0 0 1-1 1h-2"/><path d="M8 8h5M8 12h5M8 16h3"/></svg>',
+    G: '<svg viewBox="0 0 16 16" fill="#fff" width="78%" height="78%"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>',
+    R: '<svg' + S_ + '<path d="M5 13c0-4 3-7 7-7s7 3 7 7v5H5z"/><path d="M9 10l1.5 2M12 9.5v2.5M15 10l-1.5 2"/></svg>',
+    W: '<svg' + S_ + '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>',
+    K: '<svg' + S_ + '<path d="M12 3c1 3 5 5 5 10a5 5 0 0 1-10 0c0-3 2-4 2-6 1 1 2 2 2 3 0-3 0-5 1-7z"/></svg>',
+    M: '<svg' + S_ + '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3.5 6.5L12 13l8.5-6.5"/></svg>',
+    D: '<svg' + S_ + '<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 12h6M9 16h6"/></svg>',
+    N: '<svg' + S_ + '<path d="M4 20l1-4L16 5l3 3L8 19z"/><path d="M14 7l3 3"/></svg>',
+    C: '<svg' + S_ + '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>',
+    '♪': '<svg' + S_ + '<path d="M9 18V5l11-2v13"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="17.5" cy="16" r="2.5"/></svg>'
+  };
+  ICONS.I = ICONS.M;
   /* ---------- the made-up sites: each one a whole page (header, body, footer) so it fills the window ---------- */
   function head(name, color, letter, links, right) {
-    return '<header class="sh"><b class="sh-logo"><i style="background:' + color + '">' + letter + '</i>' + name + '</b>' +
+    return '<header class="sh"><b class="sh-logo"><i style="background:' + color + '">' + (ICONS[letter] || letter) + '</i>' + name + '</b>' +
       '<nav class="sh-nav">' + links.map(function (l, i) { return '<span' + (i ? '' : ' class="on"') + '>' + l + '</span>'; }).join('') + '</nav>' +
       (right ? '<span class="sh-r">' + right + '</span>' : '') + '</header>';
   }
@@ -171,7 +186,9 @@
   function current() { return find(sp().active).tab; }
   function fav(t) {
     var f = document.createElement('span'); f.className = 'cw-fav'; f.setAttribute('aria-hidden', 'true');
-    f.style.background = t.color; f.textContent = t.letter; return f;
+    f.style.background = t.color;
+    if (t.query == null && ICONS[t.letter]) f.innerHTML = ICONS[t.letter]; else f.textContent = t.letter; // typed tabs stay text-only
+    return f;
   }
   function tabButton(t, isPin) {
     var b = document.createElement('button');
