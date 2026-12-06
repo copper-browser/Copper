@@ -896,6 +896,7 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
       function hasFields(group) {
         var controls = document.querySelectorAll('input, select, textarea');
         for (var i = 0; i < controls.length; i++) {
+          if (!visible(controls[i])) continue;
           var info = classify(controls[i]);
           if (info && info.group === group) return true;
         }
@@ -907,6 +908,7 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
         var seen = {};
         var result = [];
         for (var i = 0; i < controls.length; i++) {
+          if (!visible(controls[i])) continue;
           var info = classify(controls[i]);
           if (info && !seen[info.kind]) {
             seen[info.kind] = true;
@@ -1021,7 +1023,8 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
           // password box yet, so the name goes in alone; the list comes back on
           // the password page (copper-linux's fillName).
           if (!both) return fillName(user);
-          if (both.user && !both.user.value) put(both.user, user);
+          // A prefix typed to narrow the list, or another account picked before, gives way.
+          if (both.user && (!both.user.value || !sameAccount(both.user.value, user))) put(both.user, user);
           hide(both.pass);
           put(both.pass, password);
           return true;
@@ -1053,7 +1056,7 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
           put(box, code);
           return true;
         },
-        hasOTP: function () { return !!otpField(); },
+        hasOTP: function () { return !!(splitOTPFields() || otpField()); },
         plainOTP: plainOTP,
         caret: function () { caret(); },
         // Whether there is still a sign-in on the page. Asked after a

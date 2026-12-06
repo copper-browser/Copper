@@ -228,6 +228,12 @@ final class Downloads: ObservableObject {
         stopTimerIfIdle()
     }
 
+    /// Clear in the popover: the finished rows and the kept list behind them (the files stay).
+    func clearList(_ loot: Loot) {
+        clearFinished()
+        loot.forgetAll()
+    }
+
     func seen() { unseen = 0 }
 
     private func observe(_ download: WKDownload, for id: UUID) {

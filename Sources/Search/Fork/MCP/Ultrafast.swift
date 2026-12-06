@@ -1421,12 +1421,22 @@ enum Ultrafast {
         if let target = try? await SignIn.place([:], tab: tab, otp: false, account: nil) {
             signIn = await tab.hasPasswordField(at: target) && !SignIn.shared(for: target).isEmpty
         }
-        let present = await tab.fieldsPresent()
+        // Fork (agent-frames): check the same target AgentAutofill.place would
+        // fill (page first, else unique live embedded frame — never the caret).
         var autofill = Set<String>()
-        if present.contains(where: { $0.group == .card }), Autofill.cards.contains(where: { Autofill.isAllowed($0.id) }) {
+        if let otpTarget = try? await SignIn.place([:], tab: tab, otp: true, account: nil),
+           await tab.hasOTPField(at: otpTarget),
+           SignIn.shared(for: otpTarget).contains(where: \.hasTOTP) {
+            autofill.insert("SIGN_IN_OTP")
+        }
+        if Autofill.cards.contains(where: { Autofill.isAllowed($0.id) }),
+           let target = try? await AgentAutofill.place([:], tab: tab, kind: "card"),
+           await tab.hasFields(.card, at: target) {
             autofill.insert("AUTOFILL_CARD")
         }
-        if present.contains(where: { $0.group == .identity }), Autofill.identities.contains(where: { Autofill.isAllowed($0.id) }) {
+        if Autofill.identities.contains(where: { Autofill.isAllowed($0.id) }),
+           let target = try? await AgentAutofill.place([:], tab: tab, kind: "identity"),
+           await tab.hasFields(.identity, at: target) {
             autofill.insert("AUTOFILL_IDENTITY")
         }
         return (signIn, autofill)
@@ -1483,6 +1493,12 @@ enum Ultrafast {
                 "label": "Sign in with the saved account for this site (fills and submits the password for you)",
             ]
         }
+        if autofill.contains("SIGN_IN_OTP") {
+            controls["SIGN_IN_OTP"] = [
+                "id": "SIGN_IN_OTP",
+                "label": "Fill the saved 2FA authenticator code for this site (fills and submits the one-time code for you)",
+            ]
+        }
         if autofill.contains("AUTOFILL_CARD") {
             controls["AUTOFILL_CARD"] = [
                 "id": "AUTOFILL_CARD",
@@ -1520,7 +1536,7 @@ enum Ultrafast {
         }
         if elements.count > limit { lines.append("… \(elements.count - limit) more") }
         if obs.omitted > 0 { lines.append("… \(obs.omitted) beyond the 250-candidate cap") }
-        for id in ["SIGN_IN", "AUTOFILL_CARD", "AUTOFILL_IDENTITY"] {
+        for id in ["SIGN_IN", "SIGN_IN_OTP", "AUTOFILL_CARD", "AUTOFILL_IDENTITY"] {
             if let label = controls[id]?["label"] as? String { lines.append("[\(id)] \(label)") }
         }
         return lines.isEmpty ? "(no interactive elements in view)" : lines.joined(separator: "\n")
@@ -1782,6 +1798,7 @@ enum Ultrafast {
         case "scroll": return ((action["delta"] as? NSNumber)?.doubleValue ?? 560) < 0 ? "Scrolling up" : "Scrolling down"
         case "wait": return "Waiting for the page"
         case "SIGN_IN": return "Signing in with the saved account"
+        case "SIGN_IN_OTP": return "Filling the saved 2FA code"
         case "AUTOFILL_CARD": return "Filling the saved card"
         case "AUTOFILL_IDENTITY": return "Filling the saved identity"
         default: return "Clicking \(short(label))"
@@ -2023,6 +2040,11 @@ enum Ultrafast {
         if kind == "SIGN_IN" {
             guard await fresh(web, obs), Tools.still(web, gen) else { throw Stale(text: "Page changed since this decision. Observe again.") }
             _ = try await AgentTabs.$pinned.withValue(tab.id) { try await SignIn.run([:], in: browser, source: .jev) }
+            return false
+        }
+        if kind == "SIGN_IN_OTP" {
+            guard await fresh(web, obs), Tools.still(web, gen) else { throw Stale(text: "Page changed since this decision. Observe again.") }
+            _ = try await AgentTabs.$pinned.withValue(tab.id) { try await SignIn.run(["what": "otp"], in: browser, source: .jev) }
             return false
         }
         if kind == "AUTOFILL_CARD" || kind == "AUTOFILL_IDENTITY" {
@@ -2605,6 +2627,9 @@ enum Ultrafast {
             case "SIGN_IN":
                 action = ["id": "SIGN_IN", "kind": "SIGN_IN",
                           "label": "Sign in with the saved account for this site (fills and submits the password for you)"]
+            case "SIGN_IN_OTP":
+                action = ["id": "SIGN_IN_OTP", "kind": "SIGN_IN_OTP",
+                          "label": "Fill the saved 2FA authenticator code for this site (fills and submits the one-time code for you)"]
             case "AUTOFILL_CARD":
                 action = ["id": "AUTOFILL_CARD", "kind": "AUTOFILL_CARD",
                           "label": "Fill the saved card — number, expiry, code — for you"]

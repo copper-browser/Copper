@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Questions and ideas
+    url: https://github.com/copper-browser/Copper/discussions
+    about: Ask how something works, or talk an idea through, in Discussions.
+  - name: Report a security problem
+    url: https://github.com/copper-browser/Copper/security/advisories/new
+    about: Privately, to the maintainers. Or email security@exowatt.com.

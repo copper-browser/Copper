@@ -288,7 +288,10 @@ enum OnePasswordCLI {
         case .notSignedIn: return "Not signed in to 1Password"
         case .sessionExpired: return "The 1Password session ended — unlock again"
         case .integrationOff:
-            return "The 1Password app didn't answer — turn on Settings › Developer › Integrate with 1Password CLI"
+            // A guess from op's words ("No accounts configured" fits more than
+            // one cause), so op's own line goes with it.
+            let hint = "The 1Password app didn't answer — turn on Settings › Developer › Integrate with 1Password CLI"
+            return raw.isEmpty ? hint : "\(hint) (op: \(raw))"
         case .unknownAccount: return "1Password doesn't know that account on this Mac"
         case .network: return "Couldn't reach 1Password — check the connection"
         case .dismissed: return "The 1Password approval was dismissed"
