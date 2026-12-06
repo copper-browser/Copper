@@ -364,9 +364,25 @@ final class Bitwarden: ObservableObject {
     /// An npm-installed bw is `#!/usr/bin/env node`, and Copper opened from the
     /// Dock has launchd's PATH: node sits beside bw (nvm, npm -g, Homebrew), so
     /// that folder goes first, or every call fails "env: node: No such file".
+    /// Only a folder nobody else can write to, or above it, is put first: a
+    /// `node` planted beside bw in a shared folder would get the vault's secrets.
     nonisolated static func childPath(for executable: URL, path: String?) -> String {
-        let folders = [executable, executable.resolvingSymlinksInPath()].map { $0.deletingLastPathComponent().path }
+        let folders = [executable, executable.resolvingSymlinksInPath()]
+            .map { $0.deletingLastPathComponent() }.filter(ownOnly).map(\.path)
         return (folders + [path ?? "/usr/bin:/bin:/usr/sbin:/sbin"]).joined(separator: ":")
+    }
+
+    /// Owned by this user or root, and not group- or world-writable, up to `/`.
+    nonisolated static func ownOnly(_ folder: URL) -> Bool {
+        var url = folder.resolvingSymlinksInPath()
+        while true {
+            guard let a = try? FileManager.default.attributesOfItem(atPath: url.path),
+                  let owner = (a[.ownerAccountID] as? NSNumber)?.uint32Value,
+                  let mode = (a[.posixPermissions] as? NSNumber)?.intValue,
+                  owner == getuid() || owner == 0, mode & 0o022 == 0 else { return false }
+            if url.path == "/" { return true }
+            url.deleteLastPathComponent()
+        }
     }
 
     /// Run a CLI command away from the main actor. `extra` is used for the
