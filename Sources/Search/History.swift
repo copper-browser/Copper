@@ -109,6 +109,7 @@ final class History: ObservableObject {
         guard url.scheme == "http" || url.scheme == "https" else { return }
         let key = Address.pretty(url).lowercased()
         guard !key.isEmpty else { return }
+        let before = generation
 
         // Reading a deep page is also, in the way that matters here, another
         // visit to the site. Without this, typing three letters offers the
@@ -142,6 +143,7 @@ final class History: ObservableObject {
                 profiles: profile.map { [$0] }
             )
         }
+        fold([key, url.host().map { ($0.hasPrefix("www.") ? String($0.dropFirst(4)) : $0).lowercased() } ?? key], since: before)
         save()
     }
 
@@ -174,8 +176,10 @@ final class History: ObservableObject {
     func retitle(_ url: URL, _ title: String) {
         let key = Address.pretty(url).lowercased()
         guard !title.isEmpty, var seen = visits[key], seen.title != title else { return }
+        let before = generation
         seen.title = title
         visits[key] = seen
+        fold([key], since: before)
         save()
     }
 
@@ -245,6 +249,28 @@ final class History: ObservableObject {
         }
         lately = (generation, limit, viewer, kept)
         return kept
+    }
+
+    /// Fork (perf): places just visited or retitled, put into `recent`'s
+    /// answer in place. Read again from all of history, the History menu's
+    /// eight lines cost a scan of every place on each page load (~2 ms per
+    /// 10,000 places, perf/manytabs.py).
+    private func fold(_ keys: [String], since before: Int) {
+        guard var now = lately, now.generation == before else { return }
+        for key in Set(keys) {
+            let had = now.traces.count
+            now.traces.removeAll { $0.key == key }
+            guard let visit = visits[key], !(visit.title.isEmpty && !visit.key.contains("/")), visit.seen(by: now.viewer),
+                  let url = URL(string: visit.url) else {
+                if now.traces.count < had { lately = nil; return } // one gone: only a full read knows what comes next
+                continue
+            }
+            let trace = Trace(key: visit.key, title: visit.title, url: url, last: visit.last, count: visit.count)
+            now.traces.insert(trace, at: now.traces.firstIndex { $0.last < trace.last } ?? now.traces.endIndex)
+            if now.traces.count > now.limit { now.traces.removeLast() }
+        }
+        now.generation = generation
+        lately = now
     }
 
     func forget(_ key: String) {
@@ -319,7 +345,7 @@ final class History: ObservableObject {
                 Suggestion(key: visit.key, title: visit.title, url: url, kind: .visited),
                 // The front door before the room inside it: a bare domain is
                 // what a bare domain typed into a field means.
-                rank + 4 + frecency(visit, now: now) + (visit.key.contains("/") ? 0 : 1.5)
+                rank + 4 + History.frecency(visit, now: now) + (visit.key.contains("/") ? 0 : 1.5)
             ))
         }
 
@@ -368,7 +394,7 @@ final class History: ObservableObject {
     /// Frecency, plus the same preference for a front door over a room inside
     /// it that the search uses.
     private func standing(_ visit: Visit, now: Date) -> Double {
-        frecency(visit, now: now) + (visit.key.contains("/") ? 0 : 1.5)
+        History.frecency(visit, now: now) + (visit.key.contains("/") ? 0 : 1.5)
     }
 
     /// Where the match falls decides most of the ordering: the start of the
@@ -390,7 +416,7 @@ final class History: ObservableObject {
 
     /// Often, and lately. A month-old visit counts for about a third of a
     /// fresh one, which is roughly how long a habit takes to stop being one.
-    private func frecency(_ visit: Visit, now: Date) -> Double {
+    nonisolated private static func frecency(_ visit: Visit, now: Date) -> Double {
         let days = max(0, now.timeIntervalSince(visit.last) / 86_400)
         return Double(visit.count) * exp(-days / 30)
     }
@@ -451,15 +477,17 @@ final class History: ObservableObject {
             guard let self else { return }
             saving = false
             let now = Date()
-            // A cap, so the file can't grow without end. What goes is what has
-            // been visited least and longest ago.
-            // Fork (perf): each visit's score once, not twice per comparison.
-            let list = self.visits.values
-                .map { (visit: $0, score: self.frecency($0, now: now)) }
-                .sorted { $0.score > $1.score }
-                .prefix(20_000)
-                .map(\.visit)
+            let all = self.visits
             DispatchQueue.global(qos: .utility).async {
+                // A cap, so the file can't grow without end. What goes is what has
+                // been visited least and longest ago.
+                // Fork (perf): each visit's score once, not twice per comparison;
+                // off the main thread, where 20,000 places held a pass ~10 ms.
+                let list = all.values
+                    .map { (visit: $0, score: History.frecency($0, now: now)) }
+                    .sorted { $0.score > $1.score }
+                    .prefix(20_000)
+                    .map(\.visit)
                 guard let data = try? JSONEncoder().encode(list) else { return }
                 try? FileManager.default.createDirectory(
                     at: History.folder, withIntermediateDirectories: true
