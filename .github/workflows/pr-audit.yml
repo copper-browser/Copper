@@ -1,0 +1,22 @@
+# The pipeline audit (docs/pipeline.md): every pull request against tools/pr-audit.py's rules —
+# diff budget, dependency note, test evidence, CHANGELOG line. On GitHub Actions rather than
+# Roadrunner because it re-runs when a label (`big-diff`, `no-changelog`) or the body changes.
+name: pr-audit
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited, labeled, unlabeled]
+permissions:
+  contents: read
+  pull-requests: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: tools/pr-audit.py
+          sparse-checkout-cone-mode: false
+      - run: python3 tools/pr-audit.py --self-test && python3 tools/pr-audit.py ${{ github.event.pull_request.number }}
+        env:
+          GH_TOKEN: ${{ github.token }}
