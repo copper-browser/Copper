@@ -56,9 +56,13 @@ struct FindBar: View {
         .animation(Motion.quick, value: browser.missed)
         .onAppear { focused = true }
         .onChange(of: browser.findFocus) { _, _ in
-            focused = true
-            // Fork (find-keys): ⌘F on an open bar selects the word, so typing replaces it
-            DispatchQueue.main.async { NSApp.sendAction(#selector(NSText.selectAll(_:)), to: nil, from: nil) }
+            // Fork (find-keys): ⌘F on an open bar takes the keyboard back from the page (focused was still true,
+            // so setting it did nothing) and selects the word, so typing replaces it
+            focused = false
+            DispatchQueue.main.async {
+                focused = true
+                DispatchQueue.main.async { (NSApp.keyWindow?.firstResponder as? NSTextView)?.selectAll(nil) } // never the page
+            }
         }
     }
 
