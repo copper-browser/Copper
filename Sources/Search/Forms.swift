@@ -994,12 +994,30 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
         return 'ok';
       }
 
+      function fillName(user) {
+        var box = document.activeElement, field = classifyCore(box);
+        if (!field || (field.kind !== 'username' && field.kind !== 'email')) {
+          box = null;
+          var all = document.querySelectorAll('input');
+          for (var i = 0; i < all.length && !box; i++) {
+            field = classifyCore(all[i]);
+            if (field && (field.kind === 'username' || field.kind === 'email')) box = all[i];
+          }
+        }
+        if (!box) return false;
+        put(box, user);
+        return true;
+      }
+
       window.__officeForms = {
         doc: doc,
         unsaved: unsaved,
         fill: function (user, password) {
           var both = pair();
-          if (!both) return false;
+          // A sign-in that asks for the name first (Google, Slack, Microsoft): no
+          // password box yet, so the name goes in alone; the list comes back on
+          // the password page (copper-linux's fillName).
+          if (!both) return fillName(user);
           if (both.user && !both.user.value) put(both.user, user);
           hide(both.pass);
           put(both.pass, password);
