@@ -46,10 +46,17 @@ final class ContextActions: ObservableObject {
     nonisolated static func clean(_ list: [ContextAction]) -> [ContextAction] {
         list.prefix(20).map { action in
             var action = action
-            action.title = String(action.title.replacingOccurrences(of: "\n", with: " ").prefix(80))
-            action.command = String(action.command.prefix(2_000))
+            action.title = fit(action.title.replacingOccurrences(of: "\n", with: " "), 80, bytes: 320)
+            action.command = fit(action.command, 2_000, bytes: 2_000)
             return action
         }
+    }
+
+    /// At most `count` characters and `bytes` of UTF-8: decode counts both.
+    nonisolated static func fit(_ text: String, _ count: Int, bytes: Int) -> String {
+        var out = String(text.prefix(count))
+        while out.utf8.count > bytes { out.removeLast() }
+        return out
     }
 
     nonisolated static func encode(_ list: [ContextAction]) -> String {
@@ -64,7 +71,7 @@ final class ContextActions: ObservableObject {
         guard text.utf8.count <= 300_000, // 20 of the longest, every character escaped
               let list = try? JSONDecoder().decode([ContextAction].self, from: Data(text.utf8)),
               list.count <= 20,
-              list.allSatisfy({ $0.title.count <= 80 && !$0.title.contains("\n") && $0.command.count <= 2_000 })
+              list.allSatisfy({ $0.title.count <= 80 && $0.title.utf8.count <= 320 && !$0.title.contains("\n") && $0.command.count <= 2_000 && $0.command.utf8.count <= 2_000 })
         else { return nil }
         return list
     }
@@ -163,7 +170,14 @@ final class ContextActions: ObservableObject {
         DispatchQueue.global(qos: .utility).async {
             let fd = output.fileHandleForReading.fileDescriptor // `output` held here, so the descriptor stays open
             var buffer = [UInt8](repeating: 0, count: 16_384)
-            while case let n = Darwin.read(fd, &buffer, buffer.count), n > 0, tail.keep(Data(buffer[0..<n])) {}
+            var ready = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
+            // Polled, so a descendant that holds the pipe and says nothing can't keep this thread.
+            while !tail.stopped {
+                let got = poll(&ready, 1, 200)
+                if got == 0 || (got < 0 && errno == EINTR) { continue }
+                let n = Darwin.read(fd, &buffer, buffer.count)
+                if got < 0 || n <= 0 || !tail.keep(Data(buffer[0..<n])) { break }
+            }
             try? output.fileHandleForReading.close()
             read.signal()
         }
@@ -243,18 +257,20 @@ private final class OutputTail: @unchecked Sendable {
     private let lock = NSLock()
     private var kept = Data()
 
-    private var stopped = false
+    private var isStopped = false
 
     /// False once nobody is listening any more.
     func keep(_ chunk: Data) -> Bool {
         lock.lock(); defer { lock.unlock() }
-        guard !stopped else { return false }
+        guard !isStopped else { return false }
         kept.append(chunk)
         if kept.count > 65_536 { kept = kept.suffix(65_536) }
         return true
     }
 
-    func stop() { lock.lock(); stopped = true; lock.unlock() }
+    func stop() { lock.lock(); isStopped = true; lock.unlock() }
+
+    var stopped: Bool { lock.lock(); defer { lock.unlock() }; return isStopped }
 
     var data: Data { lock.lock(); defer { lock.unlock() }; return kept }
 }

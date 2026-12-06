@@ -40,6 +40,7 @@ import Testing
     // Its last line even past the 64 KB kept, and a background child holding the pipe doesn't hold the answer.
     #expect(ContextActions.shell("yes | head -c 200000; echo; echo last", stdin: Data(), env: ["PATH": "/usr/bin:/bin"], title: "t").output == "last")
     #expect(ContextActions.decode(ContextActions.encode(ContextActions.clean(Array(repeating: ContextAction(title: String(repeating: "\u{1}", count: 80), command: String(repeating: "\u{1}", count: 9_000)), count: 25)))) != nil)
+    #expect(ContextActions.decode(ContextActions.encode(ContextActions.clean(Array(repeating: ContextAction(title: String(repeating: "👨‍👩‍👧‍👦", count: 80), command: "echo " + String(repeating: "👨‍👩‍👧‍👦", count: 1_995)), count: 20)))) != nil)
     #expect(ContextActions.shell("(yes &); echo up", stdin: Data(), env: ["PATH": "/usr/bin:/bin"], title: "t").status == 0) // a writer left running doesn't hold it
     #expect(ContextActions.shell("(sleep 30 &); echo up", stdin: Data(), env: ["PATH": "/usr/bin:/bin"], title: "t").output == "up")
     // Never reads its stdin, which is bigger than a pipe holds: no SIGPIPE, no wedge.
