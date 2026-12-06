@@ -34,7 +34,7 @@ cli="${BW_CLI:-$(command -v bw || true)}"
 world="bwcli-$$"
 suite="com.collinrijock.copper.test.$world"
 folder="$HOME/Library/Application Support/Copper ($world)"
-tmp="$(mktemp -d)"
+tmp="$(mktemp -d)"; : >"$tmp/made"
 pid="" server=""
 run_id="mx$(openssl rand -hex 6)"
 bench() { "$root/bench" --world "$world" "$@"; }
