@@ -49,8 +49,9 @@ struct Space: Codable, Identifiable, Equatable {
     /// The emoji the space shows: its own, or the one its name begins with.
     var emoji: String? {
         if let icon, !icon.hasPrefix("sf:"), !icon.isEmpty { return icon }
-        guard let first = name.unicodeScalars.first, first.properties.isEmojiPresentation else { return nil }
-        return String(Character(first))
+        // The whole first character: 👩‍💻, 🇯🇵 and 👍🏽 are several scalars, and the first alone was 👩, 🇯, 👍
+        guard let first = name.first, first.unicodeScalars.first?.properties.isEmojiPresentation == true else { return nil }
+        return String(first)
     }
 
     /// The name without the emoji the glyph already shows, so a header does
@@ -59,7 +60,9 @@ struct Space: Codable, Identifiable, Equatable {
         guard icon == nil || icon?.isEmpty == true, let first = name.unicodeScalars.first,
               first.properties.isEmojiPresentation else { return name }
         let rest = name.dropFirst().trimmingCharacters(in: .whitespaces)
-        return rest.isEmpty ? name : rest
+        // A name of emoji alone ("🚀🔥✨") stays whole, not "🔥✨"
+        let onlyEmoji = rest.allSatisfy { $0.unicodeScalars.first?.properties.isEmojiPresentation == true || $0.isWhitespace }
+        return onlyEmoji ? name : rest
     }
 
     /// The letter a space with neither emoji nor symbol wears.
