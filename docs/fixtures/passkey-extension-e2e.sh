@@ -110,6 +110,8 @@ for _ in {1..40}; do [ -s "$tmp/port" ] && break; sleep 0.1; done
 [ -s "$tmp/port" ] || fail "localhost server"
 defaults write "com.collinrijock.copper.test.$world" bench -bool true
 defaults write "com.collinrijock.copper.test.$world" welcomed -bool true
+# The probe file stands in for the keychain: a locked login keychain (an ssh session) answered UnknownError.
+defaults write "com.collinrijock.copper.test.$world" probe.keychain -string file
 SEARCH_PROBE="$world" SEARCH_HEADLESS=1 "$app" >"$tmp/copper.log" 2>&1 &
 pid=$!
 for _ in {1..60}; do bench tabs >/dev/null 2>&1 && break; sleep 0.25; done
@@ -194,7 +196,8 @@ assert r['conditionalHook']=='extension', ('Copper replaced the extension\'s Pub
 assert not r.get('error'), r
 assert r['acceptGet']=='from-extension' and r['acceptCreate']=='from-extension', r
 assert r['acceptInstance'] and r['acceptResponses'], r
-assert r['acceptConditional'] is True and r['declineConditional'] is False, r
+# Declined, the extension falls back to Copper's authenticator, which offers conditional sign-in (the list's passkey rows).
+assert r['acceptConditional'] is True and r['declineConditional'] is True, r
 assert r['extCalls']==2 and r['extCallsAfter']==2, r
 assert r['declineSame'] and r['declineInstance'], r
 assert r['missing']=='NotAllowedError', r

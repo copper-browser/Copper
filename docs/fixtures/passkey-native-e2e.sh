@@ -58,6 +58,8 @@ for _ in {1..40}; do [ -s "$tmp/port" ] && break; sleep 0.1; done
 [ -s "$tmp/port" ] || fail "localhost server"
 defaults write "com.collinrijock.copper.test.$world" bench -bool true
 defaults write "com.collinrijock.copper.test.$world" welcomed -bool true
+# The probe file stands in for the keychain: a locked login keychain (an ssh session) answered UnknownError.
+defaults write "com.collinrijock.copper.test.$world" probe.keychain -string file
 SEARCH_PROBE="$world" SEARCH_HEADLESS=1 "$app" >"$tmp/copper.log" 2>&1 &
 pid=$!
 for _ in {1..60}; do bench tabs >/dev/null 2>&1 && break; sleep 0.25; done
