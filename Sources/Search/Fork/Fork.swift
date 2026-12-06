@@ -578,6 +578,11 @@ enum Fork {
                 browser.typed = text
             }
             var out: [String: Any] = ["offers": browser.offers.count]
+            // `--click N`: row N as a click on it takes it (Browser.take), not as ↩ does (submit)
+            if let n = request["click"] as? Int, browser.offers.indices.contains(n) {
+                browser.take(browser.offers[n])
+                out["clicked"] = n
+            }
             if let keys {
                 let pressed = CardSections.press(keys, in: browser)
                 out["keys"] = pressed.steps
