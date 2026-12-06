@@ -1,5 +1,5 @@
 # The pipeline audit (docs/pipeline.md): every pull request against tools/pr-audit.py's rules —
-# diff budget, dependency note, test evidence, CHANGELOG line. On GitHub Actions rather than
+# diff budget, dependency note, a Verification section, CHANGELOG line. On GitHub Actions rather than
 # Roadrunner because it re-runs when a label (`big-diff`, `no-changelog`) or the body changes.
 name: pr-audit
 on:
