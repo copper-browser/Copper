@@ -63,6 +63,35 @@ python3 perf/sites.py run abw 3
 
 Collin's laptop, 2026-12-01, 1.0.20261201.127 → this branch (medians, a copy of his session, signed out): YouTube in a new tab 1,736 → 1,236 ms (bare WebKit 1,080); back to the YouTube pin after it was left 1,108 ms (a full reload, every time) → 42 ms. Two causes: big pins dozed on a two-hour clock whatever the Mac's memory (Fork/PinsAwake.swift, now only while memory is short), and the block lists' ~33,000 element-hiding rules were weighed again for every image, font and stylesheet a page loads (now documents only, tools/shield/refresh.py `document_only`; with a site's blocking paused the same load is ~780 ms). Signed in, in his own Copper, Slack takes ~4 s to load from scratch: what each return to a dozed Slack pin cost.
 
+## Many tabs: 500 tabs over 12 spaces (December 2026)
+
+`perf/manytabs.py` builds a world nobody's real session has to be copied for: 500 tabs over 12 spaces of uneven size (120 down to 10), 60% of each kept in Saved and most of those in two or three folders with sub-folders, 8 pins (YouTube, Slack, X, Gmail, GitHub, Calendar, Notion, Figma) and 50,000 places of history, all from a fixed seed. The tabs are real heavy sites (asleep until shown), so a tab woken loads from the network. One command times a build against another, alternating ABBA, and prints the table:
+
+```sh
+python3 perf/manytabs.py run OUT 10 base=/path/to/base/Copper.app new=build/Copper.app   # ~3.5 min a session
+python3 perf/manytabs.py report OUT                                                       # the table again
+```
+
+Each session seeds the world afresh, launches, waits 30 s, then: idle CPU (30 s) and the whole family's memory, every space in turn twice (first visit, back again), ten tabs of the biggest space twice (asleep, awake), ⌘F on a 3 MB page typed a letter at a time (a word that's there and one that isn't), and ⌘K and ⌘T typed a letter at a time, plus the offers' own computation (`bench bar`). Numbers are `bench pace` main-thread time from just before the action to a second after (0.3 s for keys). It keeps the display awake (`caffeinate -d -u`): with the display asleep the window stops updating and every number reads 0.
+
+Mac mini M6, `origin/fork` 01757b45, 10 sessions (medians, min–max):
+
+| | main thread |
+|---|---|
+| launch to window / restored page painted | 276 ms / 1,257 ms (from process start) |
+| main thread, first 20 s | 476 ms |
+| idle after 1 min: whole family, CPU | 1,610 MB, 0.9% |
+| space switch, first visit (n=120) | 287 ms (93–460) |
+| space switch, back again (n=120) | 171 ms (118–383) |
+| tab switch, asleep / awake (n=100) | 173 ms / 43 ms |
+| ⌘F open / per letter | 41 ms / 12 ms |
+| ⌘K open / per letter (offers computed: 3 ms) | 57 ms / 26 ms |
+| ⌘T open / per letter | 78 ms / 24 ms |
+
+Space switches were the biggest cost, and most of a switch was the column building the rows of the space it lands on; each visited space now keeps its rows (#281: back again 171 → 127 ms). In a tab switch the largest share Copper owns was history: the History menu re-read all 50,000 places for its eight lines on every page load, and saving history sorted them on the main thread. WebKit's wait for a page's frame when its view comes back into the window (`waitForDidUpdateActivityState`) was ~3 ms a switch on a quiet Mac and ~27 ms on a loaded one; turning it off measured −7% on a switch back, inside the noise, so it stays.
+
+Not compared: Safari and Arc. Arc isn't on the mini and the mini's Safari is a live profile a 500-tab session would overwrite; none of these numbers can be read from outside another browser anyway (main-thread time is Copper's own `bench pace`).
+
 ## The Wikipedia game: what Jev sees (October 2026)
 
 `perf/wikigame.py` plays ten Wikipedia games (start article → target article, links only, no search) through `jev_run` on a running Copper, one arm per way of seeing the page — `off` (the element table and visible text, the original loop), `screenshot` (plus a JPEG of the viewport in the state), `marks` (the JPEG with every element's index drawn on it) and `box` (the JPEG, and Jev 1.14's Box question pointing at the target instead of an indexed choice) — alternating arms within each game. It reads the world's `agent.json` for the port and token, opens a tab of its own per run and closes it after, and writes one JSON line per run plus a Markdown table of per-arm pass rates, medians and token counts.

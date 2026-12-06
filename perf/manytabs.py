@@ -3,7 +3,7 @@
 
     manytabs.py seed WORLD                 write the world: 500 tabs over 12 spaces, 8 pins
                                            (YouTube, Slack, X, Gmail…), folders, 50,000 history rows
-    manytabs.py run OUT ROUNDS label=APP…  ROUNDS rounds, arms alternating ABBA; each round launches
+    manytabs.py run OUT ROUNDS label=APP…  ROUNDS rounds, arms alternating ABBA, then the report; each round launches
                                            every arm once into a fresh copy of the world and times:
                                            launch, idle CPU + memory, space switches (first visit
                                            and back again), tab switches, ⌘F on a long page,
@@ -242,6 +242,7 @@ def run(out, rounds, arms):
                 print("session failed", label, r, repr(e), flush=True)
                 perf.quit_world(world)
     awake.kill()
+    report(out)
 
 
 CATEGORIES = [  # (file, filter, metric, name)
