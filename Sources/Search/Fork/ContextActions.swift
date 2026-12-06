@@ -101,13 +101,21 @@ final class ContextActions: ObservableObject {
         Store.settings.set(Array(Self.approving(command, in: approved, keeping: all.map(\.command))).sorted(), forKey: Self.approvedKey)
     }
 
+    /// The command as the sheet shows it: invisible and direction-changing characters spelled out, so it reads as what runs.
+    nonisolated static func shown(_ command: String) -> String {
+        command.unicodeScalars.map { c in
+            let hidden = (c.properties.generalCategory == .format || c.properties.generalCategory == .control) && c != "\n" && c != "\t"
+            return hidden ? String(format: "\\u{%04X}", c.value) : String(c)
+        }.joined()
+    }
+
     /// Runs `go` now if this Mac approved the command, else after a yes to a sheet showing it.
     func confirm(_ action: ContextAction, on window: NSWindow?, go: @escaping () -> Void) {
         guard !isApproved(action.command) else { return go() }
         let alert = NSAlert()
         alert.alertStyle = .warning
         alert.messageText = "Run “\(action.title)”?"
-        alert.informativeText = "This command came from another Mac on your account, or changed since this Mac last ran it. It runs in your shell:\n\n\(action.command)"
+        alert.informativeText = "This command came from another Mac on your account, or changed since this Mac last ran it. It runs in your shell:\n\n\(Self.shown(action.command))"
         alert.addButton(withTitle: "Run")
         alert.addButton(withTitle: "Cancel")
         TestConfirm.present(alert, kind: "actions.run", window: window) { response in
@@ -356,7 +364,7 @@ struct ContextActionsSection: View {
                     // Typed here counts as approved on this Mac; a synced change asks before it runs.
                     field("Command", "~/bin/copper-to-intake", Binding(get: { action.command }, set: { new in
                         $action.command.wrappedValue = new
-                        actions.approve(actions.all.first { $0.id == action.id }?.command ?? new)
+                        actions.approve($action.command.wrappedValue) // as stored, after clean
                     }), mono: true)
                     Button { actions.all.removeAll { $0.id == action.id } } label: {
                         Image(systemName: "xmark").font(.system(size: 11, weight: .medium)).foregroundStyle(Palette.muted)

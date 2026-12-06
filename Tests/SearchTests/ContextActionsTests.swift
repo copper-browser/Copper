@@ -57,6 +57,8 @@ import Testing
     let typed = ["e", "ec", "echo"].reduce(Set<String>()) { ContextActions.approving($1, in: $0, keeping: [$1]) }
     #expect(typed == [ContextActions.digest("echo")])
     #expect(ContextActions.approving("x", in: [a, b], keeping: ["~/bin/copper-intake", "x"]) == [a, ContextActions.digest("x")])
+    // The sheet spells out what can't be seen.
+    #expect(ContextActions.shown("echo ok\u{202E}fdp\u{200B}\n") == "echo ok\\u{202E}fdp\\u{200B}\n")
     // Approvals never travel: the key isn't one Settings sync carries.
     #expect(CloudSettingsKeys.filter([ContextActions.approvedKey: "[]"]).isEmpty)
 }
