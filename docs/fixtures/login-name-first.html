@@ -14,6 +14,9 @@
     <button type="submit">Sign in</button>
   </form>
   <script>
+    // ?two: a newsletter email box beside the sign-in; ?faded: one inside an opacity:0 block.
+    const extra = location.search.slice(1);
+    if (extra) document.body.insertAdjacentHTML('afterbegin', `<div style="opacity:${extra === 'faded' ? 0 : 1}"><input id="newsletter" type="email" name="newsletter"></div>`);
     document.getElementById('next').onclick = () => {
       document.getElementById('name').hidden = true;
       document.getElementById('pass').hidden = false;

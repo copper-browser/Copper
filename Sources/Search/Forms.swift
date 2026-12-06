@@ -994,15 +994,18 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
         return 'ok';
       }
 
+      // The caret's name box, or else the page's only shown one (two, say a
+      // newsletter box beside the sign-in, and nothing is guessed).
       function fillName(user) {
-        var box = document.activeElement, field = classifyCore(box);
-        if (!field || (field.kind !== 'username' && field.kind !== 'email')) {
-          box = null;
-          var all = document.querySelectorAll('input');
-          for (var i = 0; i < all.length && !box; i++) {
-            field = classifyCore(all[i]);
-            if (field && (field.kind === 'username' || field.kind === 'email')) box = all[i];
-          }
+        function named(el) {
+          var field = classifyCore(el);
+          return !!field && (field.kind === 'username' || field.kind === 'email') &&
+            (!el.checkVisibility || el.checkVisibility({ opacityProperty: true, visibilityProperty: true }));
+        }
+        var box = document.activeElement;
+        if (!named(box)) {
+          var shown = [].filter.call(document.querySelectorAll('input'), named);
+          box = shown.length === 1 ? shown[0] : null;
         }
         if (!box) return false;
         put(box, user);

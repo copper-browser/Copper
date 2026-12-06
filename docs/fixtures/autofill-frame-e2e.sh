@@ -150,6 +150,14 @@ done
 got=$(bench eval "$nf" 'document.getElementById("identifier").value + " " + document.getElementById("password").value.length + " " + document.querySelector("[name=hiddenPassword]").value.length')
 [ "$got" = 'page@example.invalid 11 0' ] || fail "the name-first sign-in wasn't filled step by step ($got)"
 echo "ok a name-first sign-in fills the name, then the password on the next page (hidden box left empty)"
+# With no caret, the name goes only into the page's one shown name box: none when two are shown.
+for case in "two=false |" "faded=true |page@example.invalid"; do
+  q=${case%%=*}; want=${case#*=}
+  bench go "$nf" "http://127.0.0.1:$port/login-name-first.html?$q" >/dev/null; bench wait "$nf" 10 >/dev/null; sleep 0.5
+  got=$(bench eval "$nf" 'document.activeElement && document.activeElement.blur(); String(window.__officeForms.fill("page@example.invalid", "x")) + " " + document.getElementById("newsletter").value + "|" + document.getElementById("identifier").value' --copper)
+  [ "$got" = "$want" ] || fail "name-first with no caret ($q): $got"
+done
+echo "ok with no caret the name goes only into the one shown name box (two shown: none; one faded out: the other)"
 
 bench select "$tab" >/dev/null 2>&1 || true
 [ -n "${COPPER_FRAME_SHOT:-}" ] && bench shot "$tab" "$COPPER_FRAME_SHOT" >/dev/null && echo "ok page drawn to $COPPER_FRAME_SHOT"
