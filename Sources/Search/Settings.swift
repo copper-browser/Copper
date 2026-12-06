@@ -342,6 +342,7 @@ struct SettingsPanel: View {
                     .settingsAnchor("general.search")
             }
             AirTrafficSection() // Fork (ardia: windows): Air Traffic Control + Peek for pins (Fork/AirTrafficSettings.swift)
+            ContextActionsSection() // Fork (ctx-actions): Fork/ContextActions.swift
             downloads // Fork (settings-merge): was its own page
             SettingsSection("Moving in") {
                 FlowSettingsLine(browser: browser)

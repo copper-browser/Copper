@@ -318,6 +318,8 @@ final class Bench {
             // Fork (backdrop): the column's scene — its process and its clock.
             BackdropWeb.bench(answer: answer)
 
+        case "actions": ContextActions.bench(request, in: browser, answer: answer) // Fork (ctx-actions): Fork/ContextActions.swift
+
         case "page":
             // Fork (page-tools): clean copies, the link menu, Share, Translate (Fork/PageShare.swift).
             PageTools.bench(request, in: browser, answer: answer)

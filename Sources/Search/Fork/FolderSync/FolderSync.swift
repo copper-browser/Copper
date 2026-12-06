@@ -263,6 +263,7 @@ extension FolderSync {
         self.browser = browser
         browser.prefs.objectWillChange.sink { [weak self] in self?.changed(.settings) }.store(in: &bag)
         Sections.shared.$archive.dropFirst().sink { [weak self] _ in self?.changed(.settings) }.store(in: &bag)
+        ContextActions.shared.$all.dropFirst().sink { [weak self] _ in self?.changed(.settings) }.store(in: &bag) // Fork (ctx-actions)
         browser.bookmarks.objectWillChange.sink { [weak self] in self?.changed(.bookmarks) }.store(in: &bag)
         Spaces.shared.objectWillChange.sink { [weak self] in self?.changed(.spaces) }.store(in: &bag)
         Groups.shared.objectWillChange.sink { [weak self] in self?.changed(.spaces) }.store(in: &bag)

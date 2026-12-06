@@ -1,0 +1,262 @@
+import AppKit
+import SwiftUI
+
+// Right-click actions you write yourself (Settings › General › Right-click
+// actions). Each is a title and a shell command; the page's right-click menu
+// lists them at its end, and picking one runs the command with what was
+// right-clicked — the link, the selected text, the image or video, the page —
+// as JSON on stdin and as COPPER_* variables. They are kept with the other
+// settings and travel with them through Copper Cloud (CloudSettingsKeys), so
+// every Mac on the account gets the same menu. None ships with the app.
+
+struct ContextAction: Codable, Equatable, Identifiable {
+    var id = UUID()
+    var title = ""
+    var command = ""
+}
+
+@MainActor
+final class ContextActions: ObservableObject {
+    static let shared = ContextActions()
+    static let key = "menu.actions"
+
+    @Published var all: [ContextAction] {
+        didSet { if all != oldValue { Store.settings.set(Self.encode(all), forKey: Self.key) } }
+    }
+    /// The last thing run, for Settings and the bench.
+    @Published private(set) var last: Ran?
+
+    struct Ran: Equatable {
+        var title: String
+        var status: Int32
+        var output: String
+    }
+
+    private init() {
+        all = Self.decode(Store.settings.string(forKey: Self.key) ?? "[]") ?? []
+    }
+
+    // MARK: - the stored and synced form
+
+    nonisolated static func encode(_ list: [ContextAction]) -> String {
+        let coder = JSONEncoder()
+        coder.outputFormatting = [.sortedKeys]
+        return (try? coder.encode(list)).flatMap { String(data: $0, encoding: .utf8) } ?? "[]"
+    }
+
+    /// Nil for anything that isn't a list of sane actions: this also reads
+    /// what another Mac sent, so a malformed or oversized one is refused whole.
+    nonisolated static func decode(_ text: String) -> [ContextAction]? {
+        guard text.utf8.count <= 64_000,
+              let list = try? JSONDecoder().decode([ContextAction].self, from: Data(text.utf8)),
+              list.count <= 30,
+              list.allSatisfy({ $0.title.count <= 80 && !$0.title.contains("\n") && $0.command.count <= 8_000 })
+        else { return nil }
+        return list
+    }
+
+    // MARK: - what was right-clicked
+
+    /// What the page's contextmenu listener saw last (ImageRelay.watch), and when.
+    static var clicked: (info: [String: String], at: TimeInterval) = ([:], 0)
+
+    static func note(_ body: [String: Any]) {
+        var info: [String: String] = [:]
+        for key in ["link", "sel", "src", "media"] {
+            if let value = body[key] as? String, !value.isEmpty { info[key] = value }
+        }
+        clicked = (info, ProcessInfo.processInfo.systemUptime)
+    }
+
+    /// What a command is handed: the clicked thing's own fields, the page,
+    /// and this Mac. `what` is the one thing it was on, most specific first.
+    nonisolated static func payload(_ info: [String: String], url: String, title: String, device: String, action: String) -> [String: String] {
+        var out = ["url": url, "title": title, "device": device, "action": action]
+        if let v = info["link"] { out["link"] = v }
+        if let v = info["sel"] { out["text"] = String(v.prefix(5_000)) }
+        if let v = info["src"] { out["image"] = v }
+        if let v = info["media"] { out["media"] = v }
+        let kinds = [("text", "text"), ("image", "image"), ("media", "media"), ("link", "link")]
+        let kind = kinds.first { out[$0.0] != nil }?.1 ?? "page"
+        out["kind"] = kind
+        out["what"] = kind == "page" ? url : out[kind]
+        return out
+    }
+
+    // MARK: - the menu
+
+    /// The actions, at the end of a right-click menu shown on `view`.
+    static func add(to menu: NSMenu, from view: NSView) {
+        let list = shared.all.filter { !$0.title.isEmpty && !$0.command.isEmpty }
+        guard !list.isEmpty,
+              let browser = Windows.all.first(where: { $0.tabs.contains { $0.built === view } }),
+              let tab = browser.tabs.first(where: { $0.built === view })
+        else { return }
+        // A click whose listener didn't answer just now was on nothing in particular.
+        let info = ProcessInfo.processInfo.systemUptime - clicked.at < 2 ? clicked.info : [:]
+        let url = tab.address?.absoluteString ?? "", title = tab.title
+        menu.addItem(.separator())
+        for action in list {
+            menu.addItem(ActionItem(action.title) {
+                shared.run(action, payload(info, url: url, title: title, device: Cloud.shared.deviceName, action: action.title)) { ran in
+                    browser.announce(ran.status == 0 ? "\(action.title): done" : "\(action.title) failed: \(ran.output.isEmpty ? "exit \(ran.status)" : ran.output)")
+                }
+            })
+        }
+    }
+
+    // MARK: - running one
+
+    /// The command in a login shell (so ~/bin and Homebrew are on its PATH),
+    /// off the main thread, given a minute.
+    func run(_ action: ContextAction, _ payload: [String: String], done: @escaping (Ran) -> Void = { _ in }) {
+        let json = (try? JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys])) ?? Data("{}".utf8)
+        var env = ProcessInfo.processInfo.environment
+        for (key, value) in payload { env["COPPER_" + key.uppercased()] = value }
+        DispatchQueue.global(qos: .userInitiated).async {
+            let ran = Self.shell(action.command, stdin: json, env: env, title: action.title)
+            DispatchQueue.main.async {
+                self.last = ran
+                done(ran)
+            }
+        }
+    }
+
+    nonisolated static func shell(_ command: String, stdin: Data, env: [String: String], title: String) -> Ran {
+        let task = Process()
+        task.executableURL = URL(fileURLWithPath: "/bin/zsh")
+        task.arguments = ["-lc", command]
+        task.environment = env
+        let input = Pipe(), output = Pipe()
+        task.standardInput = input
+        task.standardOutput = output
+        task.standardError = output
+        do { try task.run() } catch { return Ran(title: title, status: -1, output: error.localizedDescription) }
+        input.fileHandleForWriting.write(stdin)
+        try? input.fileHandleForWriting.close()
+        let timer = DispatchWorkItem { if task.isRunning { task.terminate() } }
+        DispatchQueue.global().asyncAfter(deadline: .now() + 60, execute: timer)
+        let data = output.fileHandleForReading.readDataToEndOfFile()
+        task.waitUntilExit()
+        timer.cancel()
+        let text = String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+        // The last line is what a failure says; the toast has room for one.
+        return Ran(title: title, status: task.terminationStatus, output: String((text.split(separator: "\n").last ?? "").prefix(200)))
+    }
+
+    // MARK: - bench
+
+    /// `bench actions [list|add TITLE = COMMAND|remove N|run N [SELECTOR]]`.
+    /// `run N SELECTOR` right-clicks the element in the page in front (a real
+    /// contextmenu event, so the listener reads it as a hand's), builds the
+    /// menu the way a right-click does and picks action N from it.
+    static func bench(_ request: [String: Any], in browser: Browser, answer: @escaping ([String: Any]) -> Void) {
+        let op = request["op"] as? String ?? "list"
+        let arg = request["arg"] as? String ?? ""
+        func list() -> [String: Any] {
+            ["actions": shared.all.enumerated().map { ["n": $0.offset, "title": $0.element.title, "command": $0.element.command] },
+             "last": shared.last.map { ["title": $0.title, "status": Int($0.status), "output": $0.output] } ?? [:]]
+        }
+        switch op {
+        case "list": answer(list())
+        case "add":
+            let parts = arg.components(separatedBy: " = ")
+            guard parts.count >= 2 else { return answer(["error": "usage: actions add TITLE = COMMAND"]) }
+            let next = shared.all + [ContextAction(title: parts[0], command: parts.dropFirst().joined(separator: " = "))]
+            guard decode(encode(next)) != nil else { return answer(["error": "not a valid action"]) }
+            shared.all = next
+            answer(list())
+        case "remove":
+            guard let n = Int(arg), shared.all.indices.contains(n) else { return answer(["error": "usage: actions remove N"]) }
+            shared.all.remove(at: n)
+            answer(list())
+        case "run":
+            let words = arg.split(separator: " ", maxSplits: 1).map(String.init)
+            guard let n = words.first.flatMap(Int.init), shared.all.indices.contains(n) else { return answer(["error": "usage: actions run N [SELECTOR]"]) }
+            guard let web = browser.active?.built else { return answer(["error": "no page in front"]) }
+            let js = "var el = s ? document.querySelector(s) : document.body; if (!el) return false; el.dispatchEvent(new MouseEvent('contextmenu', {bubbles: true, cancelable: true, button: 2})); return true;"
+            web.callAsyncJavaScript(js, arguments: ["s": words.count > 1 ? words[1] : ""], in: nil, in: .page) { result in
+                let found = (try? result.get()) as? Bool ?? false
+                Task { @MainActor in
+                    // The listener's message lands after the event; give it a moment.
+                    try? await Task.sleep(for: .milliseconds(300))
+                    let menu = NSMenu()
+                    add(to: menu, from: web)
+                    let items = menu.items.compactMap { $0 as? ActionItem }
+                    guard items.indices.contains(n) else { return answer(["error": "the menu has no action \(n)"]) }
+                    shared.last = nil
+                    items[n].fire()
+                    for _ in 0..<230 where shared.last == nil { try? await Task.sleep(for: .milliseconds(100)) }
+                    var out = list()
+                    out["found"] = found
+                    out["clicked"] = clicked.info
+                    out["said"] = browser.announcement ?? ""
+                    answer(out)
+                }
+            }
+        default: answer(["error": "actions list|add TITLE = COMMAND|remove N|run N [SELECTOR]"])
+        }
+    }
+}
+
+/// A menu item that runs a closure.
+private final class ActionItem: NSMenuItem {
+    private let act: () -> Void
+
+    init(_ title: String, act: @escaping () -> Void) {
+        self.act = act
+        super.init(title: title, action: #selector(fire), keyEquivalent: "")
+        target = self
+    }
+
+    required init(coder: NSCoder) { fatalError() }
+
+    @objc func fire() { act() }
+}
+
+// MARK: - Settings › General
+
+struct ContextActionsSection: View {
+    @ObservedObject private var actions = ContextActions.shared
+    @Environment(\.settingsLook) private var settings
+
+    var body: some View {
+        SettingsSection("Right-click actions", note: "Each runs its command in your shell with what you right-clicked as JSON on stdin and COPPER_WHAT, COPPER_LINK, COPPER_TEXT, COPPER_URL, COPPER_TITLE… They sync with Settings to your other Macs, so keep keys and passwords out of them.") {
+            Line("Your actions", "At the end of the menu when you right-click a page") {
+                Pill("Add Action") { actions.all.append(ContextAction()) }
+            }
+            .settingsAnchor("general.actions")
+            ForEach($actions.all) { $action in
+                Rule()
+                HStack(spacing: 8) {
+                    field("Title", "Send to Intake", $action.title).frame(width: 140)
+                    field("Command", "~/bin/copper-to-intake", $action.command, mono: true)
+                    Button { actions.all.removeAll { $0.id == action.id } } label: {
+                        Image(systemName: "xmark").font(.system(size: 11, weight: .medium)).foregroundStyle(Palette.muted)
+                            .frame(width: 22, height: 22).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help("Remove \(action.title)")
+                    .accessibilityLabel("Remove \(action.title)")
+                }
+                .padding(.horizontal, SettingsMetrics.lineInset(settings))
+                .padding(.vertical, 10)
+            }
+            if let last = actions.last {
+                Rule()
+                Line("Last run", "\(last.title): " + (last.status == 0 ? "done" : "failed (\(last.status))") + (last.output.isEmpty ? "" : " — \(last.output)")) { EmptyView() }
+            }
+        }
+    }
+
+    private func field(_ label: String, _ example: String, _ text: Binding<String>, mono: Bool = false) -> some View {
+        TextField("", text: text)
+            .fieldExample(example, when: text.wrappedValue.isEmpty)
+            .textFieldStyle(.plain)
+            .font(.system(size: 12, design: mono ? .monospaced : .default))
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, 8).padding(.vertical, 4)
+            .settingsField()
+            .accessibilityLabel(label)
+    }
+}

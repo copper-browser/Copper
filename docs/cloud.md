@@ -228,6 +228,7 @@ shape (`CloudSettingsKeys` in `Fork/Cloud/CloudMerge.swift`):
 | `shield` | Block ads and trackers |
 | `autocorrect` | Correct spelling in pages |
 | `sections.archive` | When Today rows are archived |
+| `menu.actions` | Your right-click actions (title + shell command, as JSON; refused whole if malformed). They run only when you pick one, but any Mac on the account can change them, so keep keys out of them |
 
 Deliberately left out: `bench` (the script socket), `passkeys*`,
 `passwords.*`, `autofill.everything`, `downloads` and `downloads.ask` (a path,

@@ -250,6 +250,7 @@ enum CloudApply {
             "shield": String(p.shielded),
             "autocorrect": String(p.autocorrect),
             "sections.archive": Sections.shared.archive.rawValue,
+            ContextActions.key: ContextActions.encode(ContextActions.shared.all),
         ]
         return CloudDocs.Settings(values: CloudSettingsKeys.filter(values))
     }
@@ -268,6 +269,7 @@ enum CloudApply {
         if let v = bool("shield"), v != p.shielded { p.shielded = v }
         if let v = bool("autocorrect"), v != p.autocorrect { p.autocorrect = v }
         if let v = values["sections.archive"].flatMap(Sections.Archive.init(rawValue:)), v != Sections.shared.archive { Sections.shared.archive = v }
+        if let v = values[ContextActions.key].flatMap(ContextActions.decode), v != ContextActions.shared.all { ContextActions.shared.all = v }
     }
 
     // MARK: - bookmarks

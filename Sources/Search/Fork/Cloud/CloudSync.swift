@@ -197,6 +197,7 @@ final class CloudSync: ObservableObject {
         })
         browser.prefs.objectWillChange.sink { [weak self] in self?.changed(.settings) }.store(in: &bag)
         Sections.shared.$archive.dropFirst().sink { [weak self] _ in self?.changed(.settings) }.store(in: &bag)
+        ContextActions.shared.$all.dropFirst().sink { [weak self] _ in self?.changed(.settings) }.store(in: &bag) // Fork (ctx-actions)
         browser.bookmarks.objectWillChange.sink { [weak self] in self?.changed(.bookmarks) }.store(in: &bag)
         browser.history.objectWillChange.sink { [weak self] in self?.changed(.history) }.store(in: &bag)
         Spaces.shared.objectWillChange.sink { [weak self] in self?.changed(.spaces) }.store(in: &bag)

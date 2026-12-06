@@ -274,6 +274,8 @@ enum SettingsIndex {
           ["screenshot", "image", "picture", "vision", "marks", "box", "set of marks", "bounding box"], "agents.jevvision", fallback: "agents.jev.more"),
         e(.agents, "Agent apps", "Connect an agent app", "Linked agent apps get these tools for the bots you grant",
           ["agent link", "linked app", "bots", "grant", "personal token", "remote", "agents app"], "agents.links"),
+        e(.general, "Right-click actions", "Your actions", "Your own commands at the end of a page's right-click menu, handed what you clicked",
+          ["context menu", "right click", "custom action", "send to", "script", "shell", "intake"], "general.actions"),
         e(.agents, "Agent apps", "Add an agent app", "Paste its address and a personal token",
           ["new link", "add app", "connect app"], "agents.add"),
         e(.agents, "The ⌘E agent", "Page in front of every question", "The current tab's address, title and text go with each question in the agent pane (⌘E)",

@@ -39,14 +39,17 @@ final class ImageRelay: NSObject, WKScriptMessageHandler {
       document.addEventListener('contextmenu', function (e) {
         var a = e.target && e.target.closest ? e.target.closest('a[href], area[href]') : null;
         var link = a && typeof a.href === 'string' ? a.href : '';
+        var m = e.target && e.target.closest ? e.target.closest('video, audio') : null;
+        var sel = String(window.getSelection ? window.getSelection() : '').slice(0, 5000);
+        var media = m ? (m.currentSrc || m.src || '') : '';
         var el = e.target;
         while (el && el.tagName !== 'IMG') el = el.parentElement;
         if (!el || !el.currentSrc || el.naturalWidth < 2) {
-          if (link) window.webkit.messageHandlers.officeImages.postMessage({ link: link });
+          window.webkit.messageHandlers.officeImages.postMessage({ link: link, sel: sel, media: media });
           return;
         }
         e.preventDefault();
-        window.webkit.messageHandlers.officeImages.postMessage({ src: el.currentSrc, link: link });
+        window.webkit.messageHandlers.officeImages.postMessage({ src: el.currentSrc, link: link, sel: sel });
       }, true);
     })();
     """
@@ -81,6 +84,7 @@ final class ImageRelay: NSObject, WKScriptMessageHandler {
     ) {
         guard let body = message.body as? [String: Any] else { return }
         MainActor.assumeIsolated {
+            ContextActions.note(body) // Fork (ctx-actions): what right-click actions are handed
             ImageRelay.link = (body["link"] as? String).flatMap(URL.init(string:)).map { (url: $0, at: ProcessInfo.processInfo.systemUptime) }
         }
         guard let src = body["src"] as? String,
@@ -124,6 +128,8 @@ extension Browser {
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(url.absoluteString, forType: .string)
         })
+
+        ContextActions.add(to: menu, from: webView) // Fork (ctx-actions)
 
         let screen = NSEvent.mouseLocation
         guard let window = webView.window else { return }
