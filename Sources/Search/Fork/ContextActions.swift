@@ -44,10 +44,10 @@ final class ContextActions: ObservableObject {
     // MARK: - the stored and synced form
 
     nonisolated static func clean(_ list: [ContextAction]) -> [ContextAction] {
-        list.prefix(30).map { action in
+        list.prefix(20).map { action in
             var action = action
             action.title = String(action.title.replacingOccurrences(of: "\n", with: " ").prefix(80))
-            action.command = String(action.command.prefix(8_000))
+            action.command = String(action.command.prefix(2_000))
             return action
         }
     }
@@ -61,10 +61,10 @@ final class ContextActions: ObservableObject {
     /// Nil for anything that isn't a list of sane actions: this also reads
     /// what another Mac sent, so a malformed or oversized one is refused whole.
     nonisolated static func decode(_ text: String) -> [ContextAction]? {
-        guard text.utf8.count <= 64_000,
+        guard text.utf8.count <= 300_000, // 20 of the longest, every character escaped
               let list = try? JSONDecoder().decode([ContextAction].self, from: Data(text.utf8)),
-              list.count <= 30,
-              list.allSatisfy({ $0.title.count <= 80 && !$0.title.contains("\n") && $0.command.count <= 8_000 })
+              list.count <= 20,
+              list.allSatisfy({ $0.title.count <= 80 && !$0.title.contains("\n") && $0.command.count <= 2_000 })
         else { return nil }
         return list
     }
@@ -72,14 +72,16 @@ final class ContextActions: ObservableObject {
     // MARK: - what was right-clicked
 
     /// What the page's contextmenu listener saw last (ImageRelay.watch), and when.
-    static var clicked: (info: [String: String], at: TimeInterval) = ([:], 0)
+    static var clicked: (info: [String: String], at: TimeInterval, view: WeakView) = ([:], 0, WeakView())
 
-    static func note(_ body: [String: Any]) {
+    struct WeakView { weak var view: NSView? }
+
+    static func note(_ body: [String: Any], from view: NSView?) {
         var info: [String: String] = [:]
         for key in ["link", "sel", "src", "media"] {
             if let value = body[key] as? String, !value.isEmpty { info[key] = value }
         }
-        clicked = (info, ProcessInfo.processInfo.systemUptime)
+        clicked = (info, ProcessInfo.processInfo.systemUptime, WeakView(view: view))
     }
 
     /// What a command is handed: the clicked thing's own fields, the page,
@@ -107,7 +109,7 @@ final class ContextActions: ObservableObject {
               let tab = browser.tabs.first(where: { $0.built === view })
         else { return }
         // A click whose listener didn't answer just now was on nothing in particular.
-        let info = ProcessInfo.processInfo.systemUptime - clicked.at < 2 ? clicked.info : [:]
+        let info = clicked.view.view === view && ProcessInfo.processInfo.systemUptime - clicked.at < 2 ? clicked.info : [:]
         let url = tab.address?.absoluteString ?? "", title = tab.title
         menu.addItem(.separator())
         for action in list {
@@ -153,12 +155,17 @@ final class ContextActions: ObservableObject {
             try? input.fileHandleForWriting.write(contentsOf: stdin)
             try? input.fileHandleForWriting.close()
         }
-        // Read as it comes, kept to 64 KB: only the last line is ever shown.
+        // Read on a thread of its own, kept to the last 64 KB (only the last line is shown).
+        // Something the command left running can hold the pipe open after it exits: the
+        // reader gets a second, then stops at its next chunk, and closing the pipe ends a writer.
         let tail = OutputTail()
-        let reader = output.fileHandleForReading
-        reader.readabilityHandler = { handle in
-            let chunk = handle.availableData
-            if chunk.isEmpty { handle.readabilityHandler = nil } else { tail.keep(chunk) } // empty: the end, or it would fire for ever
+        let read = DispatchSemaphore(value: 0)
+        DispatchQueue.global(qos: .utility).async {
+            let fd = output.fileHandleForReading.fileDescriptor // `output` held here, so the descriptor stays open
+            var buffer = [UInt8](repeating: 0, count: 16_384)
+            while case let n = Darwin.read(fd, &buffer, buffer.count), n > 0, tail.keep(Data(buffer[0..<n])) {}
+            try? output.fileHandleForReading.close()
+            read.signal()
         }
         // A minute, then asked to stop, then made to.
         let timer = DispatchWorkItem {
@@ -170,11 +177,7 @@ final class ContextActions: ObservableObject {
         DispatchQueue.global().asyncAfter(deadline: .now() + 60, execute: timer)
         task.waitUntilExit()
         timer.cancel()
-        reader.readabilityHandler = nil
-        // What it wrote last, without waiting on anything it left running that still holds the pipe.
-        _ = fcntl(reader.fileDescriptor, F_SETFL, O_NONBLOCK)
-        var buffer = [UInt8](repeating: 0, count: 16_384)
-        while case let n = read(reader.fileDescriptor, &buffer, buffer.count), n > 0 { tail.keep(Data(buffer[0..<n])) }
+        if read.wait(timeout: .now() + 1) == .timedOut { tail.stop() }
         let text = String(decoding: tail.data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
         // The last line is what a failure says; the toast has room for one.
         return Ran(title: title, status: task.terminationStatus, output: String((text.split(separator: "\n").last ?? "").prefix(200)))
@@ -240,11 +243,18 @@ private final class OutputTail: @unchecked Sendable {
     private let lock = NSLock()
     private var kept = Data()
 
-    func keep(_ chunk: Data) {
+    private var stopped = false
+
+    /// False once nobody is listening any more.
+    func keep(_ chunk: Data) -> Bool {
         lock.lock(); defer { lock.unlock() }
+        guard !stopped else { return false }
         kept.append(chunk)
         if kept.count > 65_536 { kept = kept.suffix(65_536) }
+        return true
     }
+
+    func stop() { lock.lock(); stopped = true; lock.unlock() }
 
     var data: Data { lock.lock(); defer { lock.unlock() }; return kept }
 }

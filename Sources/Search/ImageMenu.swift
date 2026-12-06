@@ -84,7 +84,7 @@ final class ImageRelay: NSObject, WKScriptMessageHandler {
     ) {
         guard let body = message.body as? [String: Any] else { return }
         MainActor.assumeIsolated {
-            ContextActions.note(body) // Fork (ctx-actions): what right-click actions are handed
+            ContextActions.note(body, from: message.webView) // Fork (ctx-actions): what right-click actions are handed
             ImageRelay.link = (body["link"] as? String).flatMap(URL.init(string:)).map { (url: $0, at: ProcessInfo.processInfo.systemUptime) }
         }
         guard let src = body["src"] as? String,
