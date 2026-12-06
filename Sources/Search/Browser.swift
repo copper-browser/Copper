@@ -260,6 +260,9 @@ final class Browser: NSObject {
         // There is no public way to call off a find, but letting go of the
         // selection is what taking the highlight away amounts to.
         active?.web.evaluateJavaScript("window.getSelection().removeAllRanges()")
+        // Fork (find-focus): the keyboard goes back to the page, or ⎋ left it with the window and Space/arrows did nothing;
+        // not while ⌘L, ⌘K or ⌘T's field is up over it, which keeps the keyboard
+        if !editing, !summoning, !launching, let web = active?.web { web.window?.makeFirstResponder(web) }
     }
 
     func look(forward: Bool) {
