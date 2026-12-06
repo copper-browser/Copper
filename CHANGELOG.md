@@ -11,6 +11,7 @@ in [ROADMAP.md](ROADMAP.md).
 
 ## Unreleased
 
+- **Picking an account replaces what the name box holds.** A few letters typed to narrow the list, or another account picked a moment before, stayed in the name box beside the picked account's password; now the picked name goes in (a box holding just the part before the @ is kept). (`COPPER_SKIP_BUILD=1 docs/fixtures/fill-list-submit-e2e.sh`)
 - **Every release says what's new.** A release now refuses to publish when NOTES.md's first paragraph (the update card's What's New and the site's release notes) is missing or unchanged since the last one. 1.0.20261203.129 to .131 shipped with .128's words; their notes are fixed.
 - **Report a crash in one click, only if you want to.** Settings › About's last crash has Report This Crash: it opens a new GitHub issue in a Copper tab, filled in with the version, macOS and the crash's summary and breadcrumbs, with site names and your home folder taken out and cut to fit GitHub's address limit (oldest breadcrumbs first). Nothing is sent until you read it and press Submit; Copy Report still copies all of it. ([docs/crashes.md](docs/crashes.md) › Reporting one)
 - docs/releasing.md › Rolling back a bad release: hand *Latest* back to the good release, re-cut its commit as the next version, revert on `fork`, and the launch-week release freeze.
