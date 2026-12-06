@@ -241,7 +241,7 @@ final class Browser: NSObject {
     // MARK: - looking for something on the page
 
     var finding = false
-    var needle = "" { didSet { look(forward: true) } }
+    var needle = "" { didSet { if needle != oldValue { look(forward: true) } } } // Fork (find-keys): ↩ re-sets the same word; looking again then skipped matches
     /// Set when the page doesn't hold what was asked for.
     private(set) var missed = false
     private(set) var findFocus = 0
