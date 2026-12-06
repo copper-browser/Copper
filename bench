@@ -492,7 +492,7 @@
                                        later, off the main thread: `summon TEXT` and look again for it)
     ./bench bar TEXT --type [--every S] [--settle S]
                                        ⌘K, then TEXT a letter every S seconds (0.08): the same meter as newtab --type
-    ./bench summon [TEXT] [--keys KEYS]
+    ./bench summon [TEXT] [--keys KEYS] [--click N]
                                        ⌘K left open on TEXT (for `window`), its rows by section; with --keys and
                                        the bar already up on TEXT, KEYS pressed in its field (⇥ ⇧⇥ ↑ ↓ → ↩ ⎋),
                                        each step and the answer saying whether the bar is still up (summoning)
@@ -669,6 +669,11 @@ def main(argv):
             at = args.index("--keys")
             if at + 1 >= len(args): sys.exit("usage: bench summon [TEXT] [--keys KEYS]")
             request["keys"] = args[at + 1]
+            args = args[:at] + args[at + 2:]
+        if "--click" in args:
+            at = args.index("--click")
+            if at + 1 >= len(args): sys.exit("usage: bench summon [TEXT] [--click N]")
+            request["click"] = int(args[at + 1])
             args = args[:at] + args[at + 2:]
         request["text"] = args[0] if args else ""
     elif verb == "tabs":

@@ -2381,9 +2381,12 @@ final class Browser: NSObject {
     func take(_ offer: OmniboxSuggestion) {
         if launching { Launcher.shared.take(offer, in: self); return }
         summoning = false
+        // Fork (cmdk-click): a click does what ↩ does (submit) — another space's tab is switched to and a
+        // command row runs; both used to load their address (copper://command/…) into the tab you were on
         if let id = offer.tab, let tab = tabs.first(where: { $0.id == id }) {
             select(tab)
-        } else if !SearchEngines.run(offer.url, in: self) { // Fork (omnibox): a sum's row copies, not opens
+        } else if let id = offer.tab, Spaces.shared.reveal(id, in: self) {
+        } else if !CommandBar.run(offer.url, in: self) { // Fork (omnibox): a sum's row copies, not opens
             (active ?? tabs.first)?.go(to: offer.url)
         }
         editing = false
