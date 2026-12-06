@@ -435,7 +435,8 @@
     ./bench actions [list]             your right-click actions (Settings › General) and the last one run
     ./bench actions add TITLE = COMMAND | remove N
     ./bench actions run N [SELECTOR]   right-click SELECTOR (or the page) in the tab in front, pick action N
-                                       from the menu that builds → its exit status and last line
+                                       from the menu that builds → its exit status and last line (a command this
+                                       Mac hasn't approved → `asking`; answer with `settings confirm answer Run`)
     ./bench page share [close]         File › Share… on the tab in front → the services the picker offered
     ./bench page translate [LANG]|original|never|state
                                        Translate Page on the tab in front (answers when done, or after 20 s with
