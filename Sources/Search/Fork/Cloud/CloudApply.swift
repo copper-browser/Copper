@@ -237,9 +237,9 @@ enum CloudApply {
 
     // MARK: - settings
 
-    static func settings(_ browser: Browser) -> CloudDocs.Settings {
+    static func settings(_ browser: Browser, base: CloudDocs.Settings? = nil) -> CloudDocs.Settings {
         let p = browser.prefs
-        let values: [String: String] = [
+        var values: [String: String] = [
             "look": p.look.rawValue,
             "sheer": String(p.sheer),
             "sidebar": String(p.sidebar),
@@ -251,6 +251,8 @@ enum CloudApply {
             "autocorrect": String(p.autocorrect),
             "sections.archive": Sections.shared.archive.rawValue,
         ]
+        // Fork (ctx-actions): a Mac that never had right-click actions passes the others' on, not an empty list over them.
+        values[ContextActions.key] = Store.settings.string(forKey: ContextActions.key) ?? base?.values[ContextActions.key]
         return CloudDocs.Settings(values: CloudSettingsKeys.filter(values))
     }
 
@@ -268,6 +270,7 @@ enum CloudApply {
         if let v = bool("shield"), v != p.shielded { p.shielded = v }
         if let v = bool("autocorrect"), v != p.autocorrect { p.autocorrect = v }
         if let v = values["sections.archive"].flatMap(Sections.Archive.init(rawValue:)), v != Sections.shared.archive { Sections.shared.archive = v }
+        if let v = values[ContextActions.key].flatMap(ContextActions.decode), v != ContextActions.shared.all { ContextActions.shared.all = v }
     }
 
     // MARK: - bookmarks

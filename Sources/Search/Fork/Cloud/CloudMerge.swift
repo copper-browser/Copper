@@ -390,6 +390,7 @@ enum CloudSettingsKeys {
         "shield",           // block ads and trackers
         "autocorrect",      // correct spelling in pages
         "sections.archive", // when Today rows are archived
+        "menu.actions",     // your right-click actions, as JSON (Fork/ContextActions.swift)
     ]
 
     /// Only the allowed keys, and only values of the expected shape.
@@ -401,6 +402,7 @@ enum CloudSettingsKeys {
             case "tabs.switching": return ["row", "recent"].contains(value)
             case "spaces.swipe": return ["system", "natural", "inverted"].contains(value)
             case "sections.archive": return ["h12", "h24", "h48", "never"].contains(value)
+            case "menu.actions": return ContextActions.decode(value) != nil
             default: return value == "true" || value == "false"
             }
         }
