@@ -26,7 +26,7 @@ def check(files, body, labels):
     """files: GitHub's PR files (filename, additions, deletions, patch). Returns (size, failures)."""
     paths = [f["filename"] for f in files]
     lines = lambda f, sign: [l[1:] for l in (f.get("patch") or "").splitlines() if l[:1] == sign and l[:3] != sign * 3]
-    names = lambda f, sign, rx: {m.group(1) for l in lines(f, sign) if (m := re.search(rx, l))}
+    names = lambda f, sign, rx: {m.group(1) for m in re.finditer(rx, "\n".join(lines(f, sign)), re.M)}  # joined: .package( spans lines
     fails = []
 
     size = sum(f["additions"] + f["deletions"] for f in files
@@ -75,6 +75,7 @@ def selftest():
     assert len(check([dep], "", set())[1]) == 1
     assert check([dep], "Dependency: y, because z", set())[1] == []
     assert check([f("Package.swift", 1, '+ exclude: ["a"],')], "", set())[1] == []
+    assert len(check([f("Package.swift", 3, '+        .package(\n+            url: "https://x/z",\n+            from: "2.0"),')], "", set())[1]) == 1
     bump = '-    "left-pad": "1.0.0",\n+    "left-pad": "1.0.1",\n+    "build": "swift build",'
     assert check([f("package.json", 2, bump)], "", set())[1] == []         # a bump or a script is no new dependency
     assert len(check([dict(f("Sources/X/LICENSE", 1), status="added")], "", {"no-changelog"})[1]) == 1  # vendored
