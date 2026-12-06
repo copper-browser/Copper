@@ -200,11 +200,12 @@ enum Tools {
                 "what": string("password (default) or otp", ["enum": ["password", "otp"]]),
                 "submit": bool("Default true"),
             ]),
-            tool("browser_autofill", "Fill the form from the user's vault without you seeing the values: card, identity (name, address, contact), a custom field, or new-password (Copper makes one, saves it first, fills new and confirm).", [
-                "kind": string("What to fill", ["enum": ["card", "identity", "field", "new-password"]]),
-                "name": string("Saved item or custom field name (required for field)"),
-                "account": string("new-password: its username, if the page lacks it"),
-                "save": bool("new-password: save before filling; default true"),
+            tool("browser_autofill", "Fill from vault (hidden values): card, identity, field, or new-password.", [
+                "kind": string("Kind", ["enum": ["card", "identity", "field", "new-password"]]),
+                "name": string("Item or field name"),
+                "frame": string("Frame id (f2)"),
+                "account": string("new-password username"),
+                "save": bool("Save first (default true)"),
                 "submit": bool("Default false"),
             ], required: ["kind"]),
             tool("browser_vault_save", "Save a login to the user's Bitwarden vault, or update the saved one for this site and username (if shared with agents). Values are never returned.", [

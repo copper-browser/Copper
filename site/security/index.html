@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Security · Copper, the open source Mac browser</title>
+<meta name="description" content="How to report a security problem in Copper privately (GitHub or security@exowatt.com), what counts, and what we do next.">
+<link rel="canonical" href="https://copper.exowatt.com/security/">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#F8F2EA" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0C0A09" media="(prefers-color-scheme: dark)">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Copper">
+<meta property="og:title" content="Security · Copper, the open source Mac browser">
+<meta property="og:description" content="How to report a security problem in Copper privately (GitHub or security@exowatt.com), what counts, and what we do next.">
+<meta property="og:url" content="https://copper.exowatt.com/security/">
+<meta property="og:image" content="https://copper.exowatt.com/assets/og.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Security · Copper, the open source Mac browser">
+<meta name="twitter:description" content="How to report a security problem in Copper privately (GitHub or security@exowatt.com), what counts, and what we do next.">
+<meta name="twitter:image" content="https://copper.exowatt.com/assets/og.jpg">
+<link rel="icon" type="image/png" sizes="32x32" href="../assets/favicon-32.png">
+<link rel="icon" type="image/png" sizes="64x64" href="../assets/favicon-64.png">
+<link rel="apple-touch-icon" href="../assets/apple-touch-icon.png">
+<link rel="stylesheet" href="../assets/pages.css">
+<script>
+  document.documentElement.classList.add('js');
+  try { var t = localStorage.getItem('copper-theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; } catch (e) {}
+</script>
+<script src="../assets/pages.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="nav">
+  <div class="wrap">
+    <a class="brand" href="../"><img src="../assets/icon-96.webp" alt="" width="30" height="30">Copper</a>
+    <nav aria-label="Pages">
+      <ul class="nav-links">
+        <li><a href="../try/">Try it</a></li>
+        <li><a href="../benchmarks/">Benchmarks</a></li>
+        <li><a href="../arc/">Moving from Arc</a></li>
+        <li><a href="../release-notes/">Changelog</a></li>
+        <li><a href="https://github.com/copper-browser/Copper">GitHub</a></li>
+      </ul>
+    </nav>
+    <div class="nav-end">
+      <button class="theme" type="button" id="theme" aria-label="Switch to dark appearance">
+        <svg class="i-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg>
+        <svg class="i-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/></svg>
+      </button>
+      <a class="btn btn-sm" href="../#install">Download</a>
+    </div>
+  </div>
+</header>
+
+<main id="main">
+  <div class="wrap page-head">
+    <span class="kicker">Security</span>
+    <h1>Found a hole? <em>Tell us first.</em></h1>
+    <p class="lead">Copper is a browser that agents can drive, so we take reports seriously. Here is how to send one privately, and what happens next.</p>
+  </div>
+
+  <section class="wrap section" aria-labelledby="report">
+    <div class="prose">
+      <h2 id="report">How to report</h2>
+      <ul>
+        <li><strong>On GitHub:</strong> <a href="https://github.com/copper-browser/Copper/security/advisories/new">report a vulnerability privately</a> (the repository's Security tab). Only the maintainers see it.</li>
+        <li><strong>By email:</strong> <a href="mailto:security@exowatt.com">security@exowatt.com</a>.</li>
+      </ul>
+      <p>Please don't open a public issue for a security problem. Say which version you ran (Settings › About), your macOS version, and the steps that show the problem. A proof of concept helps.</p>
+    </div>
+  </section>
+
+  <section class="wrap section" aria-labelledby="scope">
+    <div class="prose">
+      <h2 id="scope">What counts</h2>
+      <p>Anything that lets a web page, an extension or another program on the Mac do what it shouldn't through Copper: read or fill saved passwords, passkeys or codes; reach Copper's MCP server without its token; escape a site's sandbox; or make the updater install something that isn't a signed Copper release. The same goes for <a href="https://github.com/copper-browser/copper-cloud">Copper Cloud</a> and the Windows and Linux previews.</p>
+      <p>Bugs in WebKit itself belong to <a href="https://webkit.org/security-policy/">WebKit's security process</a>; tell us too if Copper makes one worse.</p>
+    </div>
+  </section>
+
+  <section class="wrap section" aria-labelledby="what">
+    <div class="prose">
+      <h2 id="what">What we do</h2>
+      <ul>
+        <li>Reply within three working days to say we have it.</li>
+        <li>Confirm the problem, and tell you what we found and when to expect a fix.</li>
+        <li>Fix it in a release (Copper updates itself), and publish a GitHub security advisory once people have had the update.</li>
+        <li>Credit you in the advisory, if you want to be named.</li>
+      </ul>
+      <p>We won't take action against anyone who reports in good faith, keeps the problem private until it is fixed, and doesn't touch other people's data.</p>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <div class="foot-id"><img src="../assets/icon-96.webp" alt="" width="28" height="28"><span>Copper, made by <a href="https://collinrijock.com">Collin</a> and <a href="https://felipearce.dev">Felipe</a>. MIT licensed.</span></div>
+    <ul class="links" aria-label="Project">
+      <li><a href="https://github.com/copper-browser/Copper">Source code</a></li>
+      <li><a href="../#install">Download</a></li>
+      <li><a href="../try/">Try the demo</a></li>
+      <li><a href="../benchmarks/">Benchmarks</a></li>
+      <li><a href="../arc/">Moving from Arc</a></li>
+      <li><a href="../release-notes/">Changelog</a></li>
+      <li><a href="../press/">Press kit</a></li>
+      <li><a href="../privacy/">Privacy</a></li>
+      <li><a href="../terms/">Terms</a></li>
+      <li><a href="../security/">Security</a></li>
+      <li><a href="https://github.com/copper-browser/Copper/issues/new">Report a bug</a></li>
+    </ul>
+  </div>
+</footer>
+</body>
+</html>

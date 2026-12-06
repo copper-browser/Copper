@@ -1,0 +1,41 @@
+name: Bug report
+description: Something in Copper doesn't work as it should.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: "Security problem? Don't file it here: see [SECURITY.md](https://github.com/copper-browser/Copper/blob/fork/SECURITY.md)."
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what Copper did instead. Steps to reproduce help most.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Copper version
+      description: Settings › About.
+      placeholder: 1.0.20261203.130
+    validations:
+      required: true
+  - type: input
+    id: macos
+    attributes:
+      label: macOS version
+      description:  › About This Mac.
+      placeholder: macOS 15.1
+    validations:
+      required: true
+  - type: textarea
+    id: crashes
+    attributes:
+      label: "`copper crashes` output"
+      description: "If Copper crashed or froze, run `copper crashes` in Terminal and paste what it prints (`copper crashes show 1` for the newest in full). It has site host names (like mail.google.com) but no page contents, paths or passwords; look it over before pasting."
+      render: text
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else
+      description: Extensions installed, the site it happens on, screenshots.

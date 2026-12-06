@@ -1,0 +1,16 @@
+name: Feature request
+description: Something you'd like Copper to do.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: want
+    attributes:
+      label: What you'd like
+      description: What you want to do, and how you do it today (in Copper, Arc, Chrome or elsewhere).
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why it matters
+      description: How often you'd use it, and what it would replace.

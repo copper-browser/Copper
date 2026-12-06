@@ -866,6 +866,144 @@ enum Page {
         if (!hit) return { error: 'its frame is outside the visible page', blocked: true };
         return { error: 'covered by ' + describe(hit) + ' (it is on top of the frame, and would get the click)', blocked: true, cover: describe(hit) };
       }
+      // Whether embedded frame `at` is genuinely visible and actually hit-testable
+      // on the page: non-collapsed (>= 10 px), non-zero multiplied ancestor opacity,
+      // not clipped to zero by clip/clip-path/overflow:hidden, and (after temporarily
+      // scrolling into view if needed, then restoring scroll position) actually the
+      // top element at its visible center via deepAt() — rejecting covered frames,
+      // sr-only clip:rect(0,0,0,0), clip-path:inset(50%), and parked off-screen frames,
+      // while allowing real below-the-fold checkout iframes at any scroll depth.
+      function frameVisible(at) {
+        var el = null;
+        (function look(root) {
+          var all = root.querySelectorAll('iframe, frame');
+          for (var i = 0; i < all.length && !el; i++) if (frameIndex(all[i]) === at) el = all[i];
+          if (el) return;
+          var every = root.querySelectorAll('*');
+          for (var j = 0; j < every.length && !el; j++) if (every[j].shadowRoot) look(every[j].shadowRoot);
+        })(document);
+        if (!el) return false;
+        if (typeof el.checkVisibility === 'function' && !el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) return false;
+        var r = el.getBoundingClientRect();
+        if (r.width < 10 || r.height < 10) return false;
+        // Compute visible intersection across every clipping ancestor and multiply opacity.
+        function clippedBox() {
+          var cr = el.getBoundingClientRect();
+          var vl = cr.left, vt = cr.top, vr = cr.right, vb = cr.bottom;
+          var effOpacity = 1;
+          for (var cur = el; cur && cur.nodeType === 1; cur = cur.parentElement || (cur.getRootNode && cur.getRootNode().host)) {
+            var cs = getComputedStyle(cur);
+            if (cs.display === 'none' || cs.visibility === 'hidden' || cs.visibility === 'collapse') return null;
+            var op = parseFloat(cs.opacity);
+            if (!isNaN(op)) effOpacity *= op;
+            if (effOpacity < 0.05) return null;
+            // Reject legacy sr-only clip: rect(...) whose visible clip region is < 10x10 px.
+            if (cs.clip && cs.clip !== 'auto') {
+              var cm = cs.clip.match(/rect\(\s*([0-9.]+)px[,\s]+([0-9.]+)px[,\s]+([0-9.]+)px[,\s]+([0-9.]+)px\s*\)/);
+              if (cm && ((parseFloat(cm[2]) - parseFloat(cm[4])) < 10 || (parseFloat(cm[3]) - parseFloat(cm[1])) < 10)) return null;
+            }
+            // Reject CSS filter: opacity(...) that drops effective opacity below 0.05.
+            if (cs.filter && cs.filter !== 'none') {
+              var fm = cs.filter.match(/opacity\(\s*([0-9.]+)(%?)\s*\)/);
+              if (fm) {
+                var fop = fm[2] === '%' ? parseFloat(fm[1]) / 100 : parseFloat(fm[1]);
+                if (!isNaN(fop)) effOpacity *= fop;
+                if (effOpacity < 0.05) return null;
+              }
+            }
+            if (cs.clipPath && cs.clipPath !== 'none') {
+              var im = cs.clipPath.match(/inset\(\s*([0-9.]+)(%|px)?(?:\s+([0-9.]+)(%|px)?)?(?:\s+([0-9.]+)(%|px)?)?(?:\s+([0-9.]+)(%|px)?)?/);
+              if (im) {
+                var a = parseFloat(im[1]), au = im[2] || 'px';
+                var b = im[3] !== undefined ? parseFloat(im[3]) : a, bu = im[4] || au;
+                var c = im[5] !== undefined ? parseFloat(im[5]) : a, cu = im[6] || au;
+                var d = im[7] !== undefined ? parseFloat(im[7]) : b, du = im[8] || bu;
+                var ar0 = cur.getBoundingClientRect();
+                var topPx = au === '%' ? ar0.height * a / 100 : a;
+                var rightPx = bu === '%' ? ar0.width * b / 100 : b;
+                var botPx = cu === '%' ? ar0.height * c / 100 : c;
+                var leftPx = du === '%' ? ar0.width * d / 100 : d;
+                vl = Math.max(vl, ar0.left + leftPx); vr = Math.min(vr, ar0.right - rightPx);
+                vt = Math.max(vt, ar0.top + topPx); vb = Math.min(vb, ar0.bottom - botPx);
+                if (vr - vl < 10 || vb - vt < 10) return null;
+              }
+            }
+            if (cur !== el) {
+              var ovX = cs.overflowX || cs.overflow || '';
+              var ovY = cs.overflowY || cs.overflow || '';
+              if (ovX === 'hidden' || ovX === 'clip' || ovY === 'hidden' || ovY === 'clip') {
+                var ar = cur.getBoundingClientRect();
+                if (ovX === 'hidden' || ovX === 'clip') { vl = Math.max(vl, ar.left); vr = Math.min(vr, ar.right); }
+                if (ovY === 'hidden' || ovY === 'clip') { vt = Math.max(vt, ar.top); vb = Math.min(vb, ar.bottom); }
+                if (vr - vl < 10 || vb - vt < 10) return null;
+              }
+            }
+          }
+          return { vl: vl, vt: vt, vr: vr, vb: vb };
+        }
+        var cb = clippedBox();
+        if (!cb) return false;
+        // Reject frames parked horizontally off-screen (e.g. position:absolute/fixed left:9999px or left:-9999px).
+        var docLeft = cb.vl + scrollX, docRight = cb.vr + scrollX;
+        if (docRight <= 0 || docLeft >= Math.max(innerWidth, document.body ? document.body.clientWidth : 0) + 50) return false;
+        // Save scroll position of the window AND every scrollable ancestor so
+        // checking visibility never leaves an SPA overflow:auto container scrolled.
+        var sx = scrollX, sy = scrollY;
+        var scrollers = [];
+        for (var sc = el.parentElement || (el.getRootNode && el.getRootNode().host); sc && sc.nodeType === 1; sc = sc.parentElement || (sc.getRootNode && sc.getRootNode().host)) {
+          if (sc.scrollHeight > sc.clientHeight || sc.scrollWidth > sc.clientWidth) {
+            scrollers.push([sc, sc.scrollLeft, sc.scrollTop]);
+          }
+        }
+        var scrolled = false;
+        try {
+          var cx = (cb.vl + cb.vr) / 2, cy = (cb.vt + cb.vb) / 2;
+          if (cx < 0 || cy < 0 || cx >= innerWidth || cy >= innerHeight) {
+            el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
+            scrolled = true;
+            cb = clippedBox();
+            if (!cb) return false;
+            cx = (cb.vl + cb.vr) / 2; cy = (cb.vt + cb.vb) / 2;
+          }
+          if (cx < 0 || cy < 0 || cx >= innerWidth || cy >= innerHeight) return false;
+          // 1) Pointer hit-test catches opaque interactive covers.
+          if (deepAt(cx, cy) !== el) return false;
+          // 2) Visual cover check: also reject opaque pointer-events:none overlays
+          //    covering the iframe's center (elementsFromPoint skips pointer-events:none,
+          //    so check positioned/stacked elements whose bounding box covers (cx, cy)
+          //    with an opaque painted background and painted after `el`).
+          var elZ = parseInt(getComputedStyle(el).zIndex, 10) || 0;
+          var covers = document.querySelectorAll('*');
+          for (var ci = 0; ci < covers.length; ci++) {
+            var ov = covers[ci];
+            if (ov === el || ov.contains(el)) continue;
+            var ocs = getComputedStyle(ov);
+            if (ocs.pointerEvents !== 'none') continue;
+            if (ocs.display === 'none' || ocs.visibility === 'hidden' || parseFloat(ocs.opacity) < 0.05) continue;
+            var bg = ocs.backgroundColor || '';
+            var alpha = 1;
+            var rgba = bg.match(/rgba?\(\s*[\d.]+[\s,]+[\d.]+[\s,]+[\d.]+(?:[\s,/]+([\d.]+))?\s*\)/);
+            if (!rgba || bg === 'transparent') alpha = 0;
+            else if (rgba[1] !== undefined) alpha = parseFloat(rgba[1]);
+            if (alpha < 0.5 && ocs.backgroundImage === 'none') continue;
+            var or = ov.getBoundingClientRect();
+            if (cx >= or.left && cx <= or.right && cy >= or.top && cy <= or.bottom) {
+              var ovZ = parseInt(ocs.zIndex, 10) || 0;
+              var after = !!(el.compareDocumentPosition(ov) & Node.DOCUMENT_POSITION_FOLLOWING);
+              if (ovZ > elZ || (ovZ === elZ && after)) return false;
+            }
+          }
+          return true;
+        } finally {
+          if (scrolled) {
+            for (var si = 0; si < scrollers.length; si++) {
+              scrollers[si][0].scrollLeft = scrollers[si][1];
+              scrollers[si][0].scrollTop = scrollers[si][2];
+            }
+            window.scrollTo({ left: sx, top: sy, behavior: 'instant' });
+          }
+        }
+      }
       // browser_evaluate runs in the page's world, which has no refs: the
       // element is handed over by an attribute the function's wrapper takes
       // off again.
@@ -1133,7 +1271,7 @@ enum Page {
         }
         return out.length ? out.join('\n') : 'no visible text matches ' + JSON.stringify(needle);
       }
-      window.__copper = { doc: function () { return (window.__officeForms || window.__officeFormsStub || { doc: '' }).doc; }, where: where, frameBox: frameBox, mark: mark,
+      window.__copper = { doc: function () { return (window.__officeForms || window.__officeFormsStub || { doc: '' }).doc; }, where: where, frameBox: frameBox, frameVisible: frameVisible, mark: mark,
         snapshot: snapshot, find: find, rect: rect, setValue: setValue, select: select, fill: fill, click: click, hover: hover, focus: focus, submit: submit, key: key, drag: drag, drop: drop, draggable: draggable, hovered: hovered, watch: watch, changes: changes, scroll: scroll, text: text, findText: findText };
       return true;
     })();

@@ -78,11 +78,43 @@ enum AgentSecrets {
         return byTab[tab]?.count ?? 0
     }
 
-    /// The secrets `tab` holds, long enough to look for — only for the page's
-    /// own masking (`masking`), never returned anywhere else.
+    /// Shared helper: card number formatting variants (raw digits, 4-4-4-4,
+    /// and 15-digit Amex 4-6-5 with space/hyphen/NBSP separators), handling
+    /// cards saved either raw ("4242424242424242") or pre-formatted.
+    static func cardVariants(of secret: String) -> [String] {
+        let stripped = secret.filter { $0.isASCII && $0.isNumber }
+        guard stripped.count >= 12, stripped.count <= 19,
+              secret.allSatisfy({ ($0.isASCII && $0.isNumber) || $0 == " " || $0 == "-" || $0 == "\u{00A0}" })
+        else { return [] }
+        var out: [String] = [stripped]
+        let g4 = stride(from: 0, to: stripped.count, by: 4).map { start -> String in
+            let a = stripped.index(stripped.startIndex, offsetBy: start)
+            let b = stripped.index(a, offsetBy: min(4, stripped.count - start))
+            return String(stripped[a..<b])
+        }
+        for sep in [" ", "-", "\u{00A0}"] { out.append(g4.joined(separator: sep)) }
+        if stripped.count == 15 {
+            let a = stripped.prefix(4)
+            let b = stripped.dropFirst(4).prefix(6)
+            let c = stripped.suffix(5)
+            for sep in [" ", "-", "\u{00A0}"] { out.append("\(a)\(sep)\(b)\(sep)\(c)") }
+        }
+        return out
+    }
+
+    /// The secrets `tab` holds, including normalized card variants and 3+ digit
+    /// codes — only for the page's own masking (`masking`), never returned.
     fileprivate static func held(_ tab: UUID) -> [String] {
         lock.lock(); defer { lock.unlock() }
-        return (byTab[tab] ?? []).filter { $0.count >= shortest }
+        var out: [String] = []
+        func add(_ v: String) { if !v.isEmpty, !out.contains(v) { out.append(v) } }
+        for s in byTab[tab] ?? [] {
+            let digits = s.allSatisfy { $0.isASCII && $0.isNumber }
+            guard s.count >= (digits ? shortestDigits : shortest) else { continue }
+            add(s)
+            for v in cardVariants(of: s) { add(v) }
+        }
+        return out
     }
 
     /// Whether any live tab holds a secret: the fast path for every answer.
@@ -189,16 +221,8 @@ enum AgentSecrets {
             .replacingOccurrences(of: ">", with: "&gt;").replacingOccurrences(of: "\"", with: "&quot;")
             .replacingOccurrences(of: "'", with: "&#39;"))
 
-        // A card number as a page shows it: 4242 4242 4242 4242, 4242-4242-…
-        if secret.count >= 12, secret.count <= 19, secret.allSatisfy({ $0.isASCII && $0.isNumber }) {
-            let groups = stride(from: 0, to: secret.count, by: 4).map { start -> String in
-                let a = secret.index(secret.startIndex, offsetBy: start)
-                let b = secret.index(a, offsetBy: min(4, secret.count - start))
-                return String(secret[a..<b])
-            }
-            add(groups.joined(separator: " "))
-            add(groups.joined(separator: "-"))
-        }
+        // A card number as a page shows it (4-4-4-4, 15-digit Amex 4-6-5, spaces/dashes/NBSP).
+        for v in cardVariants(of: secret) { add(v) }
         return out
     }
 
@@ -295,23 +319,79 @@ extension AgentSecrets {
     /// Copper's own world in the page, where they were filled; the answer is
     /// a count.
     static let maskScript = """
-    const turnOn = !!masking, held = (secrets || []).filter(s => typeof s === 'string' && s.length >= 4);
+    const turnOn = !!masking, held = (secrets || []).filter(s => typeof s === 'string' && (/^\\d+$/.test(s) ? s.length >= 3 : s.length >= 4));
     const kept = window.__copperMasked || (window.__copperMasked = []);
-    if (!turnOn) { for (const [el, prop, value, priority] of kept.splice(0)) { try { el.style.setProperty(prop, value, priority); } catch (e) {} } return 0; }
-    const has = s => !!s && held.some(x => String(s).includes(x));
+    if (!turnOn) { for (const [el, prop, value, priority] of kept.splice(0).reverse()) { try { el.style.setProperty(prop, value, priority); } catch (e) {} } return 0; }
+    const esc = s => s.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\$&');
+    const normCard = s => String(s).replace(/[\\s\\u00A0\\-]+/g, '');
+    const cardDigits = held.filter(x => /^\\d{12,19}$/.test(x));
+    const digitRes = held.filter(x => /^\\d+$/.test(x)).map(x => new RegExp('(?<![A-Za-z0-9])' + esc(x) + '(?![A-Za-z0-9])'));
+    const plainHeld = held.filter(x => !/^\\d+$/.test(x));
+    const has = s => {
+      if (!s) return false;
+      const str = String(s);
+      if (plainHeld.some(x => str.includes(x))) return true;
+      if (digitRes.some(r => r.test(str))) return true;
+      if (cardDigits.length) {
+        const compact = normCard(str);
+        if (cardDigits.some(x => compact.includes(x))) return true;
+      }
+      return false;
+    };
+    const seenEl = new WeakSet();
     const mask = (el, prop, value) => { kept.push([el, prop, el.style.getPropertyValue(prop), el.style.getPropertyPriority(prop)]); el.style.setProperty(prop, value, 'important'); };
+    const hideTree = el => {
+      if (!el || seenEl.has(el)) return false;
+      seenEl.add(el);
+      mask(el, 'opacity', '0'); mask(el, 'color', 'transparent'); mask(el, 'text-shadow', 'none');
+      return true;
+    };
     const marked = window.__copperSecretFields;
     let n = 0;
     for (const el of document.querySelectorAll('input, textarea')) {
       const type = String(el.type).toLowerCase();
       if (type === 'password' || type === 'hidden') continue;
-      if (has(el.value) || (el.value && marked && marked.has(el))) { mask(el, '-webkit-text-security', 'disc'); mask(el, 'color', 'transparent'); n++; }
+      if (has(el.value) || (el.value && marked && marked.has(el))) {
+        if (!seenEl.has(el)) { seenEl.add(el); mask(el, '-webkit-text-security', 'disc'); mask(el, 'color', 'transparent'); n++; }
+      }
     }
     if (document.body && held.length) {
       const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
       for (let node = walk.nextNode(); node; node = walk.nextNode()) {
         const parent = node.parentElement;
-        if (parent && has(node.textContent)) { mask(parent, 'color', 'transparent'); mask(parent, 'text-shadow', 'none'); n++; }
+        if (parent && has(node.textContent) && hideTree(parent)) n++;
+      }
+      if (cardDigits.length) {
+        const hasCard = s => !!s && cardDigits.some(x => normCard(s).includes(x));
+        // Build unmasked text of an element by skipping any descendant already hidden in seenEl.
+        const unmaskedText = node => {
+          if (node.nodeType === 3) return node.textContent || '';
+          if (node.nodeType !== 1 || seenEl.has(node)) return '';
+          if (node.tagName === 'SCRIPT' || node.tagName === 'STYLE' || node.tagName === 'NOSCRIPT') return '';
+          let out = '';
+          for (let i = 0; i < node.childNodes.length; i++) out += unmaskedText(node.childNodes[i]);
+          return out;
+        };
+        // Bottom-up walk over all elements (including BODY as fallback for direct-child splits):
+        // mask any element whose remaining unmasked text still holds a card number!
+        const skip = new Set(['HTML', 'SCRIPT', 'STYLE', 'NOSCRIPT', 'HEAD']);
+        const all = Array.from(document.body.querySelectorAll('*')).reverse();
+        all.push(document.body);
+        for (const el of all) {
+          if (skip.has(el.tagName) || seenEl.has(el)) continue;
+          const rem = unmaskedText(el);
+          if (rem.length < 12 || !hasCard(rem)) continue;
+          if (el === document.body) {
+            // Direct-child body split: hide every unmasked direct child holding digits of the card.
+            let hidChild = false;
+            for (const ch of Array.from(document.body.children)) {
+              if (!skip.has(ch.tagName) && !seenEl.has(ch) && /\\d/.test(unmaskedText(ch)) && hideTree(ch)) { hidChild = true; n++; }
+            }
+            if (!hidChild && hideTree(document.body)) n++;
+          } else if (hideTree(el)) {
+            n++;
+          }
+        }
       }
     }
     return n;

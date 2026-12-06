@@ -554,7 +554,8 @@ enum SpaceDelete {
     /// screen-recording grant the window picture does not.
     static var describe: [String: Any] {
         guard let alert = asking else { return [:] }
-        return ["message": alert.messageText, "detail": alert.informativeText, "buttons": alert.buttons.map(\.title)]
+        return ["message": alert.messageText, "detail": alert.informativeText, "buttons": alert.buttons.map(\.title),
+                "default": alert.buttons.first { $0.keyEquivalent == "\r" }?.title ?? ""]
     }
 
     /// `bench spaces answer close|move|cancel`: the sheet's button of that
@@ -592,9 +593,11 @@ enum SpaceDelete {
         default: alert.informativeText = "Its \(count) tabs will close."
         }
         if count > 0 {
-            alert.addButton(withTitle: "Close Tabs & Delete").hasDestructiveAction = true
+            let close = alert.addButton(withTitle: "Close Tabs & Delete")
+            close.hasDestructiveAction = true
+            close.keyEquivalent = "" // NSAlert made the first button ↩: one Return closed every tab in the space
             if let neighbour {
-                alert.addButton(withTitle: "Move Tabs to “\(neighbour.title)” & Delete")
+                alert.addButton(withTitle: "Move Tabs to “\(neighbour.title)” & Delete").keyEquivalent = "\r"
             }
         } else {
             alert.addButton(withTitle: "Delete").hasDestructiveAction = true

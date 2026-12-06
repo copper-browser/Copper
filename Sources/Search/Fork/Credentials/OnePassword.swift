@@ -242,7 +242,15 @@ final class OnePassword: ObservableObject {
             return
         }
         if state == .missing { state = mode == nil ? .signedOut : .locked }
-        guard let data = try? await run(["account", "list", "--format", "json"], auth: false, timeout: 15) else { return }
+        let list = ["account", "list", "--format", "json"]
+        // The app's accounts first (see `run`'s `appPath`), unless this Mac signs
+        // in by password or token; a CLI with the integration really off then
+        // falls back to the accounts added to it by hand.
+        let viaApp = mode != .password && mode != .service && OnePasswordCLI.appURL != nil
+        var data: Data?
+        if viaApp { data = try? await run(list, auth: false, appPath: true, timeout: 15) }
+        if data == nil { data = try? await run(list, auth: false, timeout: 15) }
+        guard let data else { return }
         accounts = OnePasswordCLI.objects(in: data).compactMap(Self.account(from:))
     }
 
@@ -259,6 +267,17 @@ final class OnePassword: ObservableObject {
     /// token or service-account token through its environment, the account
     /// through `--account` — and only Copper's; never an argument that holds
     /// a secret. A refusal that means the session has ended locks the vault.
+    ///
+    /// A call that goes through the 1Password app (`appPath`, or any call in
+    /// app mode) tells `op` so with `OP_BIOMETRIC_UNLOCK_ENABLED`. Left to
+    /// itself, `op` learns whether the integration is on by reading the app's
+    /// settings file in 1Password's group container, and macOS attributes that
+    /// read to Copper: once Copper's signature no longer matches the one its
+    /// "data from other apps" decision was made for (a new signing team does
+    /// it), the read is denied without a prompt, `op` decides the integration
+    /// is off and answers "No accounts configured" — with the setting on.
+    /// Saying so up front skips the file; `op` asks the app directly, and an
+    /// integration that really is off still fails as one.
     @discardableResult
     func run(_ args: [String], stdin: Data? = nil, env extra: [String: String] = [:], auth: Bool = true,
              appPath: Bool = false, timeout: TimeInterval = 30) async throws -> Data {
@@ -274,10 +293,12 @@ final class OnePassword: ObservableObject {
                 if let account { arguments += ["--account", account.userID] }
             case .app:
                 if let account { arguments += ["--account", account.userID] }
+                additions["OP_BIOMETRIC_UNLOCK_ENABLED"] = "true"
             case .service:
                 if let serviceToken { additions["OP_SERVICE_ACCOUNT_TOKEN"] = serviceToken }
             }
         }
+        if appPath { additions["OP_BIOMETRIC_UNLOCK_ENABLED"] = "true" }
         let environment = OnePasswordCLI.environment(adding: additions)
         let epoch = sessionEpoch
         let path = executable.path

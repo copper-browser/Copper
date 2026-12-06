@@ -82,6 +82,7 @@ enum SignIn {
             throw Failure(message: "no saved credential for \(host)\(framed)\(await elsewhere(tab, target: target, otp: what == "otp"))")
         }
 
+        let pool = what == "otp" ? permitted.filter(\.hasTOTP) : permitted
         let selected: Credential?
         if let account, !account.isEmpty {
             selected = permitted.first(where: { $0.user == account })
@@ -92,13 +93,15 @@ enum SignIn {
                 }
                 throw Failure(message: "no shared account named \(account) for \(host); saved: \(permitted.map(\.user).joined(separator: ", "))")
             }
-        } else if permitted.count == 1 {
-            selected = permitted[0]
+        } else if pool.count == 1 {
+            selected = pool[0]
+        } else if what == "otp", pool.isEmpty {
+            throw Failure(message: "no one-time code for any shared account on \(host)")
         } else {
-            return ["candidates": permitted.map(\.user), "host": host]
+            return ["candidates": pool.map(\.user), "host": host]
         }
         guard let credential = selected else {
-            return ["candidates": permitted.map(\.user), "host": host]
+            return ["candidates": pool.map(\.user), "host": host]
         }
 
         let submit = (args["submit"] as? Bool) ?? true
@@ -193,7 +196,7 @@ enum SignIn {
     }
 
     @MainActor
-    private static func spot(_ frame: WKFrameInfo) -> Tab.FormTarget? {
+    static func spot(_ frame: WKFrameInfo) -> Tab.FormTarget? {
         guard let host = Tab.bare(frame.securityOrigin.host), let origin = Credentials.origin(of: frame.securityOrigin) else { return nil }
         return Tab.FormTarget(frame: frame, host: host, origin: origin)
     }
@@ -214,6 +217,9 @@ enum SignIn {
             let entry: Tools.Frames.Entry
             do { entry = try Tools.Frames.frame(named: named, in: tab.web) } catch { throw Failure(message: error.localizedDescription) }
             guard let target = spot(entry.info) else { throw Failure(message: "frame \(named) has no address a login could be saved for") }
+            guard await Tools.Frames.isVisible(entry.info, in: tab.web) else {
+                throw Failure(message: "frame \(named) is not visible on the page; refusing to sign in to a hidden or covered frame")
+            }
             return target
         }
         guard let page = tab.pageTarget else { throw Failure(message: "current tab has no host") }
@@ -221,8 +227,11 @@ enum SignIn {
         var owned: [(number: Int, target: Tab.FormTarget)] = []
         // Only frames whose forms script has seen a sign-in or code box: a page of ad frames costs nothing.
         for entry in await Tools.Frames.live(tab.web, where: \.signIn) {
-            guard let target = spot(entry.info), !shared(for: target, account: account).isEmpty,
+            guard let target = spot(entry.info),
+                  await Tools.Frames.isVisible(entry.info, in: tab.web),
                   await has(target, otp: otp, in: tab) else { continue }
+            let matches = shared(for: target, account: account)
+            guard otp ? matches.contains(where: \.hasTOTP) : !matches.isEmpty else { continue }
             owned.append((entry.number, target))
         }
         if owned.count > 1 {
