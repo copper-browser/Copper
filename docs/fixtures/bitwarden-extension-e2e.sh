@@ -61,15 +61,21 @@ until_ext() { # PY-CONDITION TRIES
   for _ in $(seq 1 "${2:-60}"); do s=$(ext); [ "$(j "$s" "$1")" = True ] && { echo "$s"; return 0; }; sleep 1; done
   echo "$s"; return 1
 }
+# Only this world's Copper (other worlds may be running from the same build).
+stop_world() {
+  for p in $(pgrep -f "$root/build/Copper.app" 2>/dev/null); do
+    ps eww -o command= -p "$p" 2>/dev/null | grep -qE "SEARCH_PROBE=$W( |$)" && kill "$p" 2>/dev/null
+  done; true
+}
 cleanup() {
   [ -n "${server:-}" ] && kill "$server" 2>/dev/null
   [ "${KEEP:-0}" = 1 ] && return
-  pkill -f "copper-bw/build/Copper.app.*" 2>/dev/null; true
+  stop_world
 }
 trap cleanup EXIT
 
 # --- a fresh world ---------------------------------------------------------
-pkill -f "$root/build/Copper.app" 2>/dev/null; sleep 2
+stop_world; sleep 2
 rm -rf "$folder"; defaults delete "$suite" >/dev/null 2>&1
 # The world's WebKit stores too (Store.probeStore): extensions' storage (kind 2), pages' (kind 1).
 for kind in 1 2; do

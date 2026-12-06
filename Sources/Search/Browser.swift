@@ -241,7 +241,7 @@ final class Browser: NSObject {
     // MARK: - looking for something on the page
 
     var finding = false
-    var needle = "" { didSet { look(forward: true) } }
+    var needle = "" { didSet { if needle != oldValue { look(forward: true) } } } // Fork (find-keys): ↩ re-sets the same word; looking again then skipped matches
     /// Set when the page doesn't hold what was asked for.
     private(set) var missed = false
     private(set) var findFocus = 0
@@ -260,6 +260,9 @@ final class Browser: NSObject {
         // There is no public way to call off a find, but letting go of the
         // selection is what taking the highlight away amounts to.
         active?.web.evaluateJavaScript("window.getSelection().removeAllRanges()")
+        // Fork (find-focus): the keyboard goes back to the page, or ⎋ left it with the window and Space/arrows did nothing;
+        // not while ⌘L, ⌘K or ⌘T's field is up over it, which keeps the keyboard
+        if !editing, !summoning, !launching, let web = active?.web { web.window?.makeFirstResponder(web) }
     }
 
     func look(forward: Bool) {
@@ -2378,9 +2381,13 @@ final class Browser: NSObject {
     func take(_ offer: OmniboxSuggestion) {
         if launching { Launcher.shared.take(offer, in: self); return }
         summoning = false
+        // Fork (cmdk-click): a click does what ↩ does (submit) — another space's tab is switched to and a
+        // command row runs; both used to load their address (copper://command/…) into the tab you were on
         if let id = offer.tab, let tab = tabs.first(where: { $0.id == id }) {
             select(tab)
-        } else if !SearchEngines.run(offer.url, in: self) { // Fork (omnibox): a sum's row copies, not opens
+        } else if let id = offer.tab, Spaces.shared.reveal(id, in: self) {
+            // switched to it, in its own space
+        } else if !CommandBar.run(offer.url, in: self) { // Fork (omnibox): a sum's row copies, not opens
             (active ?? tabs.first)?.go(to: offer.url)
         }
         editing = false

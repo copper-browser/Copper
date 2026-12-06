@@ -896,6 +896,7 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
       function hasFields(group) {
         var controls = document.querySelectorAll('input, select, textarea');
         for (var i = 0; i < controls.length; i++) {
+          if (!visible(controls[i])) continue;
           var info = classify(controls[i]);
           if (info && info.group === group) return true;
         }
@@ -907,6 +908,7 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
         var seen = {};
         var result = [];
         for (var i = 0; i < controls.length; i++) {
+          if (!visible(controls[i])) continue;
           var info = classify(controls[i]);
           if (info && !seen[info.kind]) {
             seen[info.kind] = true;
@@ -994,13 +996,35 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
         return 'ok';
       }
 
+      // The caret's name box, or else the page's only shown one (two, say a
+      // newsletter box beside the sign-in, and nothing is guessed).
+      function fillName(user) {
+        function named(el) {
+          var field = classifyCore(el);
+          return !!field && (field.kind === 'username' || field.kind === 'email') &&
+            (!el.checkVisibility || el.checkVisibility({ opacityProperty: true, visibilityProperty: true }));
+        }
+        var box = document.activeElement;
+        if (!named(box)) {
+          var shown = [].filter.call(document.querySelectorAll('input'), named);
+          box = shown.length === 1 ? shown[0] : null;
+        }
+        if (!box) return false;
+        put(box, user);
+        return true;
+      }
+
       window.__officeForms = {
         doc: doc,
         unsaved: unsaved,
         fill: function (user, password) {
           var both = pair();
-          if (!both) return false;
-          if (both.user && !both.user.value) put(both.user, user);
+          // A sign-in that asks for the name first (Google, Slack, Microsoft): no
+          // password box yet, so the name goes in alone; the list comes back on
+          // the password page (copper-linux's fillName).
+          if (!both) return fillName(user);
+          // A prefix typed to narrow the list, or another account picked before, gives way.
+          if (both.user && (!both.user.value || !sameAccount(both.user.value, user))) put(both.user, user);
           hide(both.pass);
           put(both.pass, password);
           return true;
@@ -1032,7 +1056,7 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
           put(box, code);
           return true;
         },
-        hasOTP: function () { return !!otpField(); },
+        hasOTP: function () { return !!(splitOTPFields() || otpField()); },
         plainOTP: plainOTP,
         caret: function () { caret(); },
         // Whether there is still a sign-in on the page. Asked after a

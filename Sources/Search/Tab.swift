@@ -997,10 +997,11 @@ final class Tab: ObservableObject, Identifiable {
         }
     }
 
-    func fieldsPresent() async -> [FieldKind] {
+    func fieldsPresent(at target: FormTarget? = nil) async -> [FieldKind] {
         await withCheckedContinuation { (continuation: CheckedContinuation<[FieldKind], Never>) in
             forms(
-                "(window.__officeForms && window.__officeForms.fieldsPresent()) || []"
+                "(window.__officeForms && window.__officeForms.fieldsPresent()) || []",
+                at: target
             ) { result in
                 let raw = result as? [String] ?? []
                 continuation.resume(returning: raw.compactMap(FieldKind.init(rawValue:)))

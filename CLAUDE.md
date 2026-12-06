@@ -4,4 +4,4 @@ The canvas pin check and hourly bump, the 6-hourly upstream sync and the signed 
 
 ## Making a change
 
-Every change follows [docs/pipeline.md](docs/pipeline.md): one ask per PR, your own worktree, ≤500 changed lines, a test or bench for new logic, a second-agent review, a CHANGELOG line. `tools/pr-audit.py <PR>` checks it (CI: `pr-audit`).
+Every change follows [docs/pipeline.md](docs/pipeline.md) (from T3 Code's way of working): one problem per PR, your own worktree, ≤500 changed lines, a Verification section with real evidence, review findings fixed, a CHANGELOG line. `tools/pr-audit.py <PR>` checks it (CI: `pr-audit`).

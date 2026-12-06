@@ -109,7 +109,7 @@
     ./bench updates whatsnew [launch PREVIOUS|show [VERSION] [NOTES…]|close|reset]
                                        the card after an update: what it shows; a launch as if PREVIOUS ran
                                        last; forced up; put away; forget the last version seen
-    ./bench downloads [open|close|cancel ID|retry ID|clear|start URL]
+    ./bench downloads [open|close|cancel ID|retry ID|clear|start URL]   clear = the popover's Clear (rows + kept list)
     ./bench render bitwarden|onepassword[-app|-password|-service|-dark]|managers[-dark]|picker|picker-live|agent|agent-dark|drive|hands|hands-dark|pill|pill-dark PATH [HOST]
                                        one card drawn to a PNG on its own, no window brought forward
                                        (picker: the account list for HOST, default localhost)
@@ -497,7 +497,7 @@
                                        later, off the main thread: `summon TEXT` and look again for it)
     ./bench bar TEXT --type [--every S] [--settle S]
                                        ⌘K, then TEXT a letter every S seconds (0.08): the same meter as newtab --type
-    ./bench summon [TEXT] [--keys KEYS]
+    ./bench summon [TEXT] [--keys KEYS] [--click N]
                                        ⌘K left open on TEXT (for `window`), its rows by section; with --keys and
                                        the bar already up on TEXT, KEYS pressed in its field (⇥ ⇧⇥ ↑ ↓ → ↩ ⎋),
                                        each step and the answer saying whether the bar is still up (summoning)
@@ -677,6 +677,11 @@ def main(argv):
             at = args.index("--keys")
             if at + 1 >= len(args): sys.exit("usage: bench summon [TEXT] [--keys KEYS]")
             request["keys"] = args[at + 1]
+            args = args[:at] + args[at + 2:]
+        if "--click" in args:
+            at = args.index("--click")
+            if at + 1 >= len(args): sys.exit("usage: bench summon [TEXT] [--click N]")
+            request["click"] = int(args[at + 1])
             args = args[:at] + args[at + 2:]
         request["text"] = args[0] if args else ""
     elif verb == "tabs":

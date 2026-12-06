@@ -76,7 +76,7 @@ struct DownloadsDoor: View {
         .onHover { hovering = $0 }
         .help(help)
         .popover(isPresented: downloads.door(in: browser), arrowEdge: arrowEdge) {
-            DownloadsPopover(browser: browser, downloads: downloads)
+            DownloadsPopover(browser: browser, downloads: downloads, loot: browser.loot)
         }
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { downloads.doorSpot = $0 }
         .animation(Motion.quick, value: hovering)
@@ -122,17 +122,18 @@ private struct DownloadRing: View {
 struct DownloadsPopover: View {
     let browser: Browser
     @ObservedObject var downloads: Downloads
+    @ObservedObject var loot: Loot
 
     private var session: [Downloads.Item] { downloads.shown }
 
     private var older: [Keep] {
         let paths = Set(session.compactMap { $0.file?.path })
-        return browser.loot.kept.filter { !paths.contains($0.path) }
+        return loot.kept.filter { !paths.contains($0.path) }
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if session.isEmpty && browser.loot.kept.isEmpty {
+            if session.isEmpty && loot.kept.isEmpty {
                 EmptyState("arrow.down.circle", "No downloads yet", "Files you download show up here.") // Fork (ui-system)
             } else {
                 let rows = Array(session.prefix(8))
@@ -159,8 +160,9 @@ struct DownloadsPopover: View {
                 .font(.system(size: 12, weight: .medium)) // Fork (polish r5): 12 pt, the footer's one primary
                 .foregroundStyle(Palette.ink)
                 Spacer(minLength: 0)
-                if hasFinished {
-                    Button("Clear") { downloads.clearFinished() }
+                if hasFinished || !loot.kept.isEmpty {
+                    // Fork (downloads-clear): the kept list too, as Show All's Clear list does, or the rows came back
+                    Button("Clear") { downloads.clearList(loot) }
                         .buttonStyle(.plain)
                         .font(.system(size: 12))
                         .foregroundStyle(Palette.muted)

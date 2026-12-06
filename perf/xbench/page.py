@@ -356,7 +356,7 @@ def main_html(bench, agents):
   <div class="wrap page-head">
     <span class="kicker">Benchmarks</span>
     <h1>Copper, timed against the browsers you’d use instead.</h1>
-    <p class="lead">Copper, Safari, Chrome and Ardia on the same Mac mini, launched and loaded by one harness that reads every browser from the outside{agents_lead}. Every figure is a median with its range and run count, and the rows Copper loses stay on the page.</p>
+    <p class="lead">Copper, Safari, Chrome and Ardia on the same Mac mini, launched and loaded by one harness that reads every browser from the outside{agents_lead}. Every figure is a median with its range and run count, and the rows Copper loses stay on the page. The home page’s cards come from <a href="#polar">an earlier run against Polar</a>, another agent browser.</p>
     <p class="facts small muted">{esc(m["model"])} · {esc(m["chip"])} · {esc(m["ram"])} · macOS {esc(m["macOS"])}<br>{versions}<br>{esc(span_words(bench)[0].upper() + span_words(bench)[1:])}.{so_far} <span class="star" aria-hidden="true">★</span> marks each row’s best median; overlapping ranges mean it’s close.</p>
   </div>{"".join(groups)}{lost_html}{agents_section(agents)}{polar_section()}{method_section(bench, names)}
 </main>"""

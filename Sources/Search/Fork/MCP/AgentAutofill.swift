@@ -11,19 +11,19 @@ enum AgentAutofill {
 
     @MainActor
     static func run(_ args: [String: Any], in browser: Browser, source: Source) async throws -> [String: Any] {
+        // Fork (ardia profiles): the vault items of the agent tab's own profile.
+        if Profiles.bound == nil, let tab = AgentTabs.target(in: browser) {
+            return try await Profiles.$bound.withValue(Profiles.key(Profiles.of(tab))) { try await run(args, in: browser, source: source) }
+        }
         guard let tab = AgentTabs.target(in: browser) else { throw Failure(message: AgentTabs.missing()) }
         AgentTabs.prepare(tab)
         guard !tab.shy else { throw Failure(message: "autofill is unavailable in private tabs") }
-        // Fork (form-target): the box with the caret — an embedded frame's
-        // when one has it — its frame and origin fixed here, once. Every
-        // read, fill and submit below goes to that frame and only while its
-        // document is still of that origin: a caret that moves or a page that
-        // navigates during an await gets nothing.
-        guard let target = tab.formTarget else { throw Failure(message: "current tab has no host") }
+        let rawKind = (args["kind"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
+        let isNewPassword = ["new-password", "new_password", "newpassword"].contains(rawKind)
+        let target = try await place(args, tab: tab, kind: isNewPassword ? "new-password" : rawKind)
         // Fork (new-password): needs no open vault — a locked one sends the
         // save to the keychain, as the picker's row does.
-        if let raw = args["kind"] as? String,
-           ["new-password", "new_password", "newpassword"].contains(raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()) {
+        if isNewPassword {
             return try await newPassword(args, tab: tab, target: target, in: browser)
         }
         var bitwardenOpen = false
@@ -200,11 +200,81 @@ enum AgentAutofill {
         }
     }
 
+    /// Fork (agent-frames): where an autofill goes — the named `frame`, else
+    /// the page when it holds the fields, else the single live embedded frame
+    /// that holds them (supporting Stripe/Adyen card iframes without letting a
+    /// focus-stealing cross-origin iframe hijack fills). Multiple matching
+    /// frames refuse and ask for `frame:`. The caret never picks a frame.
+    @MainActor
+    static func place(_ args: [String: Any], tab: Tab, kind: String) async throws -> Tab.FormTarget {
+        if let named = (args["frame"] as? String)?.trimmingCharacters(in: .whitespaces), !named.isEmpty {
+            let entry: Tools.Frames.Entry
+            do { entry = try Tools.Frames.frame(named: named, in: tab.web) } catch { throw Failure(message: error.localizedDescription) }
+            guard let target = SignIn.spot(entry.info) else { throw Failure(message: "frame \(named) has no address autofill can target") }
+            guard await Tools.Frames.isVisible(entry.info, in: tab.web) else {
+                throw Failure(message: "frame \(named) is not visible on the page; refusing to autofill into a hidden or covered frame")
+            }
+            return target
+        }
+        guard let page = tab.pageTarget else { throw Failure(message: "current tab has no host") }
+        let group: FieldKind.Group? = kind == "card" ? .card : kind == "identity" ? .identity : nil
+        if let group {
+            // For card/identity: prefer the top page when it holds visible fields
+            // (and for card specifically, when it holds cardNumber or no single
+            // visible iframe holds cardNumber — so a top-page cc-name doesn't shadow
+            // a Stripe/Adyen hosted cc-number iframe!).
+            let pagePresent = await tab.fieldsPresent(at: page)
+            let pageHas = pagePresent.contains(where: { $0.group == group })
+            if pageHas && (group != .card || pagePresent.contains(.cardNumber)) { return page }
+            var found: [(number: Int, target: Tab.FormTarget, hasCardNum: Bool)] = []
+            for entry in await Tools.Frames.live(tab.web) {
+                guard let target = SignIn.spot(entry.info) else { continue }
+                let fp = await tab.fieldsPresent(at: target)
+                guard fp.contains(where: { $0.group == group }) else { continue }
+                // Verify the embedding <iframe> element itself is visible through
+                // its ancestor chain (rejects 0x0, opacity:0, offscreen cross-origin iframes).
+                guard await Tools.Frames.isVisible(entry.info, in: tab.web) else { continue }
+                found.append((entry.number, target, fp.contains(.cardNumber)))
+            }
+            if group == .card {
+                let cardNumFrames = found.filter(\.hasCardNum)
+                if cardNumFrames.count == 1 { return cardNumFrames[0].target }
+                if cardNumFrames.count > 1 {
+                    let list = cardNumFrames.map { "f\($0.number) (\($0.target.origin))" }.joined(separator: ", ")
+                    throw Failure(message: "several embedded frames hold \(kind) fields: \(list) — pass frame to say which")
+                }
+            }
+            if pageHas { return page }
+            if found.count > 1 {
+                let list = found.map { "f\($0.number) (\($0.target.origin))" }.joined(separator: ", ")
+                throw Failure(message: "several embedded frames hold \(kind) fields: \(list) — pass frame to say which")
+            }
+            return found.first?.target ?? page
+        }
+        if kind == "new-password" {
+            if await tab.newPasswordPage(at: page) != nil { return page }
+            var found: [(number: Int, target: Tab.FormTarget)] = []
+            for entry in await Tools.Frames.live(tab.web) {
+                guard let target = SignIn.spot(entry.info), await tab.newPasswordPage(at: target) != nil else { continue }
+                guard await Tools.Frames.isVisible(entry.info, in: tab.web) else { continue }
+                found.append((entry.number, target))
+            }
+            if found.count > 1 {
+                let list = found.map { "f\($0.number) (\($0.target.origin))" }.joined(separator: ", ")
+                throw Failure(message: "several embedded frames hold a new-password form: \(list) — pass frame to say which")
+            }
+            return found.first?.target ?? page
+        }
+        return page
+    }
+
     /// For a refusal: the form's document changed under the call.
     @MainActor
     private static func gone(_ tab: Tab, _ target: Tab.FormTarget) -> String {
-        let now = tab.formTarget
-        guard now?.origin != target.origin || (now?.frame == nil) != (target.frame == nil) else { return "" }
-        return " (the form's document at \(target.origin) changed during the call — nothing was filled; take a fresh browser_snapshot and call again)"
+        if target.frame == nil {
+            guard tab.pageTarget?.origin != target.origin else { return "" }
+            return " (the form's document at \(target.origin) changed during the call — nothing was filled; take a fresh browser_snapshot and call again)"
+        }
+        return " (if the embedded frame at \(target.origin) navigated during the call, nothing was filled; take a fresh browser_snapshot and call again)"
     }
 }
