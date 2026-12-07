@@ -308,11 +308,28 @@ enum AgentSecrets {
 
     private static func scrub(_ text: String, with needles: [Needle]) -> String {
         var text = text
-        for needle in needles where text.contains(needle.text) {
-            if needle.digits && !needle.exactOTP {
-                text = replaceDigitRun(needle.text, in: text)
-            } else {
-                text = text.replacingOccurrences(of: needle.text, with: placeholder)
+        for needle in needles {
+            if needle.exactOTP && needle.digits {
+                // Scrub contiguous/embedded occurrences AND split-span/multiline echoes
+                // (e.g. browser_snapshot emitting `- text "7"\n  - text "3"...`).
+                if text.contains(needle.text) {
+                    text = text.replacingOccurrences(of: needle.text, with: placeholder)
+                }
+                let chars = Array(needle.text).map { NSRegularExpression.escapedPattern(for: String($0)) }
+                let sep = "(?:[\\s\\u00A0\\-·/]+|\"\\s+-\\s+text\\s+\")"
+                let splitPattern = chars.joined(separator: sep)
+                if let re = try? NSRegularExpression(pattern: splitPattern) {
+                    let range = NSRange(text.startIndex..., in: text)
+                    if re.firstMatch(in: text, range: range) != nil {
+                        text = re.stringByReplacingMatches(in: text, range: range, withTemplate: NSRegularExpression.escapedTemplate(for: placeholder))
+                    }
+                }
+            } else if text.contains(needle.text) {
+                if needle.digits {
+                    text = replaceDigitRun(needle.text, in: text)
+                } else {
+                    text = text.replacingOccurrences(of: needle.text, with: placeholder)
+                }
             }
         }
         return text
