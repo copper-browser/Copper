@@ -194,7 +194,7 @@ final class PinsAwake {
         if let now = Heat.shared.weight(of: tab)?.bytes { tab.weighed = now }
         entry.mb = tab.weighed.map { Int($0 / 1_048_576) }
         entry.dozed = tab.dozed ? true : nil
-        entry.home = tab.home?.absoluteString
+        entry.home = tab.homeGuessed ? nil : tab.home?.absoluteString // a guess stays a guess across launches
     }
 
     /// A pin brought back from the session (Spaces.restore).

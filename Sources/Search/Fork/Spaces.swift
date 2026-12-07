@@ -1569,7 +1569,8 @@ extension Spaces {
         if moved { publishAll(); keep() }
         var seen = Set<String>()
         let extra = pins.filter { tab in
-            guard let url = tab.pending ?? tab.address, url.scheme?.hasPrefix("http") == true else { return false }
+            // A home that is only where an older session left it proves nothing yet.
+            guard !tab.homeGuessed, let url = tab.pending ?? tab.address, url.scheme?.hasPrefix("http") == true else { return false }
             return !seen.insert((tab.home ?? url).absoluteString).inserted
         }
         for tab in extra { cloudClose(tab, browser: browser) }

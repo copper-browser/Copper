@@ -119,9 +119,10 @@ enum CloudApply {
         for exact in [true, false] {
             for item in list where keyFor[item.tab.id] == nil {
                 let s = stem(space: item.space, pinned: item.pinned, url: place(item))
-                let open = (exact ? baseTabs + baseExtra : baseTabs).filter { !used.contains($0.key) && $0.key.hasPrefix(s + "|") }
+                // A guessed home is the site's one pin, never one of its others.
+                let open = (exact && !item.tab.homeGuessed ? baseTabs + baseExtra : baseTabs).filter { !used.contains($0.key) && $0.key.hasPrefix(s + "|") }
                 if !exact, item.pinned, !item.tab.homeGuessed || open.count != 1 || list.filter({ keyFor[$0.tab.id] == nil && $0.pinned
-                    && stem(space: $0.space, pinned: true, url: place($0)) == s }).count != 1 { continue }
+                    && $0.tab.homeGuessed && stem(space: $0.space, pinned: true, url: place($0)) == s }).count != 1 { continue }
                 if let entry = open.first(where: { !exact || $0.url == place(item).absoluteString }) {
                     keyFor[item.tab.id] = entry.key
                     used.insert(entry.key)
@@ -129,10 +130,15 @@ enum CloudApply {
             }
         }
         // A pin from an older session takes the address it was synced at as
-        // where it was pinned; one the base doesn't have is pinned where it is.
+        // where it was pinned; one whose site the base doesn't pin is pinned
+        // where it is. Otherwise it stays a guess until that is clear.
         if base != nil {
             for item in list where item.pinned && item.tab.homeGuessed {
-                item.tab.settle(home: keyFor[item.tab.id].flatMap { baseBy[$0] }.flatMap { URL(string: $0.url) } ?? place(item))
+                if let entry = keyFor[item.tab.id].flatMap({ baseBy[$0] }), let url = URL(string: entry.url) {
+                    item.tab.settle(home: url)
+                } else if !baseTabs.contains(where: { $0.pinned && !used.contains($0.key) && CloudMerge.site($0.url) == CloudMerge.site(place(item).absoluteString) }) {
+                    item.tab.settle(home: place(item))
+                }
             }
         }
         // 3. New ones: the site and the address.
@@ -151,7 +157,7 @@ enum CloudApply {
             if let was = baseBy[key] {
                 return CloudDocs.KeptTab(key: key, space: item.space, url: was.url, title: was.title, pinned: item.pinned, pin: item.tab.pin ?? was.pin, group: group)
             }
-            return CloudDocs.KeptTab(key: key, space: item.space, url: item.url.absoluteString,
+            return CloudDocs.KeptTab(key: key, space: item.space, url: place(item).absoluteString,
                                      title: item.tab.title, pinned: item.pinned, pin: item.tab.pin, group: group)
         }
         // Sorted, not in row order: dragging a pin along the row is this
