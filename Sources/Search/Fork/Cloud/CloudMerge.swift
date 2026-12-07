@@ -200,6 +200,7 @@ enum CloudMerge {
         var tabs = oneSavedPerAddress(onePinPerSite(merged, prefer: Set(server.tabs.filter(\.pinned).map(\.key))))
         // Other pins: an older build's document has none to say (nil), so
         // this Mac's stand; a pin the site's one-pin rule folded away joins them.
+        // shortcut: an older build's write turns a removed last other pin ([]) back into nil, so a device offline across it sends that pin again; gone once every device (Mac, Windows, Linux) reads `extra`.
         let extra = extras(list(base: base?.extra, local: local.extra ?? [], server: server.extra ?? local.extra ?? []) { $0.key }
             .filter { alive.contains($0.space) }, folded: merged, kept: tabs)
         // A server document without folders is an older build's: its blank
@@ -226,9 +227,12 @@ enum CloudMerge {
     static func intended(_ local: CloudDocs.Spaces, base: CloudDocs.Spaces?, tabs: Set<String>, folders: Set<UUID>) -> CloudDocs.Spaces {
         guard let base else { return local }
         var out = local
-        let baseBy = Dictionary(base.tabs.map { ($0.key, $0) }, uniquingKeysWith: { a, _ in a })
+        let baseBy = Dictionary((base.tabs + (base.extra ?? [])).map { ($0.key, $0) }, uniquingKeysWith: { a, _ in a })
         for i in out.tabs.indices where !tabs.contains(out.tabs[i].key) {
             if let was = baseBy[out.tabs[i].key] { out.tabs[i].group = was.group }
+        }
+        for i in (out.extra ?? []).indices where !tabs.contains(out.extra![i].key) {
+            if let was = baseBy[out.extra![i].key] { out.extra![i].group = was.group }
         }
         // Only into spaces still here: a space deleted here takes its tabs.
         let here = Set(out.tabs.map(\.key)), alive = Set(out.spaces.map(\.id))
@@ -264,11 +268,13 @@ enum CloudMerge {
     static let brake = 10
 
     static func losses(from was: CloudDocs.Spaces, to now: CloudDocs.Spaces) -> Losses {
-        let nowBy = Dictionary(now.tabs.map { ($0.key, $0) }, uniquingKeysWith: { a, _ in a })
+        // A site's other pins count too, moving between `tabs` and `extra` is
+        // no loss, and a document without them (an older build's) drops none.
+        let nowBy = Dictionary((now.tabs + (now.extra ?? [])).map { ($0.key, $0) }, uniquingKeysWith: { a, _ in a })
         // A copy folded away (oneSavedPerAddress) takes nothing: its address is still kept.
         let still = Set(now.tabs.filter { !$0.pinned }.map { "\($0.space.uuidString)|\($0.url)" })
         var out = Losses()
-        for tab in was.tabs {
+        for tab in was.tabs + (now.extra == nil ? [] : was.extra ?? []) {
             guard let after = nowBy[tab.key] else {
                 if tab.pinned || tab.group != nil || !still.contains("\(tab.space.uuidString)|\(tab.url)") { out.removed.append(tab.key) }
                 continue
@@ -277,7 +283,7 @@ enum CloudMerge {
         }
         // A document without folders (an older build's) drops none.
         if let before = was.groups, let after = now.groups {
-            let kept = Set(after.map(\.id)), held = Set(was.tabs.compactMap(\.group))
+            let kept = Set(after.map(\.id)), held = Set((was.tabs + (was.extra ?? [])).compactMap(\.group))
             out.folders = before.map(\.id).filter { !kept.contains($0) && held.contains($0) }
         }
         return out
@@ -320,6 +326,12 @@ enum CloudMerge {
             let old = doc.tabs[i].space.uuidString.lowercased()
             doc.tabs[i].space = to
             if doc.tabs[i].key.hasPrefix(old) { doc.tabs[i].key = to.uuidString.lowercased() + doc.tabs[i].key.dropFirst(old.count) }
+        }
+        for i in (doc.extra ?? []).indices {
+            guard let to = map[doc.extra![i].space] else { continue }
+            let old = doc.extra![i].space.uuidString.lowercased()
+            doc.extra![i].space = to
+            if doc.extra![i].key.hasPrefix(old) { doc.extra![i].key = to.uuidString.lowercased() + doc.extra![i].key.dropFirst(old.count) }
         }
         return doc
     }

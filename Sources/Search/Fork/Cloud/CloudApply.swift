@@ -71,13 +71,13 @@ enum CloudApply {
         let pinned = tab.pin != nil
         guard let space = pinned ? Spaces.shared.all.first?.id : Spaces.shared.spaceID(of: tab),
               let url = keptURL(of: tab, saved: Sections.shared.isSaved(tab)) else { return nil }
-        let s = stem(space: space, pinned: pinned, url: url)
+        let s = stem(space: space, pinned: pinned, url: pinned ? tab.home ?? url : url)
         let at = (pinned ? tab.home ?? url : url).absoluteString
         let entries = base().map { $0.tabs + ($0.extra ?? []) }?.filter { $0.key.hasPrefix(s + "|") } ?? []
         if let exact = entries.first(where: { $0.url == at }) { return exact.key }
-        // By site only when nothing else could be meant: one entry, and for a
-        // pin no other pin here on the site (it may be the site's other pin).
-        guard entries.count == 1, !pinned || kept().filter({ $0.pinned && CloudMerge.site($0.url.absoluteString) == CloudMerge.site(at) }).count == 1 else { return nil }
+        // By site only for a Saved tab or a pin from an older session, and only
+        // when nothing else could be meant: one entry, no other pin here on it.
+        guard entries.count == 1, !pinned || tab.homeGuessed && kept().filter({ $0.pinned && CloudMerge.site(($0.tab.home ?? $0.url).absoluteString) == CloudMerge.site(at) }).count == 1 else { return nil }
         return entries[0].key
     }
 
@@ -110,27 +110,37 @@ enum CloudApply {
                 used.insert(key)
             }
         }
-        // 2. The base's entries: same address first (a pin's, where it was
-        // pinned; a site's other pins too), then same site (its one pin).
+        // 2. The base's entries: same address first — a pin's is where it was
+        // pinned, never where it has browsed — then, for a Saved tab or a pin
+        // from a session before homes were kept, same site, when the site
+        // leaves no doubt for a pin (one entry, one such pin).
         let baseTabs = base?.tabs ?? [], baseExtra = base?.extra ?? []
+        func place(_ item: Kept) -> URL { item.pinned ? item.tab.home ?? item.url : item.url }
         for exact in [true, false] {
             for item in list where keyFor[item.tab.id] == nil {
-                let s = stem(space: item.space, pinned: item.pinned, url: item.url)
-                let at = (item.pinned ? item.tab.home ?? item.url : item.url).absoluteString
-                if let entry = (exact ? baseTabs + baseExtra : baseTabs).first(where: { entry in
-                    !used.contains(entry.key) && entry.key.hasPrefix(s + "|")
-                        && (!exact || entry.url == at || entry.url == item.url.absoluteString)
-                }) {
+                let s = stem(space: item.space, pinned: item.pinned, url: place(item))
+                let open = (exact ? baseTabs + baseExtra : baseTabs).filter { !used.contains($0.key) && $0.key.hasPrefix(s + "|") }
+                if !exact, item.pinned, !item.tab.homeGuessed || open.count != 1 || list.filter({ keyFor[$0.tab.id] == nil && $0.pinned
+                    && stem(space: $0.space, pinned: true, url: place($0)) == s }).count != 1 { continue }
+                if let entry = open.first(where: { !exact || $0.url == place(item).absoluteString }) {
                     keyFor[item.tab.id] = entry.key
                     used.insert(entry.key)
                 }
             }
         }
+        // A pin from an older session takes the address it was synced at as
+        // where it was pinned; one the base doesn't have is pinned where it is.
+        if base != nil {
+            for item in list where item.pinned && item.tab.homeGuessed {
+                item.tab.settle(home: keyFor[item.tab.id].flatMap { baseBy[$0] }.flatMap { URL(string: $0.url) } ?? place(item))
+            }
+        }
         // 3. New ones: the site and the address.
         for item in list where keyFor[item.tab.id] == nil {
-            var key = stem(space: item.space, pinned: item.pinned, url: item.url) + "|" + item.url.absoluteString
+            let url = place(item)
+            var key = stem(space: item.space, pinned: item.pinned, url: url) + "|" + url.absoluteString
             var n = 2
-            while used.contains(key) { key = stem(space: item.space, pinned: item.pinned, url: item.url) + "|\(item.url.absoluteString)#\(n)"; n += 1 }
+            while used.contains(key) { key = stem(space: item.space, pinned: item.pinned, url: url) + "|\(url.absoluteString)#\(n)"; n += 1 }
             keyFor[item.tab.id] = key
             used.insert(key)
         }
@@ -273,10 +283,11 @@ enum CloudApply {
     /// the site's other pins (`others`), never one not synced yet (it is
     /// another pin). False: it is new here, and opens.
     private static func adopt(_ entry: CloudDocs.KeptTab, docKeys: Set<String>, others: Set<String>, synced: Set<String>) -> Bool {
-        let pins = kept().filter { $0.pinned && CloudMerge.site($0.url.absoluteString) == CloudMerge.site(entry.url) }
+        let pins = kept().filter { $0.pinned && CloudMerge.site(($0.tab.home ?? $0.url).absoluteString) == CloudMerge.site(entry.url) }
         let free = { (tab: Tab) in tabKeys[tab.id].map { !docKeys.contains($0) && !others.contains($0) } ?? true }
+        // Pinned at its address: it, whatever it was filed as here.
         if let same = pins.first(where: { ($0.tab.home ?? $0.url).absoluteString == entry.url }) {
-            if free(same.tab) { tabKeys[same.tab.id] = entry.key }
+            if tabKeys[same.tab.id].map({ !docKeys.contains($0) }) ?? true { tabKeys[same.tab.id] = entry.key }
             return true
         }
         guard let rekeyed = pins.first(where: { free($0.tab) && tabKeys[$0.tab.id].map(synced.contains) == true }) else { return false }
