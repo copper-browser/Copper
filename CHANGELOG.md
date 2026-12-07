@@ -11,6 +11,8 @@ in [ROADMAP.md](ROADMAP.md).
 
 ## Unreleased
 
+- **Normalize snake/camelCase OTP names, check `<label>`/`<fieldset>` on split boxes, and mask middle-dot/slash + repeat-digit split OTP echoes.** `Forms.swift` normalizes identifiers so `otp_code` and `mfaCode` match while labelled split postal-code boxes are rejected; `AgentSecrets` scrubs deduplicated repeat-digit split-span snapshots (`112233`) and masks middle-dot (`·`) and slash (`/`) OTP echoes in screenshots. (`swift test --filter AgentSecrets`)
+
 - **Avoid hot-path layout reads in `plainOTP()`, exclude split postal-code boxes, and scrub multi-line split-span OTP echoes.** Moved `visible(input)` after cheap attribute/maxlength checks in `Forms.swift`, applied non-OTP exclusions to `splitOTPFields()`, and scrubbed multi-line `- text "d"` split-span OTP echoes in `AgentSecrets.scrub`. (`swift test --filter AgentSecrets`)
 
 - **Strict `SIGN_IN_OTP` gating & embedded/split OTP echo redaction.** Tightened `Forms.swift` `otpField()` so postal-code, promo/coupon-code, and card-code inputs are never classified as OTP fields; required a unique TOTP-enabled shared account before offering `SIGN_IN_OTP`; and extended `AgentSecrets` to scrub and screenshot-mask embedded (`x123456y`) and split-span (`1 2 3 4 5 6`) OTP echoes. (`swift test --filter AgentSecrets`)
