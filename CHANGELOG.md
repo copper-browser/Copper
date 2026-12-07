@@ -11,6 +11,7 @@ in [ROADMAP.md](ROADMAP.md).
 
 ## Unreleased
 
+- **A Mac joining Copper Cloud keeps your other pins in their folders.** When a Mac signed in with its own copy of a second pin on a site (pinned at the same page), its unfiled copy could replace the account's and unfile it on every device. The account's copy now stays. (`swift test --filter SavedTabs`.)
 - **Check bounded enclosing-group text for split OTP exclusion & preserve snapshot newlines.** `isRejectedOTPContainer` in `Forms.swift` inspects short enclosing-group text up to depth 2 (≤160 chars) so `<div>Postal code<div>six inputs</div></div>` and `<div>Coupon code<div>six inputs</div></div>` are rejected; `AgentSecrets.scrub` uses `.anchorsMatchLines` to preserve preceding snapshot newlines. (`swift test --filter AgentSecrets`)
 
 - **Exact-length 6–8 split OTPs, ancestor-group postal exclusion, uppercase `2FA`/`OTPCode` normalization, and low-entropy repeat-digit OTP scrubbing.** `Forms.swift` requires 6–8 boxes with exact code-length match in `fillOTP`, walks enclosing group ancestors in `isRejectedOTPContainer`, and preserves uppercase `2FA` + acronym camelCase (`OTPCode`) in `normLabel`; `AgentSecrets.scrub` handles any grouped separator plus 1- and 2-run deduplicated split-span snapshots (`111111`, `111222`). (`swift test --filter AgentSecrets`)

@@ -169,10 +169,13 @@ enum CloudMerge {
 
     /// A site's other pins, after `onePinPerSite` kept one: `extra`, plus any
     /// pin it folded away, minus copies (an address `kept` already pins).
-    static func extras(_ extra: [CloudDocs.KeptTab], folded: [CloudDocs.KeptTab], kept: [CloudDocs.KeptTab]) -> [CloudDocs.KeptTab] {
+    /// `prefer`: keys whose copy stays at their address (the server's, so a
+    /// joining Mac's copy never replaces the account's pin and its folder).
+    static func extras(_ extra: [CloudDocs.KeptTab], folded: [CloudDocs.KeptTab], kept: [CloudDocs.KeptTab], prefer: Set<String> = []) -> [CloudDocs.KeptTab] {
         let keys = Set(kept.map(\.key))
         var seen = Set(kept.filter(\.pinned).map(\.url))
-        return (extra + folded).sorted { $0.key < $1.key }.filter { $0.pinned && !keys.contains($0.key) && seen.insert($0.url).inserted }
+        func rank(_ tab: CloudDocs.KeptTab) -> (Int, String) { (prefer.contains(tab.key) ? 0 : 1, tab.key) }
+        return (extra + folded).sorted { rank($0) < rank($1) }.filter { $0.pinned && !keys.contains($0.key) && seen.insert($0.url).inserted }
     }
 
     /// One Saved tab per address in a space, unless it is filed: an unfiled
@@ -202,7 +205,7 @@ enum CloudMerge {
         // this Mac's stand; a pin the site's one-pin rule folded away joins them.
         // shortcut: an older build's write turns a removed last other pin ([]) back into nil, so a device offline across it sends that pin again; gone once every device (Mac, Windows, Linux) reads `extra`.
         let extra = extras(list(base: base?.extra, local: local.extra ?? [], server: server.extra ?? local.extra ?? []) { $0.key }
-            .filter { alive.contains($0.space) }, folded: merged, kept: tabs)
+            .filter { alive.contains($0.space) }, folded: merged, kept: tabs, prefer: Set((server.tabs + (server.extra ?? [])).map(\.key)))
         // A server document without folders is an older build's: its blank
         // `group`s say nothing, so each tab stays filed where it is here.
         if server.groups == nil, local.groups != nil {
