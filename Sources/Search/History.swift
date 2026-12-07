@@ -110,6 +110,7 @@ final class History: ObservableObject {
         let key = Address.pretty(url).lowercased()
         guard !key.isEmpty else { return }
         let before = generation
+        var touched = [key]
 
         // Reading a deep page is also, in the way that matters here, another
         // visit to the site. Without this, typing three letters offers the
@@ -117,6 +118,7 @@ final class History: ObservableObject {
         // and nobody types a domain meaning to land halfway down it.
         if let host = url.host(), key.contains("/") {
             let root = (host.hasPrefix("www.") ? String(host.dropFirst(4)) : host).lowercased()
+            touched.append(root)
             var home = visits[root] ?? Visit(
                 url: "https://" + root + "/", key: root, title: "", count: 0, last: Date(), profiles: profile.map { [$0] }
             )
@@ -143,7 +145,7 @@ final class History: ObservableObject {
                 profiles: profile.map { [$0] }
             )
         }
-        fold([key, url.host().map { ($0.hasPrefix("www.") ? String($0.dropFirst(4)) : $0).lowercased() } ?? key], since: before)
+        fold(touched, since: before)
         save()
     }
 
@@ -241,14 +243,19 @@ final class History: ObservableObject {
         if let lately, lately.generation == generation, lately.limit == limit, lately.viewer == viewer { return lately.traces }
         var kept: [Trace] = []
         for visit in visits.values where !(visit.title.isEmpty && !visit.key.contains("/")) && visit.seen(by: viewer) {
-            if kept.count == limit, let oldest = kept.last, visit.last <= oldest.last { continue }
+            if kept.count == limit, let oldest = kept.last, !History.above(visit.last, visit.key, oldest) { continue }
             guard let url = URL(string: visit.url) else { continue }
             let trace = Trace(key: visit.key, title: visit.title, url: url, last: visit.last, count: visit.count)
-            kept.insert(trace, at: kept.firstIndex { $0.last < trace.last } ?? kept.endIndex)
+            kept.insert(trace, at: kept.firstIndex { History.above(trace.last, trace.key, $0) } ?? kept.endIndex)
             if kept.count > limit { kept.removeLast() }
         }
         lately = (generation, limit, viewer, kept)
         return kept
+    }
+
+    /// `recent`'s order: newest first, the key settling a tie (`fold` keeps the same).
+    private static func above(_ last: Date, _ key: String, _ trace: Trace) -> Bool {
+        last != trace.last ? last > trace.last : key < trace.key
     }
 
     /// Fork (perf): places just visited or retitled, put into `recent`'s
@@ -258,15 +265,18 @@ final class History: ObservableObject {
     private func fold(_ keys: [String], since before: Int) {
         guard var now = lately, now.generation == before else { return }
         for key in Set(keys) {
-            let had = now.traces.count
+            let old = now.traces.first { $0.key == key }
             now.traces.removeAll { $0.key == key }
             guard let visit = visits[key], !(visit.title.isEmpty && !visit.key.contains("/")), visit.seen(by: now.viewer),
                   let url = URL(string: visit.url) else {
-                if now.traces.count < had { lately = nil; return } // one gone: only a full read knows what comes next
+                if old != nil { lately = nil; return } // one gone: only a full read knows what comes next
                 continue
             }
+            // Moved down (a place imported with a later date, visited now): one
+            // not kept may belong above it — only a full read knows.
+            if let old, visit.last < old.last { lately = nil; return }
             let trace = Trace(key: visit.key, title: visit.title, url: url, last: visit.last, count: visit.count)
-            now.traces.insert(trace, at: now.traces.firstIndex { $0.last < trace.last } ?? now.traces.endIndex)
+            now.traces.insert(trace, at: now.traces.firstIndex { History.above(trace.last, trace.key, $0) } ?? now.traces.endIndex)
             if now.traces.count > now.limit { now.traces.removeLast() }
         }
         now.generation = generation
@@ -467,6 +477,8 @@ final class History: ObservableObject {
         }
     }
 
+    private static let writer = DispatchQueue(label: "copper.history.save", qos: .utility)
+
     /// Coalesced: a busy minute of browsing writes the file once, not thirty
     /// times, and never on the main thread.
     private func save() {
@@ -478,7 +490,7 @@ final class History: ObservableObject {
             saving = false
             let now = Date()
             let all = self.visits
-            DispatchQueue.global(qos: .utility).async {
+            History.writer.async { // one at a time, in order: an older save never lands over a newer one
                 // A cap, so the file can't grow without end. What goes is what has
                 // been visited least and longest ago.
                 // Fork (perf): each visit's score once, not twice per comparison;
