@@ -1,7 +1,7 @@
 #!/bin/bash
 # Cross-device sync, two real Macs: a change on one, timed until the other has it.
 # Copper Cloud legs (both ways, deletes, a conflict, a sleeping Mac, offline then
-# back, a new device by pairing code) and, with
+# back, two pins on one site, a new device by pairing code) and, with
 # ICLOUD=1, the same basics through iCloud Drive (docs/icloud-sync.md).
 #
 #   docs/fixtures/sync-devices.sh "<link code of a TEST copper-cloud>"
@@ -109,6 +109,21 @@ A groups assign "$(pin_id A pin-$S)" FA >/dev/null & B groups assign "$(pin_id B
 folder() { "$1" groups | j '",".join(g["name"] for g in d["groups"] if g["tabs"])'; }
 until_ "both Macs agree on the pin's folder" '[ -n "$(folder A)" ] && [ "$(folder A)" = "$(folder B)" ]' 30
 
+echo "== two pins on one site (two accounts): both sync, through a relaunch, and go one at a time"
+count() { "$1" pins | grep -c "$2"; }
+A cloud pin "https://example.org/a-$S" >/dev/null
+until_ "A's second example.org pin → B" "B pins | grep -q example.org/a-$S"
+until_ "A keeps both example.org pins" "[ \"\$(count A example.org/)\" = 2 ]" 5
+sleep 15
+until_ "no copies: B has exactly two example.org pins" "[ \"\$(count B example.org/)\" = 2 ]" 5
+need "A quit" stop "$HA" sdva "$APP_A" keep && launch "$HA" sdva 4631 "$APP_A" keep; sleep 20
+until_ "after A relaunches, still two on each Mac" "[ \"\$(count A example.org/)\" = 2 ] && [ \"\$(count B example.org/)\" = 2 ]" 30
+B unpin "$(pin_id B example.org/a-$S)" >/dev/null
+until_ "B unpins the second, A loses it" "lacks example.org/a-$S A pins"
+until_ "and A keeps the first" "A pins | grep -q example.org/pin-$S" 5
+A cloud pin "https://example.org/a-$S" >/dev/null
+until_ "pinned again on A → B" "B pins | grep -q example.org/a-$S"
+
 echo "== B asleep (SIGSTOP) while A changes things"
 if need "B stopped" sig "$HB" sdvb "$APP_B" STOP; then
   A cloud bookmark "https://example.com/slept-$S" "while B slept" >/dev/null; sleep 20
@@ -142,6 +157,7 @@ launch "$HA" sdvc 4633 "$APP_A"
 C cloud bookmark "https://example.com/c-own-$S" "C's own" >/dev/null
 C cloud pair "$(A cloud pairing-code | j 'd.get("link") or d.get("code")')" >/dev/null
 until_ "C has A's pins" "C pins | grep -q pin-$S"
+until_ "C has both example.org pins" "[ \"\$(count C example.org/)\" = 2 ]" 30
 until_ "C has the bookmarks" "C cloud doc bookmarks | grep -q slept-$S"
 until_ "C's own bookmark reaches A" "A cloud doc bookmarks | grep -q c-own-$S"
 until_ "C took the account's look, not its own default" "a=\$(look A) && [ -n \"\$a\" ] && [ \"\$(look C)\" = \"\$a\" ]" 30

@@ -262,8 +262,8 @@ struct SavedCloseTests {
         #expect(afterCross.tabs.map(\.key) == [kept("closed").key])
     }
 
-    @Test("Pins sync one per site: copies under other keys or spaces fold into the lowest key")
-    func onePinPerSite() {
+    @Test("Pins sync one per address: copies under other keys or spaces fold into the lowest key; another page of a site is another pin")
+    func onePinPerAddress() {
         let casual = Space(name: "Casual"), work = Space(name: "Work")
         func pin(_ space: Space, _ url: String, _ n: String = "") -> CloudDocs.KeptTab {
             let host = URL(string: url)?.host() ?? ""
@@ -273,17 +273,19 @@ struct SavedCloseTests {
         let saved = CloudDocs.KeptTab(key: "\(casual.id.uuidString.lowercased())|saved|x.com|https://x.com/a", space: casual.id,
                                       url: "https://x.com/a", title: "a", pinned: false, pin: nil)
         let x = pin(casual, "https://x.com/home"), y = pin(casual, "https://www.youtube.com/watch?v=1")
+        let other = pin(casual, "https://x.com/u/1")
         let tabs = [pin(work, "https://x.com/home"), x, pin(casual, "https://x.com/home", "#2"), y,
-                    pin(casual, "https://www.youtube.com/watch?v=1", "#3"), saved]
-        let kept = CloudMerge.onePinPerSite(tabs)
+                    pin(casual, "https://www.youtube.com/watch?v=1", "#3"), saved, other]
+        let kept = CloudMerge.onePinPerAddress(tabs)
         let low = [x, pin(work, "https://x.com/home")].map(\.key).min()!
-        #expect(kept.filter(\.pinned).count == 2)
+        #expect(kept.filter(\.pinned).count == 3)
+        #expect(kept.contains(other)) // a second account's page on the same site
         #expect(kept.contains { $0.key == low })
         #expect(kept.contains { $0.key == y.key })
         #expect(kept.contains(saved)) // a Saved row on a pinned site stays
         // The merge folds too, whatever either side sent.
         let doc = CloudDocs.Spaces(spaces: [casual, work], tabs: tabs)
-        #expect(CloudMerge.spaces(base: nil, local: doc, server: doc).tabs.filter(\.pinned).count == 2)
+        #expect(CloudMerge.spaces(base: nil, local: doc, server: doc).tabs.filter(\.pinned).count == 3)
     }
 
     @Test("A launch keeps a pin written only in a row, once, and not the rows' copy of the pins")

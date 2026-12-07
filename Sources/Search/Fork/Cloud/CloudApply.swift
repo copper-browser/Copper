@@ -55,7 +55,9 @@ enum CloudApply {
     /// (Fork/Sections.swift); only taking it out of Saved deletes it.
     static func keptURL(of tab: Tab, saved: Bool) -> URL? {
         guard !tab.shy, !tab.bench, tab.pin != nil || saved,
-              let url = tab.pending ?? tab.address, url.scheme?.hasPrefix("http") == true else { return nil }
+              // A pin is where it was pinned (`home`), wherever it has browsed since:
+              // the same entry across relaunches and sign-in detours.
+              let url = (tab.pin != nil ? tab.home : nil) ?? tab.pending ?? tab.address, url.scheme?.hasPrefix("http") == true else { return nil }
         return url
     }
 
@@ -88,8 +90,8 @@ enum CloudApply {
     /// This Mac's spaces document, as it is here. `base` is the last one
     /// synced: a tab it already had keeps that entry's key, address and title.
     static func live(_ browser: Browser, base: CloudDocs.Spaces?) -> CloudDocs.Spaces {
-        // Pins sync one per site (CloudMerge.onePinPerSite); copies an older
-        // build opened here close before this Mac says what it has.
+        // Pins sync one per address (CloudMerge.onePinPerAddress); copies an
+        // older build opened here close before this Mac says what it has.
         Spaces.shared.cloudFoldPins(browser: browser)
         let list = kept()
         let baseBy = Dictionary((base?.tabs ?? []).map { ($0.key, $0) }, uniquingKeysWith: { a, _ in a })
@@ -105,14 +107,16 @@ enum CloudApply {
                 used.insert(key)
             }
         }
-        // 2. The base's entries: same address first, then same site.
+        // 2. The base's entries: same address first, then same site — for a
+        // pin only when the site leaves no doubt (one entry, one pin left),
+        // so two pins on a site never trade entries.
         for exact in [true, false] {
             for item in list where keyFor[item.tab.id] == nil {
                 let s = stem(space: item.space, pinned: item.pinned, url: item.url)
-                if let entry = base?.tabs.first(where: { entry in
-                    !used.contains(entry.key) && entry.key.hasPrefix(s + "|")
-                        && (!exact || entry.url == item.url.absoluteString)
-                }) {
+                let open = base?.tabs.filter { !used.contains($0.key) && $0.key.hasPrefix(s + "|") } ?? []
+                if !exact, item.pinned, open.count != 1 || list.filter({ keyFor[$0.tab.id] == nil && $0.pinned
+                    && stem(space: $0.space, pinned: true, url: $0.url) == s }).count != 1 { continue }
+                if let entry = open.first(where: { entry in !exact || entry.url == item.url.absoluteString }) {
                     keyFor[item.tab.id] = entry.key
                     used.insert(entry.key)
                 }
@@ -142,7 +146,7 @@ enum CloudApply {
         let folders = Groups.shared.all.map {
             CloudDocs.Folder(id: $0.id, name: $0.name, hue: $0.hue, space: $0.space, slot: $0.slot)
         }
-        return CloudDocs.Spaces(spaces: Spaces.shared.all, tabs: CloudMerge.onePinPerSite(tabs).sorted { $0.key < $1.key }, groups: folders)
+        return CloudDocs.Spaces(spaces: Spaces.shared.all, tabs: CloudMerge.onePinPerAddress(tabs).sorted { $0.key < $1.key }, groups: folders)
     }
 
     /// Make this Mac's spaces the merged document's: spaces added, edited,
@@ -151,7 +155,7 @@ enum CloudApply {
     static func apply(spaces doc: CloudDocs.Spaces, base: CloudDocs.Spaces?, in browser: Browser) {
         guard browser.primary else { return }
         var doc = doc
-        doc.tabs = CloudMerge.oneSavedPerAddress(CloudMerge.onePinPerSite(doc.tabs))
+        doc.tabs = CloudMerge.oneSavedPerAddress(CloudMerge.onePinPerAddress(doc.tabs))
         let shelf = Spaces.shared
         let wanted = Set(doc.spaces.map(\.id))
         // A space this Mac made and never synced, named like one in the
@@ -181,28 +185,34 @@ enum CloudApply {
         // Only ones the base had: a tab kept here since the last sync is new,
         // not deleted, and never closed by a document that hasn't seen it.
         let baseKeys = Set(base?.tabs.map(\.key) ?? [])
-        // A pin whose site the document still pins under another key is not
-        // gone: it takes that key below rather than closing and reopening.
-        let docPinSites = Set(doc.tabs.filter(\.pinned).map { CloudMerge.site($0.url) })
+        // A pin whose address the document still pins under another key is
+        // not gone: it takes that key below rather than closing and reopening.
+        let docPins = Set(doc.tabs.filter(\.pinned).map(\.url))
         for (key, entry) in localKeys where !docKeys.contains(key) && baseKeys.contains(key)
-            && !(entry.pinned && docPinSites.contains(CloudMerge.site(entry.url))) {
+            && !(entry.pinned && docPins.contains(entry.url)) {
             if let id = byKey[key], let tab = live[id] { shelf.cloudClose(tab, browser: browser) }
         }
         // Kept tabs new in the document: open them, asleep.
         for entry in doc.tabs where localKeys[entry.key] == nil {
             guard let url = URL(string: entry.url), url.scheme?.hasPrefix("http") == true else { continue }
-            // A pin for a site already pinned here is that pin under another
-            // key (an older build keyed pins by the space on screen): adopt
-            // the key rather than pin the site a second time.
-            // Never a second pin for a site: it takes the key if it has none
-            // the document still holds.
+            // A pin for an address already pinned here is that pin under
+            // another key (an older build, another Mac's merge): it takes the
+            // key rather than pinning the address twice. A pin this Mac synced
+            // under a key the document dropped is the site's one re-keyed pin
+            // when the site leaves no doubt. Otherwise it is another pin.
             if entry.pinned {
+                let pins = kept().filter(\.pinned)
+                let unclaimed = { (tab: Tab) in tabKeys[tab.id].map { !docKeys.contains($0) } ?? true }
+                if let same = pins.first(where: { $0.url.absoluteString == entry.url }) {
+                    if unclaimed(same.tab) { tabKeys[same.tab.id] = entry.key }
+                    continue
+                }
                 let site = CloudMerge.site(entry.url)
-                let same = kept().filter { $0.pinned && CloudMerge.site($0.url.absoluteString) == site }.map(\.tab)
-                if !same.isEmpty {
-                    if let free = same.first(where: { tab in tabKeys[tab.id].map { !docKeys.contains($0) } ?? true }) {
-                        tabKeys[free.id] = entry.key
-                    }
+                let rekeyed = pins.filter { CloudMerge.site($0.url.absoluteString) == site && unclaimed($0.tab)
+                    && tabKeys[$0.tab.id].map(baseKeys.contains) == true }
+                let incoming = doc.tabs.filter { $0.pinned && localKeys[$0.key] == nil && CloudMerge.site($0.url) == site }
+                if rekeyed.count == 1, incoming.count == 1 {
+                    tabKeys[rekeyed[0].tab.id] = entry.key
                     continue
                 }
             }
