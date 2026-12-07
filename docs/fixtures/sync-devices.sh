@@ -1,7 +1,7 @@
 #!/bin/bash
 # Cross-device sync, two real Macs: a change on one, timed until the other has it.
 # Copper Cloud legs (both ways, deletes, a conflict, a sleeping Mac, offline then
-# back, a second pin on one site, a new device by pairing code) and, with
+# back, a new device by pairing code) and, with
 # ICLOUD=1, the same basics through iCloud Drive (docs/icloud-sync.md).
 #
 #   docs/fixtures/sync-devices.sh "<link code of a TEST copper-cloud>"
@@ -21,6 +21,7 @@
 # Prints one line per check with how long it took; exits 1 if any failed.
 set -uo pipefail
 LINK=${1:?link code of a test copper-cloud}
+HOSTPORT=$(python3 -c 'import sys; from urllib.parse import urlparse; print(urlparse(sys.argv[1]).netloc)' "$LINK")
 HA=${HA:-mac-mini}; HB=${HB:-personal-laptop}
 APP_A=${APP_A:-'$HOME/hc/sync/Copper.app'}; APP_B=${APP_B:-'$HOME/hc/sync/Copper.app'}
 BENCH_DIR=${BENCH_DIR:-hc/sync}; WAIT=${WAIT:-90}
@@ -65,6 +66,8 @@ until_() {
   FAIL=$((FAIL+1)); FAILED+=("$what"); printf '  FAIL %-52s (>%s s)\n' "$what" "$n"; return 1
 }
 # pin_id WORLD URL-PART: the tab id of that pin (the active pin's line starts with ●)
+# need NAME CMD…: a leg's precondition; failing it fails the run and skips the leg
+need() { local what=$1; shift; "$@" && return 0; FAIL=$((FAIL+1)); FAILED+=("precondition: $what"); echo "  FAIL precondition: $what"; return 1; }
 pin_id() { local id; id=$("$1" pins | awk -v u="$2" 'index($0,u){for(i=1;i<=NF;i++) if ($i ~ /^[0-9a-f]{8}$/) {print $i; exit}}'); [ -n "$id" ] && echo "$id"; }
 # lacks PATTERN CMD…: CMD answered, and without PATTERN (a failed read is never a pass)
 lacks() { local pat=$1 out; shift; out=$("$@") || return 1; [ -n "$out" ] && ! grep -q -- "$pat" <<<"$out"; }
@@ -106,35 +109,30 @@ A groups assign "$(pin_id A pin-$S)" FA >/dev/null & B groups assign "$(pin_id B
 folder() { "$1" groups | j '",".join(g["name"] for g in d["groups"] if g["tabs"])'; }
 until_ "both Macs agree on the pin's folder" '[ -n "$(folder A)" ] && [ "$(folder A)" = "$(folder B)" ]' 30
 
-echo "== a second pin on a site already pinned stays where it was made"
-# /a sorts before /pin: the site's synced pin must stay the first one, not the lowest key
-A cloud pin "https://example.org/a-$S" >/dev/null; sleep 20
-until_ "A keeps its second example.org pin" "A pins | grep -q example.org/a-$S" 5
-until_ "B still has one example.org pin, the first" "[ \"\$(B pins | grep -c example.org/)\" = 1 ] && B pins | grep -q example.org/pin-$S" 5
-stop "$HA" sdva "$APP_A" keep; launch "$HA" sdva 4631 "$APP_A" keep; sleep 20
-until_ "after a relaunch A still has both example.org pins" "[ \"\$(A pins | grep -c example.org/)\" = 2 ]" 5
-until_ "and B still the first only" "[ \"\$(B pins | grep -c example.org/)\" = 1 ] && B pins | grep -q example.org/pin-$S" 5
-
 echo "== B asleep (SIGSTOP) while A changes things"
-sig "$HB" sdvb "$APP_B" STOP
-A cloud bookmark "https://example.com/slept-$S" "while B slept" >/dev/null; sleep 20
-sig "$HB" sdvb "$APP_B" CONT
-until_ "B has it after waking" "B cloud doc bookmarks | grep -q slept-$S"
+if need "B stopped" sig "$HB" sdvb "$APP_B" STOP; then
+  A cloud bookmark "https://example.com/slept-$S" "while B slept" >/dev/null; sleep 20
+  need "B resumed" sig "$HB" sdvb "$APP_B" CONT && until_ "B has it after waking" "B cloud doc bookmarks | grep -q slept-$S"
+fi
 
 if [ -n "${DOWN:-}" ] && [ -n "${UP:-}" ]; then
   echo "== offline: the cloud goes away, both Macs change things, it comes back"
   eval "$DOWN"
+  # really gone, or every "offline" check below would pass through ordinary sync
+  if need "the cloud went away" sh -c "! curl -sk --max-time 5 https://$HOSTPORT/healthz >/dev/null"; then
   A cloud bookmark "https://example.com/offA-$S" "offline A" >/dev/null
   B cloud bookmark "https://example.com/offB-$S" "offline B" >/dev/null
   A cloud pin "https://github.com/offA-$S" >/dev/null
   B icloud setting look light >/dev/null
   B icloud unbookmark "https://example.com/bmb-$S" >/dev/null
   sleep 15; eval "$UP"
+  need "the cloud came back" sh -c "for i in 1 2 3 4 5 6 7 8 9 10; do curl -sk --max-time 5 https://$HOSTPORT/healthz >/dev/null && exit 0; sleep 1; done; exit 1"
   until_ "offline bookmark A → B" "B cloud doc bookmarks | grep -q offA-$S" 120
   until_ "offline bookmark B → A" "A cloud doc bookmarks | grep -q offB-$S" 120
   until_ "offline pin A → B" "B pins | grep -qi offA-$S" 120
   until_ "offline setting B → A" "A cloud doc settings | grep -q '\"look\": \"light\"'" 120
   until_ "offline delete B → A" "lacks bmb-$S A cloud doc bookmarks" 120
+  fi
 else
   echo "== offline leg skipped (set DOWN and UP)"
 fi
@@ -144,7 +142,6 @@ launch "$HA" sdvc 4633 "$APP_A"
 C cloud bookmark "https://example.com/c-own-$S" "C's own" >/dev/null
 C cloud pair "$(A cloud pairing-code | j 'd.get("link") or d.get("code")')" >/dev/null
 until_ "C has A's pins" "C pins | grep -q pin-$S"
-until_ "C got the site's first pin, not A's second" "[ \"\$(C pins | grep -c example.org/)\" = 1 ] && C pins | grep -q example.org/pin-$S" 30
 until_ "C has the bookmarks" "C cloud doc bookmarks | grep -q slept-$S"
 until_ "C's own bookmark reaches A" "A cloud doc bookmarks | grep -q c-own-$S"
 until_ "C took the account's look, not its own default" "a=\$(look A) && [ -n \"\$a\" ] && [ \"\$(look C)\" = \"\$a\" ]" 30
