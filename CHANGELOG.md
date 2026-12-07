@@ -11,6 +11,7 @@ in [ROADMAP.md](ROADMAP.md).
 
 ## Unreleased
 
+- **Every pin syncs, two on one site too.** With Copper Cloud syncing spaces, a site synced one pin, and pinning a second page of a site already pinned (a second Gmail, two Google Docs) closed that pin on your own Mac within seconds. A site's other pins now sync beside its first, matched by the address each was pinned at (kept across relaunches); only real copies (the same address) fold. Copper from before this version doesn't show them and can't remove them. (`docs/fixtures/sync-devices.sh`, two-pins legs; `bench sections check`.)
 - **Normalize snake/camelCase OTP names, check `<label>`/`<fieldset>` on split boxes, and mask middle-dot/slash + repeat-digit split OTP echoes.** `Forms.swift` normalizes identifiers so `otp_code` and `mfaCode` match while labelled split postal-code boxes are rejected; `AgentSecrets` scrubs deduplicated repeat-digit split-span snapshots (`112233`) and masks middle-dot (`·`) and slash (`/`) OTP echoes in screenshots. (`swift test --filter AgentSecrets`)
 
 - **Avoid hot-path layout reads in `plainOTP()`, exclude split postal-code boxes, and scrub multi-line split-span OTP echoes.** Moved `visible(input)` after cheap attribute/maxlength checks in `Forms.swift`, applied non-OTP exclusions to `splitOTPFields()`, and scrubbed multi-line `- text "d"` split-span OTP echoes in `AgentSecrets.scrub`. (`swift test --filter AgentSecrets`)

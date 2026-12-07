@@ -332,6 +332,10 @@ final class Tab: ObservableObject, Identifiable {
     /// square wears that site's mark (`pinMark`), not that of the sign-in
     /// page the site sent it on to.
     private(set) var home: URL?
+    /// Fork (sync): `home` is only where the session left it (a session from
+    /// before homes were kept), until cloud sync learns the real one (`settle`).
+    private(set) var homeGuessed = false
+    func settle(home url: URL) { home = url; homeGuessed = false } // Fork (sync)
 
     /// When you last looked at it. The summon lists pages by this, because
     /// what you were just reading is what you are most likely to want back.
@@ -1216,7 +1220,8 @@ final class Tab: ObservableObject, Identifiable {
     /// last looked at it (the session's, not the launch's: a pin loaded in
     /// the background isn't looked at) and whether it stays asleep under its
     /// picture until you do (PinsAwake.restored).
-    func restorePin(seen: Date?, weighed: UInt64?, dozed: Bool) {
+    func restorePin(seen: Date?, weighed: UInt64?, dozed: Bool, home: URL? = nil) {
+        if let home { self.home = home } else { homeGuessed = true } // Fork (sync): where it was pinned, not where it was left
         if let seen { touched = min(seen, Date()) }
         self.weighed = weighed
         self.dozed = dozed && asleep

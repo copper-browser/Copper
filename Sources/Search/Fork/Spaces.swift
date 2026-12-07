@@ -1548,11 +1548,12 @@ extension Spaces {
         return tab
     }
 
-    /// Pins sync one per site (CloudMerge.onePinPerSite). Repairs what older
+    /// Pins sync one per site in `tabs`, the rest as `extra` (CloudMerge). Repairs what older
     /// builds left: a pin another Mac sent was put in a space's row, where
     /// the session dropped it at the next launch and the next sync opened
-    /// it again — it joins the pins; then a second pin for a site already
-    /// pinned closes, the first in the row staying.
+    /// it again — it joins the pins; then a copy of a pin (pinned at the
+    /// same address) closes, the first in the row staying. A second pin
+    /// you made on the same site stays, and syncs.
     @discardableResult
     func cloudFoldPins(browser: Browser) -> Int {
         guard browser.primary else { return 0 }
@@ -1568,8 +1569,10 @@ extension Spaces {
         if moved { publishAll(); keep() }
         var seen = Set<String>()
         let extra = pins.filter { tab in
+            // A home only guessed from where an older session left it is a copy of
+            // another such pin there (older builds kept one pin a site), never of a real one.
             guard let url = tab.pending ?? tab.address, url.scheme?.hasPrefix("http") == true else { return false }
-            return !seen.insert(CloudMerge.site(url.absoluteString)).inserted
+            return !seen.insert((tab.homeGuessed ? "?" : "") + (tab.home ?? url).absoluteString).inserted
         }
         for tab in extra { cloudClose(tab, browser: browser) }
         return extra.count

@@ -200,7 +200,7 @@ requests against a pretend instance on this Mac.
 
 | Switch | What | Notes |
 |---|---|---|
-| Spaces and kept tabs | Every space — name, colour, icon, theme, profile *name*, order — and its pinned and Saved tabs | Today's tabs stay on the Mac. A tab is matched across Macs by its space, its section and its site, so browsing inside a pinned tab doesn't resend anything; its address is the one it had when it first synced. Tab groups/folders, the order of pins within a row, and a theme's own picture (a file in `themes/`; the built-in ones work) don't travel. A profile is a name: the cookie jar behind it is never synced. |
+| Spaces and kept tabs | Every space — name, colour, icon, theme, profile *name*, order — and its pinned and Saved tabs | Today's tabs stay on the Mac. A tab is matched across Macs by its space, its section and its site, so browsing inside a pinned tab doesn't resend anything; its address is the one it had when it first synced. A site's other pins (two Google accounts, say) sync too, matched by the address they were pinned at; they travel beside the site's first pin (`extra`), which builds before 2026-12 neither show nor remove. Tab groups/folders, the order of pins within a row, and a theme's own picture (a file in `themes/`; the built-in ones work) don't travel. A profile is a name: the cookie jar behind it is never synced. |
 | Settings | The allowlist below | Never passwords, passkeys, paths, keys, accounts or agent setup. |
 | Bookmarks | The whole tree, ids and folders kept | |
 | Open tabs | This Mac's open (non-pinned) tabs, for the others to see under *On your other devices* | One way: another Mac's tabs never open here by themselves — click one to open it. Turning the switch (or sync) off publishes an empty list. |
