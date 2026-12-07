@@ -204,10 +204,6 @@ enum AgentSecrets {
                                   digits: variant.allSatisfy { $0.isASCII && $0.isNumber },
                                   exactOTP: isOTP && variant == secret))
             }
-            if isOTP {
-                // Grouped/separated forms (spaced, split-3, split-4, dot, slash, etc.) are
-                // all handled by the optional-separator regex in scrub() below.
-            }
         }
         // Longest first: a JSON-escaped form is replaced whole before its raw core.
         out.sort { $0.text.count > $1.text.count }
@@ -315,12 +311,11 @@ enum AgentSecrets {
                 var dedupChars: [Character] = []
                 for ch in rawChars where dedupChars.last != ch { dedupChars.append(ch) }
                 if dedupChars.count < rawChars.count {
-                    // Match full `- text "d"` snapshot lines on line boundaries so 1- and 2-run
-                    // deduplicated OTPs (111111, 111222) are scrubbed without touching normal text.
+                    // Match full `- text "d"` snapshot lines on line boundaries (preserving preceding newline).
                     let linePat = dedupChars.map {
-                        "(?:^|\\n)[ \\t]*- text \"" + NSRegularExpression.escapedPattern(for: String($0)) + "\"(?=$|\\n)"
-                    }.joined()
-                    patterns.append((linePat, []))
+                        "^[ \\t]*- text \"" + NSRegularExpression.escapedPattern(for: String($0)) + "\"$"
+                    }.joined(separator: "\\n")
+                    patterns.append((linePat, [.anchorsMatchLines]))
                 }
                 for (pat, opts) in patterns {
                     if let re = try? NSRegularExpression(pattern: pat, options: opts) {

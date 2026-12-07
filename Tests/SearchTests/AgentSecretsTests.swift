@@ -812,6 +812,36 @@ struct AgentSecretsPageTests {
             <button type="submit">Continue</button>
             </form></body></html>
             """,
+            "/split-postal-text": """
+            <!doctype html><html><body><form id="f">
+            <div>Postal code<div>
+              <input type="text" maxlength="1"><input type="text" maxlength="1">
+              <input type="text" maxlength="1"><input type="text" maxlength="1">
+              <input type="text" maxlength="1"><input type="text" maxlength="1">
+            </div></div>
+            <button type="submit">Continue</button>
+            </form></body></html>
+            """,
+            "/split-coupon-text": """
+            <!doctype html><html><body><form id="f">
+            <div>Coupon code<div>
+              <input type="text" maxlength="1"><input type="text" maxlength="1">
+              <input type="text" maxlength="1"><input type="text" maxlength="1">
+              <input type="text" maxlength="1"><input type="text" maxlength="1">
+            </div></div>
+            <button type="submit">Apply</button>
+            </form></body></html>
+            """,
+            "/split7": """
+            <!doctype html><html><body><form id="f">
+            <div id="d7">
+              <input type="text" maxlength="1"><input type="text" maxlength="1"><input type="text" maxlength="1">
+              <input type="text" maxlength="1"><input type="text" maxlength="1"><input type="text" maxlength="1">
+              <input type="text" maxlength="1">
+            </div>
+            <button type="submit">Verify</button>
+            </form></body></html>
+            """,
             "/pin4": """
             <!doctype html><html><body><form id="f">
             <div id="pin">
@@ -917,8 +947,8 @@ struct AgentSecretsPageTests {
         #expect(!filledZip, "fillOTP must refuse to overwrite split postal-code inputs")
         AgentSecrets.forget(tab: splitZipTab.id)
 
-        // 2b. 6-box split postal-code labelled via <label>/<fieldset> OR nested <div aria-label="Postal code"><div>... MUST NOT trigger OTP
-        for path in ["/split-postal-labelled", "/split-postal-nested", "/pin4", "/footprint"] {
+        // 2b. Split postal/coupon boxes (aria-label OR nested plain text), 4-box PIN, and /footprint MUST NOT trigger OTP
+        for path in ["/split-postal-labelled", "/split-postal-nested", "/split-postal-text", "/split-coupon-text", "/pin4", "/footprint"] {
             let t = try await openURLTab(URL(string: "\(origin)\(path)")!)
             defer { t.close() }
             #expect(!(await t.hasOTPField()), "\(path) must not be classified as OTP")
@@ -929,6 +959,16 @@ struct AgentSecretsPageTests {
             #expect(!filled, "\(path) must refuse fillOTP")
             AgentSecrets.forget(tab: t.id)
         }
+
+        // 2b-ii. Exact length check: 6-digit code into 7 boxes AND 8-digit code into 6 boxes MUST fail without writing
+        let s7 = try await openURLTab(URL(string: "\(origin)/split7")!)
+        defer { s7.close(); AgentSecrets.forget(tab: s7.id) }
+        let fill6in7 = await withCheckedContinuation { (c: CheckedContinuation<Bool, Never>) in
+            s7.fillOTP("739284") { res in c.resume(returning: res) }
+        }
+        #expect(!fill6in7, "6-digit code must not fill 7 split boxes")
+        let s7vals = try await s7.web.evaluateJavaScript("[...document.querySelectorAll('#d7 input')].map(i=>i.value).join('')") as? String
+        #expect(s7vals == "", "refused fillOTP must leave 7-box values empty")
 
         // 2c. Common snake_case (otp_code), camelCase (mfaCode), uppercase 2FA ("Enter your 2FA code"), and acronym (OTPCode) MUST match
         for path in ["/otp-snake", "/otp-camel", "/otp-2fa-caps", "/otp-acronym"] {

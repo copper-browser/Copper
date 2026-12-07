@@ -665,9 +665,9 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
               if (el) ctx.push(el.textContent || '');
             }
           }
-          if (depth === 0) {
+          if (depth <= 2) {
             var txt = (cur.textContent || '').trim();
-            if (txt && txt.length <= 120) ctx.push(txt);
+            if (txt && txt.length <= 160) ctx.push(txt);
           }
           var joined = normLabel(ctx.join(' '));
           if (otpClues.test(joined)) return false;
