@@ -298,8 +298,9 @@ The merged document is written back here **through the same objects the UI
 uses** — `Spaces` edits, `Preferences` properties, `Bookmarks.replace` (one save),
 `History.take` — with an `applyingRemote` guard so the write doesn't count as
 a change, and is then `PUT` again. Pulls happen at sign-in, at *Turn on sync*,
-whenever the event stream (re)connects, and on each `doc`/`history` event
-another device's write causes (`GET /v1/sync/events`, server-sent events,
+whenever the event stream (re)connects — after which anything changed here
+while the cloud was out of reach goes up, as *Sync now* does — and on each
+`doc`/`history` event another device's write causes (`GET /v1/sync/events`, server-sent events,
 reconnecting after 1, 2, 4 … 30 s with jitter).
 
 History is not a document: new visits go up with `POST /v1/sync/history`

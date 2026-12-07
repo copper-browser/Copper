@@ -356,9 +356,12 @@ final class CloudSync: ObservableObject {
         switch type {
         case "ready", "resync":
             // Connected again: anything may have been missed meanwhile, and
-            // the spaces are taken from the server before anything goes up.
+            // the spaces are taken from the server before anything goes up;
+            // then what changed here while the cloud was out of reach goes
+            // (history only when its backoff allows: a stream that keeps
+            // reconnecting must not hammer a cloud refusing it).
             pulled = []
-            Task { await pullAll() }
+            Task { await syncNow(forceHistory: false) }
         case "doc":
             guard let domain = event["domain"] as? String else { return }
             let from = (event["device_id"] as? String)?.lowercased()
@@ -383,14 +386,14 @@ final class CloudSync: ObservableObject {
     // MARK: - syncing
 
     /// Everything that is on: pull, merge, push.
-    func syncNow() async {
+    func syncNow(forceHistory: Bool = true) async {
         guard cloud.isSignedIn else { state = .idle; return }
         guard on else { return }
         if passes == 0, busy == 0 { begin() }
         passes += 1
         await pullAll()
         for domain in Domain.allCases where active(domain) && domain != .history { await push(domain) }
-        if active(.history) { await pushHistory(force: true) }
+        if active(.history) { await pushHistory(force: forceHistory) }
         passes -= 1
         if passes == 0, busy == 0 { settle() }
     }
