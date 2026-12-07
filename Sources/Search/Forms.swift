@@ -600,25 +600,45 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
         return null;
       }
 
+      // Shared non-OTP exclusions used by both single-box and split-box OTP detection.
+      var otpClues = /\\b(?:otp|one.?time|totp|2fa|mfa|two.?(?:factor|step)|verification.?code|authenticat\\w*)\\b/i;
+      var nonOTPAC = /(^|\\s)(postal-code|zip|cc-csc|cc-number|cc-exp|street-address|address-[a-z0-9-]+|tel|email|username|current-password|new-password)(\\s|$)/i;
+      var nonOTPLabel = /(postal|zip|promo|coupon|discount|voucher|referral|gift|cvv|cvc|csc|country.?code|area.?code|currency)/i;
+
+      function isRejectedOTPInput(input) {
+        var autocomplete = (input.autocomplete || input.getAttribute('autocomplete') || '').toLowerCase();
+        if (/(^|\\s)one-time-code(\\s|$)/.test(autocomplete)) return false;
+        if (nonOTPAC.test(autocomplete)) return true;
+        var labels = [
+          input.name,
+          input.id,
+          input.getAttribute('aria-label'),
+          input.getAttribute('placeholder'),
+          autocomplete
+        ].join(' ');
+        return nonOTPLabel.test(labels);
+      }
+
       // The one-time-code box sites call by several names. Prefer the
       // autocomplete promise, then strict 2FA clues — never generic "code"
       // fields like postal-code, coupon/promo code, or card security code.
+      // Cheap attribute checks run before visible() so plainOTP() stays cheap on large DOMs.
       function otpField() {
         var inputs = document.querySelectorAll('input');
-        var clues = /otp|one.?time|totp|2fa|mfa|two.?(?:factor|step)|verification.?code|authenticat/i;
-        var rejectAC = /(^|\\s)(postal-code|zip|cc-csc|cc-number|cc-exp|street-address|address-|tel|email|username|current-password|new-password)(\\s|$)/i;
-        var rejectLabel = /(postal|zip|promo|coupon|discount|voucher|referral|gift|cvv|cvc|csc|country.?code|area.?code|currency)/i;
         var fallback = null;
         for (var i = 0; i < inputs.length; i++) {
           var input = inputs[i];
-          if (!visible(input)) continue;
           var autocomplete = (input.autocomplete || input.getAttribute('autocomplete') || '').toLowerCase();
-          if (autocomplete === 'one-time-code') return input;
-          if (rejectAC.test(autocomplete)) continue;
+          if (/(^|\\s)one-time-code(\\s|$)/.test(autocomplete)) {
+            if (visible(input)) return input;
+            continue;
+          }
+          if (fallback || nonOTPAC.test(autocomplete)) continue;
           var kind = (input.type || 'text').toLowerCase();
           var inputmode = (input.inputMode || input.getAttribute('inputmode') || '').toLowerCase();
           var eligible = ['text', 'tel', 'number'].indexOf(kind) >= 0 ||
             inputmode === 'numeric' || inputmode === 'tel';
+          if (!eligible) continue;
           var labels = [
             input.name,
             input.id,
@@ -626,21 +646,23 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
             input.getAttribute('placeholder'),
             autocomplete
           ].join(' ');
-          if (rejectLabel.test(labels)) continue;
-          if (!fallback && eligible && clues.test(labels)) fallback = input;
+          if (nonOTPLabel.test(labels)) continue;
+          if (otpClues.test(labels) && visible(input)) fallback = input;
         }
         return fallback;
       }
 
       // Some sign-in pages use one box for each digit. Find the nearest
       // ancestor that contains a complete, visible run of those boxes.
+      // Check maxlength and non-OTP exclusions before visible() to avoid unnecessary layout reads.
       function splitOTPFields() {
         var inputs = document.querySelectorAll('input');
         var singles = [];
         for (var i = 0; i < inputs.length; i++) {
           var input = inputs[i];
-          if (!visible(input)) continue;
           if (input.maxLength !== 1 && input.getAttribute('maxlength') !== '1') continue;
+          if (isRejectedOTPInput(input)) continue;
+          if (!visible(input)) continue;
           singles.push(input);
         }
         for (var first = 0; first < singles.length; first++) {

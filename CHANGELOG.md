@@ -11,6 +11,8 @@ in [ROADMAP.md](ROADMAP.md).
 
 ## Unreleased
 
+- **Avoid hot-path layout reads in `plainOTP()`, exclude split postal-code boxes, and scrub multi-line split-span OTP echoes.** Moved `visible(input)` after cheap attribute/maxlength checks in `Forms.swift`, applied non-OTP exclusions to `splitOTPFields()`, and scrubbed multi-line `- text "d"` split-span OTP echoes in `AgentSecrets.scrub`. (`swift test --filter AgentSecrets`)
+
 - **Strict `SIGN_IN_OTP` gating & embedded/split OTP echo redaction.** Tightened `Forms.swift` `otpField()` so postal-code, promo/coupon-code, and card-code inputs are never classified as OTP fields; required a unique TOTP-enabled shared account before offering `SIGN_IN_OTP`; and extended `AgentSecrets` to scrub and screenshot-mask embedded (`x123456y`) and split-span (`1 2 3 4 5 6`) OTP echoes. (`swift test --filter AgentSecrets`)
 
 - **A right-click action changed on another Mac asks before it runs here.** The first time this Mac would run an action's command that it hasn't seen (new from Copper Cloud or iCloud, or changed since), a sheet shows the exact command with Run and Cancel; Run is remembered on this Mac only. Commands you type in Settings here count as yours. (`./bench actions run N` then `./bench settings confirm answer Run`; `swift test --filter contextAction`.)
