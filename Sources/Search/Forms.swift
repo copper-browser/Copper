@@ -601,16 +601,20 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
       }
 
       // The one-time-code box sites call by several names. Prefer the
-      // autocomplete promise, then the clues in the field's own labels.
+      // autocomplete promise, then strict 2FA clues — never generic "code"
+      // fields like postal-code, coupon/promo code, or card security code.
       function otpField() {
         var inputs = document.querySelectorAll('input');
-        var clues = /otp|one.?time|verif|code|totp|2fa|mfa|token/i;
+        var clues = /otp|one.?time|totp|2fa|mfa|two.?(?:factor|step)|verification.?code|authenticat/i;
+        var rejectAC = /(^|\\s)(postal-code|zip|cc-csc|cc-number|cc-exp|street-address|address-|tel|email|username|current-password|new-password)(\\s|$)/i;
+        var rejectLabel = /(postal|zip|promo|coupon|discount|voucher|referral|gift|cvv|cvc|csc|country.?code|area.?code|currency)/i;
         var fallback = null;
         for (var i = 0; i < inputs.length; i++) {
           var input = inputs[i];
           if (!visible(input)) continue;
           var autocomplete = (input.autocomplete || input.getAttribute('autocomplete') || '').toLowerCase();
           if (autocomplete === 'one-time-code') return input;
+          if (rejectAC.test(autocomplete)) continue;
           var kind = (input.type || 'text').toLowerCase();
           var inputmode = (input.inputMode || input.getAttribute('inputmode') || '').toLowerCase();
           var eligible = ['text', 'tel', 'number'].indexOf(kind) >= 0 ||
@@ -622,6 +626,7 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
             input.getAttribute('placeholder'),
             autocomplete
           ].join(' ');
+          if (rejectLabel.test(labels)) continue;
           if (!fallback && eligible && clues.test(labels)) fallback = input;
         }
         return fallback;
@@ -660,19 +665,7 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
       var allInputs = document.getElementsByTagName('input');
       function plainOTP() {
         if (!allInputs.length) return false;
-        var promised = document.querySelectorAll('input[autocomplete~="one-time-code" i]');
-        for (var p = 0; p < promised.length; p++) if (visible(promised[p])) return true;
-        if (document.querySelectorAll('input[maxlength="1"]').length >= 4 && splitOTPFields()) return true;
-        var clues = /otp|one.?time|totp|2fa|mfa|two.?(?:factor|step)|verification.?code|authenticat/i;
-        for (var i = 0; i < allInputs.length; i++) {
-          var input = allInputs[i];
-          var kind = (input.type || 'text').toLowerCase();
-          if (['text', 'tel', 'number', 'password'].indexOf(kind) < 0) continue;
-          var labels = [input.name, input.id, input.getAttribute('aria-label'),
-                        input.getAttribute('placeholder')].join(' ');
-          if (clues.test(labels) && visible(input)) return true;
-        }
-        return false;
+        return !!(splitOTPFields() || otpField());
       }
 
       var stateNames = {
