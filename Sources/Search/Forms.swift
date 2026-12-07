@@ -608,7 +608,10 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
       var nonOTPLabel = /(postal|zip|promo|coupon|discount|voucher|referral|gift|cvv|cvc|csc|country.?code|area.?code|currency)/i;
 
       function normLabel(s) {
-        return String(s || '').replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/[_\\-.]+/g, ' ');
+        return String(s || '')
+          .replace(/([a-z])([A-Z])/g, '$1 $2')
+          .replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2')
+          .replace(/[_\\-.]+/g, ' ');
       }
 
       function inputLabelText(input) {
@@ -641,30 +644,38 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
       }
 
       function isRejectedOTPContainer(container) {
-        if (!container) return false;
-        var ctx = [
-          container.id,
-          container.getAttribute && container.getAttribute('aria-label'),
-          container.getAttribute && container.getAttribute('data-testid')
-        ];
-        var fs = container.closest && container.closest('fieldset');
-        if (fs) {
-          var leg = fs.querySelector('legend');
-          if (leg) ctx.push(leg.textContent || '');
-        }
-        var lb = container.getAttribute && container.getAttribute('aria-labelledby');
-        if (lb) {
-          var ids = lb.trim().split(/\\s+/);
-          for (var j = 0; j < ids.length; j++) {
-            var el = document.getElementById(ids[j]);
-            if (el) ctx.push(el.textContent || '');
+        // Walk up enclosing group/form ancestors (up to 6 levels, stopping before body)
+        // so wrapper elements like <div aria-label="Postal code"><div>six inputs</div></div> are rejected.
+        var cur = container;
+        for (var depth = 0; cur && cur !== document.body && cur !== document.documentElement && depth < 6; depth++) {
+          var ctx = [
+            cur.id,
+            cur.getAttribute && cur.getAttribute('aria-label'),
+            cur.getAttribute && cur.getAttribute('data-testid')
+          ];
+          if (cur.tagName === 'FIELDSET') {
+            var leg = cur.querySelector('legend');
+            if (leg) ctx.push(leg.textContent || '');
           }
+          var lb = cur.getAttribute && cur.getAttribute('aria-labelledby');
+          if (lb) {
+            var ids = lb.trim().split(/\\s+/);
+            for (var j = 0; j < ids.length; j++) {
+              var el = document.getElementById(ids[j]);
+              if (el) ctx.push(el.textContent || '');
+            }
+          }
+          if (depth === 0) {
+            var txt = (cur.textContent || '').trim();
+            if (txt && txt.length <= 120) ctx.push(txt);
+          }
+          var joined = normLabel(ctx.join(' '));
+          if (otpClues.test(joined)) return false;
+          if (nonOTPLabel.test(joined)) return true;
+          if (cur.tagName === 'FORM') break;
+          cur = cur.parentElement;
         }
-        // Also check short text directly inside container (excluding inputs) if <=120 chars
-        var txt = (container.textContent || '').trim();
-        if (txt && txt.length <= 120) ctx.push(txt);
-        var joined = normLabel(ctx.join(' '));
-        return nonOTPLabel.test(joined) && !otpClues.test(joined);
+        return false;
       }
 
       // The one-time-code box sites call by several names. Prefer the
@@ -714,7 +725,7 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
             for (var j = 0; j < singles.length; j++) {
               if (container.contains(singles[j])) inside.push(singles[j]);
             }
-            if (inside.length >= 4 && inside.length <= 8) {
+            if (inside.length >= 6 && inside.length <= 8) {
               if (isRejectedOTPContainer(container)) break;
               return inside;
             }
@@ -1106,7 +1117,7 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
         fillOTP: function (code) {
           var split = splitOTPFields();
           if (split) {
-            if (String(code).length < split.length) return false;
+            if (String(code).length !== split.length) return false;
             for (var i = 0; i < split.length; i++) { hide(split[i]); put(split[i], String(code).charAt(i)); }
             return true;
           }

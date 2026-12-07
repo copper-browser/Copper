@@ -11,6 +11,7 @@ in [ROADMAP.md](ROADMAP.md).
 
 ## Unreleased
 
+- **Exact-length 6–8 split OTPs, ancestor-group postal exclusion, uppercase `2FA`/`OTPCode` normalization, and low-entropy repeat-digit OTP scrubbing.** `Forms.swift` requires 6–8 boxes with exact code-length match in `fillOTP`, walks enclosing group ancestors in `isRejectedOTPContainer`, and preserves uppercase `2FA` + acronym camelCase (`OTPCode`) in `normLabel`; `AgentSecrets.scrub` handles any grouped separator plus 1- and 2-run deduplicated split-span snapshots (`111111`, `111222`). (`swift test --filter AgentSecrets`)
 - **Every pin syncs, two on one site too.** With Copper Cloud syncing spaces, a site synced one pin, and pinning a second page of a site already pinned (a second Gmail, two Google Docs) closed that pin on your own Mac within seconds. A site's other pins now sync beside its first, matched by the address each was pinned at (kept across relaunches); only real copies (the same address) fold. Copper from before this version doesn't show them and can't remove them. (`docs/fixtures/sync-devices.sh`, two-pins legs; `bench sections check`.)
 - **Normalize snake/camelCase OTP names, check `<label>`/`<fieldset>` on split boxes, and mask middle-dot/slash + repeat-digit split OTP echoes.** `Forms.swift` normalizes identifiers so `otp_code` and `mfaCode` match while labelled split postal-code boxes are rejected; `AgentSecrets` scrubs deduplicated repeat-digit split-span snapshots (`112233`) and masks middle-dot (`·`) and slash (`/`) OTP echoes in screenshots. (`swift test --filter AgentSecrets`)
 

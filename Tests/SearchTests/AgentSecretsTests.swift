@@ -800,6 +800,43 @@ struct AgentSecretsPageTests {
             <button type="submit">Continue</button>
             </form></body></html>
             """,
+            "/split-postal-nested": """
+            <!doctype html><html><body><form id="f">
+            <div aria-label="Postal code">
+              <div>
+                <input type="text" maxlength="1"><input type="text" maxlength="1">
+                <input type="text" maxlength="1"><input type="text" maxlength="1">
+                <input type="text" maxlength="1"><input type="text" maxlength="1">
+              </div>
+            </div>
+            <button type="submit">Continue</button>
+            </form></body></html>
+            """,
+            "/pin4": """
+            <!doctype html><html><body><form id="f">
+            <div id="pin">
+              <input type="text" maxlength="1"><input type="text" maxlength="1">
+              <input type="text" maxlength="1"><input type="text" maxlength="1">
+            </div>
+            <button type="submit">Continue</button>
+            </form></body></html>
+            """,
+            "/otp-2fa-caps": """
+            <!doctype html><html><body><form id="f">
+            <label for="f2">Enter your 2FA code</label><input id="f2" type="text">
+            <button type="submit">Verify</button>
+            </form></body></html>
+            """,
+            "/otp-acronym": """
+            <!doctype html><html><body><form id="f">
+            <input id="OTPCode" type="text"><button type="submit">Verify</button>
+            </form></body></html>
+            """,
+            "/footprint": """
+            <!doctype html><html><body><form id="f">
+            <input id="footprint" name="footprint" type="text"><button type="submit">Go</button>
+            </form></body></html>
+            """,
             "/otp-snake": """
             <!doctype html><html><body><form id="f">
             <input name="otp_code" type="text"><button type="submit">Verify</button>
@@ -880,21 +917,37 @@ struct AgentSecretsPageTests {
         #expect(!filledZip, "fillOTP must refuse to overwrite split postal-code inputs")
         AgentSecrets.forget(tab: splitZipTab.id)
 
-        // 2b. 6-box split postal-code labelled via <label>/<fieldset> (NO autocomplete) MUST NOT trigger OTP
-        let splitLblTab = try await openURLTab(URL(string: "\(origin)/split-postal-labelled")!)
-        defer { splitLblTab.close() }
-        #expect(!(await splitLblTab.hasOTPField()), "labelled split postal-code must not be classified as OTP")
-        #expect(!(await U.availability(splitLblTab)).autofill.contains("SIGN_IN_OTP"))
+        // 2b. 6-box split postal-code labelled via <label>/<fieldset> OR nested <div aria-label="Postal code"><div>... MUST NOT trigger OTP
+        for path in ["/split-postal-labelled", "/split-postal-nested", "/pin4", "/footprint"] {
+            let t = try await openURLTab(URL(string: "\(origin)\(path)")!)
+            defer { t.close() }
+            #expect(!(await t.hasOTPField()), "\(path) must not be classified as OTP")
+            #expect(!(await U.availability(t)).autofill.contains("SIGN_IN_OTP"), "\(path) must not offer SIGN_IN_OTP")
+            let filled = await withCheckedContinuation { (c: CheckedContinuation<Bool, Never>) in
+                t.fillOTP("739284") { res in c.resume(returning: res) }
+            }
+            #expect(!filled, "\(path) must refuse fillOTP")
+            AgentSecrets.forget(tab: t.id)
+        }
 
-        // 2c. Common snake_case (otp_code) and camelCase (mfaCode) OTP inputs MUST still be detected
-        let snakeTab = try await openURLTab(URL(string: "\(origin)/otp-snake")!)
-        defer { snakeTab.close() }
-        #expect(await snakeTab.hasOTPField(), "name=otp_code must be detected as OTP")
-        #expect((await U.availability(snakeTab)).autofill.contains("SIGN_IN_OTP"))
-        let camelTab = try await openURLTab(URL(string: "\(origin)/otp-camel")!)
-        defer { camelTab.close() }
-        #expect(await camelTab.hasOTPField(), "id=mfaCode must be detected as OTP")
-        #expect((await U.availability(camelTab)).autofill.contains("SIGN_IN_OTP"))
+        // 2c. Common snake_case (otp_code), camelCase (mfaCode), uppercase 2FA ("Enter your 2FA code"), and acronym (OTPCode) MUST match
+        for path in ["/otp-snake", "/otp-camel", "/otp-2fa-caps", "/otp-acronym"] {
+            let t = try await openURLTab(URL(string: "\(origin)\(path)")!)
+            defer { t.close() }
+            #expect(await t.hasOTPField(), "\(path) must be detected as OTP")
+            #expect((await U.availability(t)).autofill.contains("SIGN_IN_OTP"), "\(path) must offer SIGN_IN_OTP")
+        }
+
+        // 2d. Low-entropy repeat OTPs (111222 -> 2 snapshot lines, 111111 -> 1 snapshot line) MUST be scrubbed
+        for lowCode in ["111222", "111111"] {
+            let tmpTab = UUID()
+            AgentSecrets.remember(lowCode, tab: tmpTab, isOTP: true)
+            let fakeSnap = lowCode == "111222" ? "- form\n  - text \"1\"\n  - text \"2\"\n  - button \"Verify\"" : "- form\n  - text \"1\"\n  - button \"Verify\""
+            let cleaned = AgentSecrets.scrub(fakeSnap)
+            AgentSecrets.forget(tab: tmpTab)
+            #expect(!cleaned.contains("- text \"1\""), "low-entropy repeat OTP \(lowCode) leaked in snapshot: \(cleaned)")
+            #expect(cleaned.contains(P), "low-entropy repeat OTP \(lowCode) must be replaced with placeholder")
+        }
 
         // 3. Two shared TOTP accounts on the same origin MUST NOT offer SIGN_IN_OTP (avoids silent candidates stall)
         bw.adoptExtension(state: .unlocked(email: nil, lastSync: Date()), items: [sharedTOTP, secondTOTP], folders: [agentsFolder])
