@@ -25,7 +25,7 @@ struct AgentTelemetryTests {
         var sentCount = 0
         var keys = Intelligence.Keys()
         keys.jevKey = "ts-test"
-        keys.jevEndpoint = "https://memex.dev.exowatt.com/v1/systemone"
+        keys.jevEndpoint = "https://memex.example.com/v1/systemone"
         keys.jevModel = "mx-latest"
         keys.agentTelemetryEnabled = false
 
@@ -54,12 +54,12 @@ struct AgentTelemetryTests {
 
     @Test func modeClassificationAndEndpointDerivation() {
         #expect(AgentTelemetry.classifyMode(
-            endpoint: "https://memex.dev.exowatt.com/v1/systemone",
+            endpoint: "https://memex.example.com/v1/systemone",
             clientModel: "mx-latest",
             serverModel: "mx-v5"
         ) == .mx)
         #expect(AgentTelemetry.classifyMode(
-            endpoint: "https://llm.dev.exowatt.com/memex/v1/systemone",
+            endpoint: "https://gateway.example.com/memex/v1/systemone",
             clientModel: "jev-latest",
             serverModel: ""
         ) == .mx)
@@ -79,17 +79,17 @@ struct AgentTelemetryTests {
             serverModel: "jev-1.14.0"
         ) == .jevTurbo)
         #expect(AgentTelemetry.classifyMode(
-            endpoint: "https://llm.dev.exowatt.com/typesafe/v1/systemone",
+            endpoint: "https://gateway.example.com/typesafe/v1/systemone",
             clientModel: "jev-turbo",
             serverModel: "jev-turbo"
         ) == .jevTurbo)
 
         var keys = Intelligence.Keys()
-        keys.jevEndpoint = "https://memex.dev.exowatt.com/v1/systemone"
-        #expect(AgentTelemetry.resolvedEndpoint(keys: keys)?.absoluteString == "https://memex.dev.exowatt.com/v1/telemetry")
+        keys.jevEndpoint = "https://memex.example.com/v1/systemone"
+        #expect(AgentTelemetry.resolvedEndpoint(keys: keys)?.absoluteString == "https://memex.example.com/v1/telemetry")
 
-        keys.jevEndpoint = "https://llm.dev.exowatt.com/memex/v1/systemone/"
-        #expect(AgentTelemetry.resolvedEndpoint(keys: keys)?.absoluteString == "https://llm.dev.exowatt.com/memex/v1/telemetry")
+        keys.jevEndpoint = "https://gateway.example.com/memex/v1/systemone/"
+        #expect(AgentTelemetry.resolvedEndpoint(keys: keys)?.absoluteString == "https://gateway.example.com/memex/v1/telemetry")
 
         keys.telemetryEndpoint = "https://collector.example.com/v1/telemetry"
         #expect(AgentTelemetry.resolvedEndpoint(keys: keys)?.absoluteString == "https://collector.example.com/v1/telemetry")
@@ -151,7 +151,7 @@ struct AgentTelemetryTests {
         var sent: [(AgentTelemetry.Event, URL)] = []
         var keys = Intelligence.Keys()
         keys.jevKey = "ts-test"
-        keys.jevEndpoint = "https://memex.dev.exowatt.com/v1/systemone"
+        keys.jevEndpoint = "https://memex.example.com/v1/systemone"
         keys.jevModel = "mx-latest"
         keys.agentTelemetryEnabled = true
 
@@ -190,7 +190,7 @@ struct AgentTelemetryTests {
         let events = AgentTelemetry.loadEvents(from: file)
         #expect(events.count == 4)
         #expect(sent.count == 4)
-        #expect(sent.allSatisfy { $0.1.absoluteString == "https://memex.dev.exowatt.com/v1/telemetry" })
+        #expect(sent.allSatisfy { $0.1.absoluteString == "https://memex.example.com/v1/telemetry" })
 
         #expect(events[0].mode == .mx)
         #expect(events[0].blocked == true)
