@@ -88,7 +88,7 @@ Mac mini M6, `origin/fork` eefe6817, 10 sessions (medians, min–max):
 | ⌘K open / per letter (offers computed: 3 ms) | 57 ms / 26 ms |
 | ⌘T open / per letter | 78 ms / 24 ms |
 
-Space switches were the biggest cost, and most of a switch was the column building the rows of the space it lands on; each visited space now keeps its rows (#281: back again 171 → 127 ms). In a tab switch the largest share Copper owns was history: the History menu re-read all 50,000 places for its eight lines on every page load, and saving history sorted them on the main thread. WebKit's wait for a page's frame when its view comes back into the window (`waitForDidUpdateActivityState`) was ~3 ms a switch on a quiet Mac and ~27 ms on a loaded one; turning it off measured −7% on a switch back, inside the noise, so it stays.
+Space switches were the biggest cost, and most of a switch was the column building the rows of the space it lands on; each visited space now keeps its rows (#281: back again 171 → 127 ms). In a tab switch the largest share Copper owns was history: the History menu re-read all 50,000 places for its eight lines on every page load, and saving history sorted them on the main thread (#283: asleep tab switch 181 → 159 ms). WebKit's wait for a page's frame when its view comes back into the window (`waitForDidUpdateActivityState`) was ~3 ms a switch on a quiet Mac and ~27 ms on a loaded one; turning it off measured −7% on a switch back, inside the noise, so it stays.
 
 Not compared: Safari and Arc. Arc isn't on the mini and the mini's Safari is a live profile a 500-tab session would overwrite; none of these numbers can be read from outside another browser anyway (main-thread time is Copper's own `bench pace`).
 
