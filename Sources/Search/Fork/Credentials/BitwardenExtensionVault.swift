@@ -248,17 +248,28 @@ final class BitwardenExtensionVault: ObservableObject {
     func password(for itemID: String) async throws -> String { try await string("password", ["id": itemID]) }
     func totp(for itemID: String) async throws -> String { try await string("totp", ["id": itemID]) }
 
-    func create(host: String, user: String, password: String, origin: String?) async throws -> String {
-        let id = try await string("create", ["uri": origin ?? "https://\(host)", "username": user, "password": password, "name": host])
+    /// `also`: more addresses for the login (Fork: new-password-must-save).
+    func create(host: String, user: String, password: String, origin: String?, also: [String] = []) async throws -> String {
+        let id = try await string("create", ["uri": origin ?? "https://\(host)", "username": user, "password": password, "name": host,
+                                             "also": also.joined(separator: "\n")])
         listedAt = .distantPast
         await refresh(wake: true)
         return id
     }
 
-    func update(id: String, password: String) async throws {
-        _ = try await string("update", ["id": id, "password": password])
+    func update(id: String, password: String, also: [String] = []) async throws {
+        _ = try await string("update", ["id": id, "password": password, "also": also.joined(separator: "\n")])
         listedAt = .distantPast
         await refresh(wake: true)
+    }
+
+    /// Fork (new-password-must-save): the passwords in the login's history,
+    /// newest first — to check a change kept the one it replaced.
+    func history(for itemID: String) async throws -> [String] {
+        guard let list = try await ask("history", args: ["id": itemID], wake: true) as? [String] else {
+            throw Bitwarden.Failure(message: "Bitwarden's extension answered in a shape this Copper doesn't know")
+        }
+        return list
     }
 
     func lock() async {
@@ -489,6 +500,15 @@ final class BitwardenExtensionVault: ObservableObject {
         if (!c) throw new Error("That login isn't in Bitwarden any more");
         return c;
       };
+      // Copper: more addresses for a login (the page's beside its sign-in frame's), as Bitwarden's own entries.
+      const also = (view, more) => {
+        const uris = (view.login && view.login.uris) || [];
+        const at = (s) => { try { return new URL(s).origin; } catch (e) { return s; } };
+        for (const uri of String(more || "").split("\n")) {
+          if (!uri || !uris.length || uris.some((u) => u && at(u.uri) === at(uri))) continue;
+          try { const u = new uris[0].constructor(); u.uri = uri; uris.push(u); } catch (e) {}
+        }
+      };
       const ops = {
         async status(m) {
           const missing = needs.filter((k) => !m[k]);
@@ -527,6 +547,7 @@ final class BitwardenExtensionVault: ObservableObject {
           };
         },
         async password(m, a) { return (await login(m, await unlocked(m), a.id)).login.password || ""; },
+        async history(m, a) { return ((await login(m, await unlocked(m), a.id)).passwordHistory || []).map((h) => (h && h.password) || ""); },
         async totp(m, a) {
           const c = await login(m, await unlocked(m), a.id);
           if (!c.login.totp) throw new Error("That login has no two-step code");
@@ -536,6 +557,7 @@ final class BitwardenExtensionVault: ObservableObject {
           const user = await unlocked(m);
           const view = m.notificationBackground.convertAddLoginQueueMessageToCipherView({ data: { uri: a.uri, username: a.username, password: a.password }, domain: a.name }, undefined);
           if (a.name) view.name = a.name;
+          also(view, a.also);
           const made = await m.cipherService.createWithServer(view, user);
           if (!made || !made.id) throw new Error("Bitwarden didn't say it saved the login");
           return made.id;
@@ -545,6 +567,7 @@ final class BitwardenExtensionVault: ObservableObject {
           const c = await login(m, user, a.id);
           if (c.edit === false) throw new Error("You may not edit that login");
           c.login.password = a.password;
+          also(c, a.also);
           const saved = await m.cipherService.updateWithServer(c, user);
           return (saved && saved.id) || a.id;
         },

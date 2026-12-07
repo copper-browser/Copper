@@ -222,9 +222,10 @@ enum CLI {
                         return bad("autofill new-password --account needs USER")
                     }
                     arguments["account"] = value
-                // Saving is the default: --save says so, --no-save fills only.
+                // Saving (and reading back) always comes first; --save says so.
+                // Fork (new-password-must-save): --no-save filled a password nobody kept.
                 case "--save": arguments["save"] = true
-                case "--no-save": arguments["save"] = false
+                case "--no-save": return bad("autofill new-password always saves the password (and reads it back) before it fills it; --no-save is gone")
                 case "--submit": arguments["submit"] = true
                 default: return bad("unknown autofill option: \(args[i])")
                 }
@@ -1843,9 +1844,10 @@ enum CLI {
                                                 fill a shared saved account on the current tab
       autofill card|identity|field [--name NAME] [--submit]
                                                 fill a shared Bitwarden or 1Password card, identity, or field
-      autofill new-password [--account USER] [--no-save] [--submit]
+      autofill new-password [--account USER] [--submit]
                                                 make a strong password for the page's sign-up or change
-                                                form, save it, then fill it (the password is never printed)
+                                                form, save it, read it back, then fill it; prints where it
+                                                is kept (store, item), never the password
       observe [--no-text] [-n N]                fast Jev observation
       run "GOAL…" [--url URL] [--new-tab [--focus]] [--max N] [--no-elements]
                  [--vision off|screenshot|marks|box|pixels] [--model jev-1.14.0]

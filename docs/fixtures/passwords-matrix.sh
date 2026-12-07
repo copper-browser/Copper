@@ -22,10 +22,10 @@ rows=(
   "Copper|passkey sign-in + TOTP code after a pick|docs/fixtures/passkey-picker-codes-e2e.sh"
   "Copper|passkeys: create + get (native relay)|docs/fixtures/passkey-native-e2e.sh"
   "Copper|passkeys beside a WebAuthn extension|docs/fixtures/passkey-extension-e2e.sh"
-  "1Password|new-password generate, save, update, agent fill (op mock)|docs/fixtures/new-password-e2e.sh"
+  "1Password+Bitwarden|new-password generate, save, read back, update with history, agent fill (op + bw mocks)|docs/fixtures/new-password-e2e.sh"
   "Bitwarden|CLI: login, fill, TOTP, save, update, lock, timeout, iframe, agent|docs/fixtures/bitwarden-cli-e2e.sh"
   "Bitwarden|extension: sign-in, fill, TOTP, save, lock|docs/fixtures/bitwarden-extension-e2e.sh"
-  "all|unit: CSV, keychain, save, discovery, popup, secrets, strong password|swift test --filter PasswordCSV|CopperKeychain|BitwardenSave|BitwardenDiscovery|BitwardenExtensionVault|VaultPopup|AgentSecrets|StrongPassword|MCPOrigin|Signing"
+  "all|unit: CSV, keychain, save, discovery, popup, secrets, strong password|swift test --filter PasswordCSV|CopperKeychain|BitwardenSave|BitwardenDiscovery|BitwardenExtensionVault|VaultPopup|AgentSecrets|StrongPassword|NewPassword|MCPOrigin|Signing"
 )
 
 needs_account() { case "$1" in *bitwarden-cli-e2e*|*bitwarden-extension-e2e*) return 0;; esac; return 1; }

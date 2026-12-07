@@ -288,18 +288,24 @@ caller can choose one.
 ### New passwords
 
 `browser_autofill` with `kind: "new-password"` (CLI: `copper autofill
-new-password [--account USER] [--no-save] [--submit]`) does on a sign-up or
-change-password form what Settings' **Suggest strong password** row does: Copper
-makes a strong password that keeps the form's rules, saves it to the user's
-save destination first (a failed save fills nothing), then fills the new and
-confirm boxes, and an empty current-password box from the saved login. The
-answer is `filled`, `saved`, `target`, `user`, `updated`, `current`, `length`
-and `submitted`, never the password. The account is `account`, else the one the
-page names, else the site's kept login. Changing the password of a login that
-exists needs that login shared under Agent access; a new login needs nothing
-shared. `save: false` fills only (Copper offers to save after the submit), and
-cannot be combined with `submit`, since that could leave an account on a
-password nobody kept.
+new-password [--account USER] [--submit]`) does on a sign-up or change-password
+form what Settings' **Suggest strong password** row does: Copper makes a strong
+password that keeps the form's rules, saves it (Bitwarden or 1Password when one
+is open, else the keychain for a new login only), reads it back from the store
+and compares it, checks it is what `copper signin` would fill for the account,
+and only then fills the new and confirm boxes, and an empty current-password box
+from the saved login. A save or read-back that fails fills nothing and says
+"nothing was filled" ([passwords.md](passwords.md) › New passwords). The answer
+is `filled`, `saved`, `readBack`, `store` (bitwarden, onepassword, keychain),
+`item` and `itemId` (where it is kept), `uris`, `user`, `created`/`updated`,
+`history` (old passwords now in the item's history), `keychainUpdated`,
+`current`, `length` and `submitted`, never the password. The account is
+`account`, else the one the page names, else (on a change form) the site's kept
+login; with none of those it refuses rather than save a login with no
+username. Changing the password of a login that exists needs that login shared
+under Agent access; a new login it makes is shared with agents at once. There
+is no fill-only mode (`save: false` and `--no-save` are refused): a password
+nobody kept locks the account.
 
 Jev exposes `AUTOFILL_CARD` when the page has card fields and a shared card, and
 `AUTOFILL_IDENTITY` for identity fields and a shared identity. Jev chooses the

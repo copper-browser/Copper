@@ -441,7 +441,7 @@ final class Browser: NSObject {
     @ObservationIgnored private var codePickedInto: Tab.ID?
     /// Fork (new-password): the password last made for each tab, held only
     /// in memory so its own submit isn't offered for saving a second time.
-    @ObservationIgnored private var madePasswords: [Tab.ID: (host: String, user: String, password: String, deferred: Bool)] = [:]
+    @ObservationIgnored private var madePasswords: [Tab.ID: (host: String, password: String)] = [:]
     /// The list is taken down a beat after the caret leaves, not the same
     /// instant: clicking a row can take the caret out of the page first, and
     /// a list that vanished on the way down would never be clicked.
@@ -657,29 +657,27 @@ final class Browser: NSObject {
     /// Fork (new-password): make, keep and fill — the picker row's path and
     /// the agent tool's (`browser_autofill kind=new-password`), so both save
     /// first and both say what happened. Answers how many new boxes took it.
+    /// Fork (new-password-must-save): kept means saved, read back and what
+    /// Copper fills from now on (NewPassword.keep) — before any box is filled.
     @discardableResult
     /// Fork (form-target): `target` is the form's frame and origin, fixed
     /// before the first await — the fill goes there or nowhere.
     func makeNewPassword(in tab: Tab, at target: Tab.FormTarget, page: NewPasswordPage, named: String? = nil,
-                         save: Bool = true) async throws -> (made: NewPassword.Made, filled: Int) {
+                         agent: Bool = false) async throws -> (made: NewPassword.Made, filled: Int) {
         // Fork (ardia profiles): kept in, and checked against, the tab's own profile.
         if Profiles.bound == nil {
-            return try await Profiles.$bound.withValue(Profiles.key(Profiles.of(tab))) { try await makeNewPassword(in: tab, at: target, page: page, named: named, save: save) }
+            return try await Profiles.$bound.withValue(Profiles.key(Profiles.of(tab))) { try await makeNewPassword(in: tab, at: target, page: page, named: named, agent: agent) }
         }
-        let host = target.host
-        if save, Credentials.saveTarget != .keychain {
-            announce("Saving a strong password to \(Credentials.saveTarget.title)…")
-        }
-        let made = try await NewPassword.make(host: host, origin: target.origin, page: page, named: named,
-                                              pickedHere: signedInWith[tab.id], save: save)
-        // Remembered so the save offer after submit doesn't ask about the
-        // password just kept.
-        madePasswords[tab.id] = (host, made.user, made.password, made.deferred)
-        let filled = await tab.fillNewPassword(made.password, current: made.current, at: target)
-        guard filled > 0 else {
-            throw NewPassword.Failure(message: made.deferred
-                ? "Couldn't find the new password box anymore"
-                : "Saved to \(made.target.title), but the new password box is gone — the password is in \(made.target.title)")
+        let store = try NewPassword.destination.get()
+        announce("Saving a strong password to \(store.title)…")
+        let (made, filled) = try await NewPassword.make(
+            page: page, host: target.host, origin: target.origin, pageOrigin: tab.pageTarget?.origin, named: named,
+            picked: signedInWith[tab.id]?.user, in: store, stores: NewPasswordKeeper(agent: agent)
+        ) { password, current in
+            // Remembered so the save offer after submit doesn't ask about the
+            // password just kept.
+            self.madePasswords[tab.id] = (target.host, password)
+            return await tab.fillNewPassword(password, current: current, at: target)
         }
         relist()
         announce(made.sentence)
@@ -2074,14 +2072,11 @@ final class Browser: NSObject {
             // saving itself.
             if #available(macOS 15.4, *), Extensions.shared.passwordSavingTakenBy != nil { return }
             // Fork (new-password): the strong password Copper made here was
-            // kept before it went into the page.
-            // A keychain change waited for this submit, and the page may not
-            // name the account; the one the password was made for does.
+            // kept, and read back, before it went into the page.
             var user = user
             if let made = madePasswords[tab.id], made.host == host, made.password == password {
                 madePasswords[tab.id] = nil
-                guard made.deferred else { return }
-                user = made.user
+                return
             } else if fresh {
                 // Fork (new-password): a password typed into a sign-up or
                 // change form. A change form seldom names its account; the
