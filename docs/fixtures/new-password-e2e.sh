@@ -424,9 +424,10 @@ refused() { # FLAG WORDS — an edit Bitwarden gets wrong fills nothing
   bwm mock set "$1" 0 >/dev/null
   bench close "$id" >/dev/null
 }
+refused drop_history "holds the old password again"
+[ "$(bwm mock check jack@example.com "$pw")" = true ] || fail "jack's item wasn't put back to the password the site has"
 refused corrupt_edit "read back"
-refused drop_history "put it back"
-echo "PASS bitwarden: an edit that doesn't read back as sent, or that loses the replaced password, fills nothing"
+echo "PASS bitwarden: an edit that loses the replaced password (put back) or doesn't read back as sent fills nothing"
 
 bk=$(bench open "http://localhost:$port/signup")
 wait_eval "$bk" "document.readyState === 'complete' && !!window.__officeForms" 60 --copper || fail "signup page (bitwarden)"

@@ -253,7 +253,10 @@ enum NewPassword {
         func undone(_ said: String) async -> Failure {
             var back = true
             if let id, let old = older.first {
-                back = (try? await stores.write(store, id: id, host: host, user: user, password: old, uris: uris)) != nil
+                // Said only once the store reads back as the old one.
+                let wrote = (try? await stores.write(store, id: id, host: host, user: user, password: old, uris: uris)) != nil
+                let reads = wrote ? (try? await stores.readBack(id))?.password : nil
+                back = reads == old
             }
             for copy in synced { back = stores.setKeychain(copy.login, to: copy.password) && back }
             guard !older.isEmpty else { return Failure(message: said) }
