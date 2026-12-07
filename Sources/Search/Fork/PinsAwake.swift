@@ -194,6 +194,7 @@ final class PinsAwake {
         if let now = Heat.shared.weight(of: tab)?.bytes { tab.weighed = now }
         entry.mb = tab.weighed.map { Int($0 / 1_048_576) }
         entry.dozed = tab.dozed ? true : nil
+        entry.home = tab.home?.absoluteString
     }
 
     /// A pin brought back from the session (Spaces.restore).
@@ -204,7 +205,8 @@ final class PinsAwake {
         }
         let asleep = PinRule.asleepAtLaunch(on: bigPinsSleep, covered: covered, dozed: entry.dozed == true)
         tab.restorePin(seen: entry.seen.map { Date(timeIntervalSince1970: $0) },
-                       weighed: entry.mb.map { UInt64(max(0, $0)) * 1_048_576 }, dozed: asleep)
+                       weighed: entry.mb.map { UInt64(max(0, $0)) * 1_048_576 }, dozed: asleep,
+                       home: entry.home.flatMap(URL.init(string:)))
     }
 
     /// Until when macOS last said memory is short (Browser.watchForSleep), or

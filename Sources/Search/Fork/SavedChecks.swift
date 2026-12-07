@@ -121,14 +121,21 @@ enum SavedChecks {
         let doc = CloudApply.spaces(browser, base: nil)
         if doc.tabs.filter({ $0.pinned && $0.url.hasPrefix(site) }).count != 1 { fail("the cloud document does not list the pin once") }
 
-        // A second pin on the same site (what older builds opened): the next
+        // A copy of the pin (same address, what older builds opened): the next
         // document closes it and keeps the first.
-        let copy = shelf.cloudOpen(URL(string: site + "b")!, title: "pin check copy", pin: "P", in: space, browser: browser)
+        let copy = shelf.cloudOpen(URL(string: site + "a")!, title: "pin check copy", pin: "P", in: space, browser: browser)
         if copy == nil { fail("cloudOpen made no tab for the copy") }
         let folded = CloudApply.spaces(browser, base: doc)
-        if let copy, shelf.pins.contains(where: { $0.id == copy.id }) { fail("a second pin for a pinned site was kept") }
+        if let copy, shelf.pins.contains(where: { $0.id == copy.id }) { fail("a copy of a pin was kept") }
         if !shelf.pins.contains(where: { $0.id == sent.id }) { fail("folding closed the first pin, not the copy") }
         if folded.tabs.filter({ $0.pinned && $0.url.hasPrefix(site) }).count != 1 { fail("the folded document lists the site's pin more than once") }
+
+        // A second pin made on the site (another page of it): it stays, and both are sent.
+        let second = shelf.cloudOpen(URL(string: site + "b")!, title: "pin check second", pin: "Q", in: space, browser: browser)
+        let withSecond = CloudApply.spaces(browser, base: folded)
+        if let second, !shelf.pins.contains(where: { $0.id == second.id }) { fail("a second pin on a pinned site was closed") }
+        if withSecond.tabs.filter({ $0.pinned && $0.url.hasPrefix(site) }).map(\.url) != [site + "a"]
+            || withSecond.extra?.map(\.url) != [site + "b"] { fail("the document does not send the site's pin in tabs and the second in extra") }
 
         // Another device's merge kept the site's pin under another key: the
         // pin here takes that key and stays, never closed and reopened.
@@ -137,7 +144,7 @@ enum SavedChecks {
             rekeyed.tabs[i].key = "00000000-0000-4000-8000-000000000000|pin|pin-check.example.net|\(rekeyed.tabs[i].url)"
             CloudApply.apply(spaces: rekeyed, base: folded, in: browser)
             if !shelf.pins.contains(where: { $0.id == sent.id }) { fail("a pin another device re-keyed was closed and reopened") }
-            if shelf.pins.filter({ ($0.pending ?? $0.address)?.absoluteString.hasPrefix(site) == true }).count != 1 {
+            if shelf.pins.filter({ ($0.pending ?? $0.address)?.absoluteString == site + "a" }).count != 1 {
                 fail("a pin another device re-keyed came back twice")
             }
         } else {
@@ -145,6 +152,7 @@ enum SavedChecks {
         }
 
         // Tidy up: the pins are as they were.
+        if let second { shelf.cloudClose(second, browser: browser) }
         shelf.cloudClose(sent, browser: browser)
         if shelf.pins.map(\.id) != pinsBefore { fail("the pins did not come back to how they were") }
         return failures
