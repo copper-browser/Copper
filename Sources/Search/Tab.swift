@@ -894,7 +894,7 @@ final class Tab: ObservableObject, Identifiable {
     }
 
     func fillOTP(_ code: String, at target: FormTarget? = nil, done: ((Bool) -> Void)? = nil) {
-        AgentSecrets.remember(code, tab: id) // Fork (secret-redact)
+        AgentSecrets.remember(code, tab: id, isOTP: true) // Fork (secret-redact)
         forms(
             "window.__officeForms && window.__officeForms.fillOTP(`\(escape(code))`)",
             at: target

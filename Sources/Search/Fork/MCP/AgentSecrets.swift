@@ -42,33 +42,49 @@ enum AgentSecrets {
     private static let lock = NSLock()
     /// Per tab, in the order filled; never written anywhere.
     private static var byTab: [UUID: [String]] = [:]
+    /// Per tab OTP codes filled via `fillOTP` (6–8 digits): scrubbed even when
+    /// embedded in text (e.g. `x739284y`) or split/spaced across echo spans.
+    private static var otpsByTab: [UUID: [String]] = [:]
     /// Every variant of every secret, longest first: rebuilt when the set changes.
     private static var compiled: [Needle]?
 
     private struct Needle {
         let text: String
-        /// Digits only: matched as a whole run of digits.
+        /// Digits only: matched as a whole run of digits (unless `exactOTP`, which
+        /// matches embedded/spaced 6-8 digit OTP echoes too).
         let digits: Bool
+        let exactOTP: Bool
     }
 
     // MARK: - the store
 
     /// A secret Copper is about to put into `tab`'s page. Called before the
     /// fill, so an echo the page makes the instant the value lands is known.
-    static func remember(_ secret: String, tab: UUID) {
+    static func remember(_ secret: String, tab: UUID, isOTP: Bool = false) {
         guard !secret.isEmpty else { return }
         lock.lock(); defer { lock.unlock() }
         var list = byTab[tab] ?? []
-        guard !list.contains(secret) else { return }
-        list.append(secret)
-        byTab[tab] = list
-        compiled = nil
+        if !list.contains(secret) {
+            list.append(secret)
+            byTab[tab] = list
+            compiled = nil
+        }
+        if isOTP {
+            var otps = otpsByTab[tab] ?? []
+            if !otps.contains(secret) {
+                otps.append(secret)
+                otpsByTab[tab] = otps
+                compiled = nil
+            }
+        }
     }
 
     /// The tab is gone: what it was given goes with it.
     static func forget(tab: UUID) {
         lock.lock(); defer { lock.unlock() }
-        guard byTab.removeValue(forKey: tab) != nil else { return }
+        let a = byTab.removeValue(forKey: tab)
+        let b = otpsByTab.removeValue(forKey: tab)
+        guard a != nil || b != nil else { return }
         compiled = nil
     }
 
@@ -176,13 +192,32 @@ enum AgentSecrets {
     private static func current() -> [Needle] {
         lock.lock(); defer { lock.unlock() }
         if let compiled { return compiled }
+        let otpSet = Set(otpsByTab.values.joined())
         var seen = Set<String>()
         var out: [Needle] = []
         for secret in byTab.values.joined() {
             let digits = secret.allSatisfy { $0.isASCII && $0.isNumber }
             guard secret.count >= (digits ? shortestDigits : shortest) else { continue }
+            let isOTP = otpSet.contains(secret) && digits && secret.count >= 6
             for variant in variants(of: secret) where !variant.isEmpty && seen.insert(variant).inserted {
-                out.append(Needle(text: variant, digits: variant.allSatisfy { $0.isASCII && $0.isNumber }))
+                out.append(Needle(text: variant,
+                                  digits: variant.allSatisfy { $0.isASCII && $0.isNumber },
+                                  exactOTP: isOTP && variant == secret))
+            }
+            if isOTP {
+                let chars = Array(secret).map(String.init)
+                for sep in [" ", "-", "\u{00A0}"] {
+                    let spaced = chars.joined(separator: sep)
+                    if seen.insert(spaced).inserted {
+                        out.append(Needle(text: spaced, digits: false, exactOTP: true))
+                    }
+                    if secret.count == 6 {
+                        let split3 = String(secret.prefix(3)) + sep + String(secret.suffix(3))
+                        if seen.insert(split3).inserted {
+                            out.append(Needle(text: split3, digits: false, exactOTP: true))
+                        }
+                    }
+                }
             }
         }
         // Longest first: a JSON-escaped form is replaced whole before its raw core.
@@ -273,11 +308,28 @@ enum AgentSecrets {
 
     private static func scrub(_ text: String, with needles: [Needle]) -> String {
         var text = text
-        for needle in needles where text.contains(needle.text) {
-            if needle.digits {
-                text = replaceDigitRun(needle.text, in: text)
-            } else {
-                text = text.replacingOccurrences(of: needle.text, with: placeholder)
+        for needle in needles {
+            if needle.exactOTP && needle.digits {
+                // Scrub contiguous/embedded occurrences AND split-span/multiline echoes
+                // (e.g. browser_snapshot emitting `- text "7"\n  - text "3"...`).
+                if text.contains(needle.text) {
+                    text = text.replacingOccurrences(of: needle.text, with: placeholder)
+                }
+                let chars = Array(needle.text).map { NSRegularExpression.escapedPattern(for: String($0)) }
+                let sep = "(?:[\\s\\u00A0\\-·/]+|\"\\s+-\\s+text\\s+\")"
+                let splitPattern = chars.joined(separator: sep)
+                if let re = try? NSRegularExpression(pattern: splitPattern) {
+                    let range = NSRange(text.startIndex..., in: text)
+                    if re.firstMatch(in: text, range: range) != nil {
+                        text = re.stringByReplacingMatches(in: text, range: range, withTemplate: NSRegularExpression.escapedTemplate(for: placeholder))
+                    }
+                }
+            } else if text.contains(needle.text) {
+                if needle.digits {
+                    text = replaceDigitRun(needle.text, in: text)
+                } else {
+                    text = text.replacingOccurrences(of: needle.text, with: placeholder)
+                }
             }
         }
         return text
@@ -320,21 +372,22 @@ extension AgentSecrets {
     /// a count.
     static let maskScript = """
     const turnOn = !!masking, held = (secrets || []).filter(s => typeof s === 'string' && (/^\\d+$/.test(s) ? s.length >= 3 : s.length >= 4));
+    const otpHeld = (otps || []).filter(s => typeof s === 'string' && /^\\d{6,8}$/.test(s));
     const kept = window.__copperMasked || (window.__copperMasked = []);
     if (!turnOn) { for (const [el, prop, value, priority] of kept.splice(0).reverse()) { try { el.style.setProperty(prop, value, priority); } catch (e) {} } return 0; }
     const esc = s => s.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\$&');
-    const normCard = s => String(s).replace(/[\\s\\u00A0\\-]+/g, '');
-    const cardDigits = held.filter(x => /^\\d{12,19}$/.test(x));
-    const digitRes = held.filter(x => /^\\d+$/.test(x)).map(x => new RegExp('(?<![A-Za-z0-9])' + esc(x) + '(?![A-Za-z0-9])'));
-    const plainHeld = held.filter(x => !/^\\d+$/.test(x));
+    const normDigits = s => String(s).replace(/[\\s\\u00A0\\-]+/g, '');
+    const groupedDigits = [...held.filter(x => /^\\d{12,19}$/.test(x)), ...otpHeld];
+    const digitRes = held.filter(x => /^\\d+$/.test(x) && !otpHeld.includes(x)).map(x => new RegExp('(?<![A-Za-z0-9])' + esc(x) + '(?![A-Za-z0-9])'));
+    const plainHeld = [...held.filter(x => !/^\\d+$/.test(x)), ...otpHeld];
     const has = s => {
       if (!s) return false;
       const str = String(s);
       if (plainHeld.some(x => str.includes(x))) return true;
       if (digitRes.some(r => r.test(str))) return true;
-      if (cardDigits.length) {
-        const compact = normCard(str);
-        if (cardDigits.some(x => compact.includes(x))) return true;
+      if (groupedDigits.length) {
+        const compact = normDigits(str);
+        if (groupedDigits.some(x => compact.includes(x))) return true;
       }
       return false;
     };
@@ -361,8 +414,9 @@ extension AgentSecrets {
         const parent = node.parentElement;
         if (parent && has(node.textContent) && hideTree(parent)) n++;
       }
-      if (cardDigits.length) {
-        const hasCard = s => !!s && cardDigits.some(x => normCard(s).includes(x));
+      if (groupedDigits.length) {
+        const minGrouped = Math.min(...groupedDigits.map(x => x.length));
+        const hasGrouped = s => !!s && groupedDigits.some(x => normDigits(s).includes(x));
         // Build unmasked text of an element by skipping any descendant already hidden in seenEl.
         const unmaskedText = node => {
           if (node.nodeType === 3) return node.textContent || '';
@@ -373,16 +427,16 @@ extension AgentSecrets {
           return out;
         };
         // Bottom-up walk over all elements (including BODY as fallback for direct-child splits):
-        // mask any element whose remaining unmasked text still holds a card number!
+        // mask any element whose remaining unmasked text still holds a card number or split OTP!
         const skip = new Set(['HTML', 'SCRIPT', 'STYLE', 'NOSCRIPT', 'HEAD']);
         const all = Array.from(document.body.querySelectorAll('*')).reverse();
         all.push(document.body);
         for (const el of all) {
           if (skip.has(el.tagName) || seenEl.has(el)) continue;
           const rem = unmaskedText(el);
-          if (rem.length < 12 || !hasCard(rem)) continue;
+          if (rem.length < minGrouped || !hasGrouped(rem)) continue;
           if (el === document.body) {
-            // Direct-child body split: hide every unmasked direct child holding digits of the card.
+            // Direct-child body split: hide every unmasked direct child holding digits of the secret.
             let hidChild = false;
             for (const ch of Array.from(document.body.children)) {
               if (!skip.has(ch.tagName) && !seenEl.has(ch) && /\\d/.test(unmaskedText(ch)) && hideTree(ch)) { hidChild = true; n++; }
@@ -397,17 +451,23 @@ extension AgentSecrets {
     return n;
     """
 
+    fileprivate static func heldOTPs(_ tab: UUID) -> [String] {
+        lock.lock(); defer { lock.unlock() }
+        return otpsByTab[tab] ?? []
+    }
+
     /// Mask (or, `on: false`, unmask) what shows `tab`'s secrets, in the page
     /// and the frames it has. Answers how many things were masked.
     @MainActor @discardableResult
     static func masking(_ tab: Tab, on: Bool) async -> Int {
         guard count(tab: tab.id) > 0, let web = tab.built else { return 0 }
         let secrets = held(tab.id)
+        let otps = heldOTPs(tab.id)
         var frames: [WKFrameInfo?] = [nil]
         frames += await Tools.Frames.live(web).map { Optional($0.info) }
         var masked = 0
         for frame in frames {
-            let n = try? await Tools.Page.call(web, maskScript, ["masking": on, "secrets": secrets], timeout: 3,
+            let n = try? await Tools.Page.call(web, maskScript, ["masking": on, "secrets": secrets, "otps": otps], timeout: 3,
                                                late: "masking timed out", counted: false, in: frame, world: .copper)
             masked += (n as? NSNumber)?.intValue ?? 0
         }
