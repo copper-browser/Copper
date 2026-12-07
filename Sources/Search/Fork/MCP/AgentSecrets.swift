@@ -310,18 +310,29 @@ enum AgentSecrets {
         var text = text
         for needle in needles {
             if needle.exactOTP && needle.digits {
-                // Scrub contiguous/embedded occurrences AND split-span/multiline echoes
-                // (e.g. browser_snapshot emitting `- text "7"\n  - text "3"...`).
+                // Deliberate safe over-redaction: scrub contiguous/embedded OTP occurrences
+                // AND split-span/multiline echoes, including when Page.snapshot deduplicates
+                // adjacent identical `- text "d"` lines (e.g. "112839" -> 1, 2, 8, 3, 9).
                 if text.contains(needle.text) {
                     text = text.replacingOccurrences(of: needle.text, with: placeholder)
                 }
-                let chars = Array(needle.text).map { NSRegularExpression.escapedPattern(for: String($0)) }
                 let sep = "(?:[\\s\\u00A0\\-·/]+|\"\\s+-\\s+text\\s+\")"
-                let splitPattern = chars.joined(separator: sep)
-                if let re = try? NSRegularExpression(pattern: splitPattern) {
-                    let range = NSRange(text.startIndex..., in: text)
-                    if re.firstMatch(in: text, range: range) != nil {
-                        text = re.stringByReplacingMatches(in: text, range: range, withTemplate: NSRegularExpression.escapedTemplate(for: placeholder))
+                let rawChars = Array(needle.text)
+                var patterns: [String] = [
+                    rawChars.map { NSRegularExpression.escapedPattern(for: String($0)) }.joined(separator: sep)
+                ]
+                var dedupChars: [Character] = []
+                for ch in rawChars where dedupChars.last != ch { dedupChars.append(ch) }
+                if dedupChars.count >= 3 && dedupChars.count < rawChars.count {
+                    let snapSep = "\"\\s+-\\s+text\\s+\""
+                    patterns.append(dedupChars.map { NSRegularExpression.escapedPattern(for: String($0)) }.joined(separator: snapSep))
+                }
+                for pat in patterns {
+                    if let re = try? NSRegularExpression(pattern: pat) {
+                        let range = NSRange(text.startIndex..., in: text)
+                        if re.firstMatch(in: text, range: range) != nil {
+                            text = re.stringByReplacingMatches(in: text, range: range, withTemplate: NSRegularExpression.escapedTemplate(for: placeholder))
+                        }
                     }
                 }
             } else if text.contains(needle.text) {
@@ -376,7 +387,7 @@ extension AgentSecrets {
     const kept = window.__copperMasked || (window.__copperMasked = []);
     if (!turnOn) { for (const [el, prop, value, priority] of kept.splice(0).reverse()) { try { el.style.setProperty(prop, value, priority); } catch (e) {} } return 0; }
     const esc = s => s.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\$&');
-    const normDigits = s => String(s).replace(/[\\s\\u00A0\\-]+/g, '');
+    const normDigits = s => String(s).replace(/[\\s\\u00A0\\-·/]+/g, '');
     const groupedDigits = [...held.filter(x => /^\\d{12,19}$/.test(x)), ...otpHeld];
     const digitRes = held.filter(x => /^\\d+$/.test(x) && !otpHeld.includes(x)).map(x => new RegExp('(?<![A-Za-z0-9])' + esc(x) + '(?![A-Za-z0-9])'));
     const plainHeld = [...held.filter(x => !/^\\d+$/.test(x)), ...otpHeld];

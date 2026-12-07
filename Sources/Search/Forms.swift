@@ -601,22 +601,70 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
       }
 
       // Shared non-OTP exclusions used by both single-box and split-box OTP detection.
+      // Normalize camelCase / snake_case / kebab-case before word-boundary matching so
+      // otp_code, mfaCode, totp_code, 2fa_code, and twoFactorCode match while "footprint" does not.
       var otpClues = /\\b(?:otp|one.?time|totp|2fa|mfa|two.?(?:factor|step)|verification.?code|authenticat\\w*)\\b/i;
       var nonOTPAC = /(^|\\s)(postal-code|zip|cc-csc|cc-number|cc-exp|street-address|address-[a-z0-9-]+|tel|email|username|current-password|new-password)(\\s|$)/i;
       var nonOTPLabel = /(postal|zip|promo|coupon|discount|voucher|referral|gift|cvv|cvc|csc|country.?code|area.?code|currency)/i;
+
+      function normLabel(s) {
+        return String(s || '').replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/[_\\-.]+/g, ' ');
+      }
+
+      function inputLabelText(input) {
+        var parts = [
+          input.name,
+          input.id,
+          input.getAttribute('aria-label'),
+          input.getAttribute('placeholder'),
+          input.autocomplete || input.getAttribute('autocomplete')
+        ];
+        if (input.labels && input.labels.length) {
+          for (var i = 0; i < input.labels.length; i++) parts.push(input.labels[i].textContent || '');
+        }
+        var lb = input.getAttribute('aria-labelledby');
+        if (lb) {
+          var ids = lb.trim().split(/\\s+/);
+          for (var j = 0; j < ids.length; j++) {
+            var el = document.getElementById(ids[j]);
+            if (el) parts.push(el.textContent || '');
+          }
+        }
+        return normLabel(parts.join(' '));
+      }
 
       function isRejectedOTPInput(input) {
         var autocomplete = (input.autocomplete || input.getAttribute('autocomplete') || '').toLowerCase();
         if (/(^|\\s)one-time-code(\\s|$)/.test(autocomplete)) return false;
         if (nonOTPAC.test(autocomplete)) return true;
-        var labels = [
-          input.name,
-          input.id,
-          input.getAttribute('aria-label'),
-          input.getAttribute('placeholder'),
-          autocomplete
-        ].join(' ');
-        return nonOTPLabel.test(labels);
+        return nonOTPLabel.test(inputLabelText(input));
+      }
+
+      function isRejectedOTPContainer(container) {
+        if (!container) return false;
+        var ctx = [
+          container.id,
+          container.getAttribute && container.getAttribute('aria-label'),
+          container.getAttribute && container.getAttribute('data-testid')
+        ];
+        var fs = container.closest && container.closest('fieldset');
+        if (fs) {
+          var leg = fs.querySelector('legend');
+          if (leg) ctx.push(leg.textContent || '');
+        }
+        var lb = container.getAttribute && container.getAttribute('aria-labelledby');
+        if (lb) {
+          var ids = lb.trim().split(/\\s+/);
+          for (var j = 0; j < ids.length; j++) {
+            var el = document.getElementById(ids[j]);
+            if (el) ctx.push(el.textContent || '');
+          }
+        }
+        // Also check short text directly inside container (excluding inputs) if <=120 chars
+        var txt = (container.textContent || '').trim();
+        if (txt && txt.length <= 120) ctx.push(txt);
+        var joined = normLabel(ctx.join(' '));
+        return nonOTPLabel.test(joined) && !otpClues.test(joined);
       }
 
       // The one-time-code box sites call by several names. Prefer the
@@ -639,13 +687,7 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
           var eligible = ['text', 'tel', 'number'].indexOf(kind) >= 0 ||
             inputmode === 'numeric' || inputmode === 'tel';
           if (!eligible) continue;
-          var labels = [
-            input.name,
-            input.id,
-            input.getAttribute('aria-label'),
-            input.getAttribute('placeholder'),
-            autocomplete
-          ].join(' ');
+          var labels = inputLabelText(input);
           if (nonOTPLabel.test(labels)) continue;
           if (otpClues.test(labels) && visible(input)) fallback = input;
         }
@@ -672,7 +714,10 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
             for (var j = 0; j < singles.length; j++) {
               if (container.contains(singles[j])) inside.push(singles[j]);
             }
-            if (inside.length >= 4 && inside.length <= 8) return inside;
+            if (inside.length >= 4 && inside.length <= 8) {
+              if (isRejectedOTPContainer(container)) break;
+              return inside;
+            }
             container = container.parentElement;
           }
         }
