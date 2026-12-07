@@ -18,6 +18,12 @@ import Foundation
 extension Tools {
 enum GateProviders {
     /// What the person is asked to do, as far as the outside of the frame tells.
+    /// How many across the vendor asks its board to be. Both vendors paint it
+    /// into one canvas, so its shape is the only thing to go on and near-square
+    /// boards cannot tell 3 from 4: the table does. Kept beside the provider
+    /// table for the same reason, and checked against captured boards.
+    static func columns(for provider: String) -> Int { provider == "recaptcha" ? 4 : 3 }
+
     enum Shape: String, Equatable {
         /// A box to tick ("I'm not a robot"), which may open a challenge.
         case checkbox

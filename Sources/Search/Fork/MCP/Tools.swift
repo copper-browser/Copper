@@ -493,22 +493,9 @@ enum Tools {
             guard let x = try number(args, "x", within: 100_000), let y = try number(args, "y", within: 100_000) else {
                 throw Failure(text: "x and y required: CSS pixels from the viewport's top-left, as in browser_take_screenshot")
             }
-            let hit = try await Page.js(web, Self.elementAt(x, y)) as? String ?? ""
-            guard !hit.isEmpty else {
-                throw Failure(text: "(\(Int(x)), \(Int(y))) is outside the page's viewport. Use coordinates from browser_take_screenshot, or browser_scroll first.")
-            }
-            let point = CGPoint(x: x * web.pageZoom, y: y * web.pageZoom)
-            trail(web, CGRect(origin: point, size: .zero).insetBy(dx: -6, dy: -6), label: args["element"] as? String, operation: "CLICK")
-            if AgentTabs.onScreen(tab) { await Trail.glide(web, x: x, y: y) }
-            Trail.click(web, x: x, y: y)
-            let button = (args["button"] as? String) ?? "left"
-            let asked = before(web)
-            if Input.canPost(to: web) {
-                Input.click(web, at: point, button: button, count: (args["doubleClick"] as? Bool) == true ? 2 : 1, modifiers: [])
-            } else {
-                _ = try await Page.js(web, Self.clickAt(x, y))
-            }
-            try await settle(tab, budget: 3, since: asked)
+            let hit = try await clickPoint(tab, x: x, y: y, label: args["element"] as? String,
+                                           button: (args["button"] as? String) ?? "left",
+                                           count: (args["doubleClick"] as? Bool) == true ? 2 : 1)
             return [.text("Clicked (\(Int(x)), \(Int(y))) on the page's \(pageWords(hit)). \(pageLine(tab))")]
         case "browser_hover":
             let target = try locator(args)
@@ -1020,6 +1007,33 @@ enum Tools {
           return l ? s + ' "' + l + '"' : s;
         })(\(x), \(y))
         """
+    }
+
+    /// browser_mouse_click_xy's click, for it and for the check solver
+    /// (GateSolver.swift): the element at the viewport point (x, y), CSS
+    /// pixels, clicked as a person would — posted to the window when there is
+    /// one, as DOM events otherwise — and the page given `settling` seconds
+    /// to answer. Returns what was there; throws when the point is off the page.
+    @MainActor
+    static func clickPoint(_ tab: Tab, x: Double, y: Double, label: String?, button: String = "left", count: Int = 1,
+                           settling: TimeInterval = 3) async throws -> String {
+        let web = tab.web
+        let hit = try await Page.js(web, Self.elementAt(x, y)) as? String ?? ""
+        guard !hit.isEmpty else {
+            throw Failure(text: "(\(Int(x)), \(Int(y))) is outside the page's viewport. Use coordinates from browser_take_screenshot, or browser_scroll first.")
+        }
+        let point = CGPoint(x: x * web.pageZoom, y: y * web.pageZoom)
+        trail(web, CGRect(origin: point, size: .zero).insetBy(dx: -6, dy: -6), label: label, operation: "CLICK")
+        if AgentTabs.onScreen(tab) { await Trail.glide(web, x: x, y: y) }
+        Trail.click(web, x: x, y: y)
+        let asked = before(web)
+        if Input.canPost(to: web) {
+            Input.click(web, at: point, button: button, count: count, modifiers: [])
+        } else {
+            _ = try await Page.js(web, Self.clickAt(x, y))
+        }
+        try await settle(tab, budget: settling, since: asked)
+        return hit
     }
 
     /// With no window to post to: the same click as DOM events at the point.

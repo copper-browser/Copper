@@ -522,6 +522,7 @@ struct AgentsPage: View {
             AgentsLinksSection()
             AgentsPaneSection()
             AgentsTerminalSection()
+            GateSolverSection() // Fork (gate-solver): Fork/MCP/GateSolverUI.swift
         }
     }
 }

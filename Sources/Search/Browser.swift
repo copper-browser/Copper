@@ -2914,6 +2914,7 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         guard !tab.shy, !tab.bench else { return }
         history.record(url, title: tab.title, profile: Profiles.of(tab)) // Fork (ardia profiles): the tab's profile's history
         PageTranslate.shared.consider(tab, in: self) // Fork (ardia polish): the once-a-site offer (Fork/Translate.swift)
+        GateSolver.shared.loaded(tab) // Fork (gate-solver): auto mode's page-load hook; nothing when off (Fork/MCP/GateSolver.swift)
     }
 
     private func fail(_ webView: WKWebView, _ error: Error) {
