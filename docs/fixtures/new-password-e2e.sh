@@ -1,8 +1,11 @@
 #!/bin/bash
 # "Suggest strong password" in real WebKit, against nobody's vault: a fresh
-# headless dev world whose keychain is the probe file stand-in and whose
-# 1Password is the mock CLI (docs/fixtures/op-mock/op), and localhost pages
-# shaped like the forms that need it:
+# headless dev world whose keychain is the probe file stand-in, whose
+# 1Password is the mock CLI (docs/fixtures/op-mock/op) and whose Bitwarden is
+# the mock `bw` (docs/fixtures/bw-mock/bw), and localhost pages shaped like
+# the forms that need it. A made password is saved, read back and checked to
+# be what Copper fills from now on before any box is filled; every refusal
+# below fills nothing:
 #
 #   /login    a plain sign-in            → no strong-password row
 #   /signup   autocomplete=new-password on both boxes, passwordrules
@@ -13,9 +16,10 @@
 #             OldPass / Pass1 / Pass2 (UKG's) → the saved login's current
 #             password in OldPass (read before the update), the new one in
 #             Pass1 and Pass2, the 1Password item updated in place
-#   /change   again with the keychain as the target → filled, the keychain
-#             left alone until the change is sent, then an Update offer for
-#             the right account that writes the new password when kept
+#   keychain  no manager open: a change on a login the keychain holds is
+#             refused (the keychain keeps no history) and leaves it alone; a
+#             sign-up is saved to the keychain before it is filled; an agent
+#             with no account to name, or asking for --no-save, is refused
 #   typed     a sign-up typed by hand → a Save offer with the new password
 #             and its account; a change typed by hand on a form that names no
 #             account, followed by a sign-in form → an Update offer for the
@@ -24,6 +28,14 @@
 #             with agents (nothing filled), then with it shared saves and
 #             fills without the password in its answer; `copper autofill
 #             new-password --account --submit` makes a sign-up's login
+#   bitwarden the keychain chosen (the default) with Bitwarden open: a login
+#             only the keychain had (Apple's case) becomes a Bitwarden item
+#             with the keychain's password in its history, the keychain's copy
+#             follows, and `copper signin` fills the new one; an existing item
+#             is changed in place with its old password in its history; an
+#             edit Bitwarden doesn't read back as sent, or one that loses the
+#             old password from the history, fills nothing; a locked
+#             Bitwarden refuses instead of the keychain; the picker's row too
 #
 # Every password is checked by comparison (op mock check, bench passwords
 # check) — none is printed. COPPER_SHOTS=DIR keeps pictures of the list and
@@ -35,10 +47,11 @@ world="newpw-$$"
 folder="$HOME/Library/Application Support/Copper ($world)"
 tmp="$(mktemp -d)"
 pid=""; server=""
-export OP_MOCK_STATE="$tmp/op/state.json"
-mkdir -p "$tmp/op"
+export OP_MOCK_STATE="$tmp/op/state.json" BW_MOCK_STATE="$tmp/bw/state.json"
+mkdir -p "$tmp/op" "$tmp/bw"
 bench() { "$root/bench" --world "$world" "$@"; }
 op() { python3 "$root/docs/fixtures/op-mock/op" "$@"; }
+bwm() { python3 "$root/docs/fixtures/bw-mock/bw" "$@"; }
 cleanup() {
   if [ -n "$pid" ]; then kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; fi
   if [ -n "$server" ]; then kill "$server" 2>/dev/null || true; wait "$server" 2>/dev/null || true; fi
@@ -96,6 +109,7 @@ for _ in {1..40}; do [ -s "$tmp/port" ] && break; sleep 0.1; done
 [ -s "$tmp/port" ] || fail "localhost server"
 port=$(<"$tmp/port")
 op mock reset >/dev/null
+bwm mock reset >/dev/null
 # A login fills only the address it was saved for, port included (agent-safety): alice's is this server's.
 op mock url Localhost "http://localhost:$port/" >/dev/null
 
@@ -105,12 +119,13 @@ defaults write "$suite" welcomed -bool true
 defaults write "$suite" probe.keychain -string file
 mcp_port=$((41000 + $$ % 9000))
 SEARCH_PROBE="$world" SEARCH_HEADLESS=1 SEARCH_MCP_PORT="$mcp_port" SEARCH_OP_PATH="$root/docs/fixtures/op-mock/op" SEARCH_OP_APP_PATH=none \
-  "$app" >"$tmp/copper.log" 2>&1 &
+  SEARCH_BW_PATH="$root/docs/fixtures/bw-mock/bw" "$app" >"$tmp/copper.log" 2>&1 &
 pid=$!
 for _ in {1..60}; do bench tabs >/dev/null 2>&1 && break; sleep 0.25; done
 bench tabs >/dev/null || fail "headless bench"
 
 json() { python3 -c "import json,sys; d=json.loads(sys.argv[1]); print($2)" "$1"; }
+copper() { SEARCH_PROBE="$world" SEARCH_MCP_PORT="$mcp_port" "$root/build/Copper.app/Contents/Resources/bin/copper" "$@"; }
 wait_eval() { # ID JS-returning-truthy TRIES [--copper: in Copper's own world, where its forms script is]
   local out
   for _ in $(seq 1 "${3:-60}"); do
@@ -216,33 +231,51 @@ sleep 2.5
 echo "PASS change (1Password): roles current/new/confirm from names alone, old password in OldPass, item updated in place, no offer"
 bench close "$ch" >/dev/null
 
-# --- 4. The same form, keychain: wait for the change to go through ----------
+# --- 4. The keychain: only what it can keep safely -------------------------
+bench op signout >/dev/null
+wait_step signout
 bench op backend keychain >/dev/null
 printf 'url,username,password\nhttp://localhost:%s/,erin@example.com,erin-old-pw\n' "$port" >"$tmp/logins.csv"
 bench passwords import "$tmp/logins.csv" >/dev/null
 for _ in {1..40}; do [ "$(json "$(bench passwords status)" "(d.get('lastImport') or {}).get('kept', -1)")" = 1 ] && break; sleep 0.1; done
 kc=$(bench open "http://localhost:$port/change?u=erin@example.com")
 wait_eval "$kc" "document.readyState === 'complete' && !!window.__officeForms" 60 --copper || fail "change page (keychain)"
-rows_after_focus "$kc" "#Pass1" >/dev/null
+rows=$(rows_after_focus "$kc" "#Pass1")
+case "$(json "$rows" "d.get('footer')")" in *Keychain*) ;; *) fail "keychain footer: $rows";; esac
 bench op pick new-password >/dev/null
-wait_eval "$kc" "document.getElementById('Pass1').value.length === 20 && document.getElementById('OldPass').value === 'erin-old-pw'" \
-  || fail "keychain change not filled"
-pw=$(value "$kc" "#Pass1")
-[ "$(json "$(bench passwords check localhost erin@example.com erin-old-pw)" "d['matches']")" = True ] || fail "keychain changed before submit"
-bench eval "$kc" "document.getElementById('f').requestSubmit(); 'sent'" >/dev/null
-offer='{}'
-for _ in {1..50}; do
-  offer=$(bench op offer)
-  [ "$(json "$offer" "d['offer'] is not None")" = True ] && break
-  sleep 0.1
-done
-[ "$(json "$offer" "(d['offer'] or {}).get('user')")" = erin@example.com ] || fail "no update offer for erin: $offer"
-[ "$(json "$offer" "d['offer']['changed']")" = True ] || fail "offer is not an update: $offer"
-bench op offer keep >/dev/null
-for _ in {1..20}; do [ "$(json "$(bench passwords check localhost erin@example.com "$pw")" "d['matches']")" = True ] && break; sleep 0.1; done
-[ "$(json "$(bench passwords check localhost erin@example.com "$pw")" "d['matches']")" = True ] || fail "keychain not updated after keep"
-echo "PASS change (keychain): filled, keychain untouched until submit, Update offer for erin kept the new password"
+sleep 2
+[ "$(bench eval "$kc" "['OldPass','Pass1','Pass2'].map(n => document.getElementById(n).value.length).join(',')")" = 0,0,0 ] \
+  || fail "a change the keychain can't keep the old password of filled the form"
+[ "$(json "$(bench passwords check localhost erin@example.com erin-old-pw)" "d['matches']")" = True ] || fail "erin's keychain login changed"
+echo "PASS change (keychain): refused — nothing filled, erin's login untouched (the keychain keeps no history)"
 bench close "$kc" >/dev/null
+
+ks=$(bench open "http://localhost:$port/signup")
+wait_eval "$ks" "document.readyState === 'complete' && !!window.__officeForms" 60 --copper || fail "signup page (keychain)"
+bench eval "$ks" "(() => { const e = document.getElementById('email'); e.focus(); e.value = 'holly@example.com';
+  e.dispatchEvent(new Event('input', {bubbles: true})); return 'typed'; })()" >/dev/null
+rows_after_focus "$ks" "#new" >/dev/null
+bench op pick new-password >/dev/null
+wait_eval "$ks" "document.getElementById('new').value.length === 16" || fail "keychain sign-up not filled"
+pw=$(value "$ks" "#new")
+[ "$(json "$(bench passwords check localhost holly@example.com "$pw")" "d['matches']")" = True ] || fail "holly's new login is not in the keychain"
+bench eval "$ks" "document.getElementById('f').requestSubmit(); 'sent'" >/dev/null
+sleep 2.5
+[ "$(json "$(bench op offer)" "d['offer']")" = None ] || fail "a save offer for the password already kept: $(bench op offer)"
+bench close "$ks" >/dev/null
+bench passwords forget localhost holly@example.com >/dev/null
+echo "PASS sign-up (keychain): saved to the keychain before it was filled, no offer after"
+
+kn=$(bench open "http://localhost:$port/signup")
+wait_eval "$kn" "document.readyState === 'complete' && !!window.__officeForms" 60 --copper || fail "signup page (no account)"
+bench select "$kn" >/dev/null
+out=$(copper autofill new-password 2>&1) && fail "a password for nobody was made: $out"
+case "$out" in *"names no account"*) ;; *) fail "no-account refusal: $out";; esac
+out=$(copper autofill new-password --account ida@example.com --no-save 2>&1) && fail "--no-save still fills: $out"
+case "$out" in *"--no-save is gone"*) ;; *) fail "--no-save refusal: $out";; esac
+[ "$(value "$kn" "#new")" = "" ] || fail "a refused agent call filled the sign-up"
+bench close "$kn" >/dev/null
+echo "PASS agent (keychain): no account to name, or --no-save, is refused and fills nothing"
 
 # --- 5. Typed by hand: sign-up, then a change that names no account ---------
 typed() { # ID SELECTOR VALUE
@@ -290,7 +323,8 @@ echo "PASS typed change: the new box (not OldPass) offered as an Update for erin
 bench close "$tc" >/dev/null
 
 # --- 6. Agents ---------------------------------------------------------------
-copper() { SEARCH_PROBE="$world" SEARCH_MCP_PORT="$mcp_port" "$root/build/Copper.app/Contents/Resources/bin/copper" "$@"; }
+bench op signin password correct horse battery staple >/dev/null
+wait_step signin-password
 bench op backend onepassword >/dev/null
 ag=$(bench open "http://localhost:$port/change?u=alice@example.com")
 wait_eval "$ag" "document.readyState === 'complete' && !!window.__officeForms" 60 --copper || fail "change page (agent)"
@@ -305,7 +339,7 @@ pw=$(value "$ag" "#Pass1")
 [ ${#pw} = 20 ] || fail "agent fill length ${#pw}"
 case "$out" in *"$pw"*) fail "the password is in the agent's answer";; esac
 python3 -c 'import json,re,sys; t=sys.argv[1]; d=json.loads(re.search(r"\{.*\}", t, re.S).group(0))
-assert d["saved"] and d["updated"] and d["current"] and d["user"]=="alice@example.com" and d["length"]==20 and d["filled"]==2, d' "$out" \
+assert d["saved"] and d["readBack"] and d["store"]=="onepassword" and d["item"] and d["updated"] and d["current"] and d["user"]=="alice@example.com" and d["length"]==20 and d["filled"]==2, d' "$out" \
   || fail "agent answer: $out"
 [ "$(op mock check Localhost alice@example.com "$pw")" = true ] || fail "agent change not saved"
 bench close "$ag" >/dev/null
@@ -324,4 +358,98 @@ PY
 sleep 2.5
 [ "$(json "$(bench op offer)" "d['offer']")" = None ] || fail "a save offer after the agent's sign-up: $(bench op offer)"
 echo "PASS agent sign-up: copper autofill new-password --account --submit made gina's login, no offer"
+
+# --- 7. Bitwarden open, the keychain chosen (the default): Bitwarden keeps it --
+bench op signout >/dev/null
+wait_step signout
+bench op backend keychain >/dev/null
+bwm mock signin >/dev/null
+bwm mock seed localhost "http://localhost:$port/" jack@example.com jack-old-pw >/dev/null
+bench bw unlock mock-master >/dev/null
+for _ in {1..100}; do [ "$(json "$(bench bw status)" "d['state']")" = unlocked ] && break; sleep 0.1; done
+[ "$(json "$(bench bw status)" "d['state']")" = unlocked ] || fail "mock Bitwarden didn't unlock: $(bench bw status)"
+printf 'url,username,password\nhttp://localhost:%s/,ivy@example.com,ivy-old-pw\n' "$port" >"$tmp/ivy.csv"
+bench passwords import "$tmp/ivy.csv" >/dev/null
+for _ in {1..40}; do [ "$(json "$(bench passwords check localhost ivy@example.com ivy-old-pw)" "d['matches']")" = True ] && break; sleep 0.1; done
+# The keychain holds ivy and Bitwarden doesn't: Apple's account, NetSuite's.
+iv=$(bench open "http://localhost:$port/change?u=ivy@example.com")
+wait_eval "$iv" "document.readyState === 'complete' && !!window.__officeForms" 60 --copper || fail "change page (ivy)"
+bench select "$iv" >/dev/null
+out=$(copper autofill new-password --account ivy@example.com 2>&1) || fail "ivy's change: $out"
+pw=$(value "$iv" "#Pass1")
+[ ${#pw} = 20 ] && [ "$(value "$iv" "#Pass2")" = "$pw" ] || fail "ivy's new boxes not filled"
+[ "$(value "$iv" "#OldPass")" = ivy-old-pw ] || fail "OldPass is not the keychain's password"
+case "$out" in *"$pw"*|*ivy-old-pw*) fail "a password is in the agent's answer";; esac
+python3 -c 'import json,re,sys; d=json.loads(re.search(r"\{.*\}", sys.argv[1], re.S).group(0))
+assert d["saved"] and d["readBack"] and d["store"]=="bitwarden" and d["item"]=="localhost" and d["itemId"] and d["created"], d
+assert d["history"]==1 and d["keychainUpdated"]==["localhost"] and d["user"]=="ivy@example.com" and d["filled"]==2, d' "$out" \
+  || fail "ivy's answer: $out"
+[ "$(bwm mock check ivy@example.com "$pw")" = true ] || fail "ivy's new password is not in Bitwarden"
+[ "$(bwm mock kept ivy@example.com ivy-old-pw)" = true ] || fail "the keychain's old password is not in the item's history"
+[ "$(json "$(bench passwords check localhost ivy@example.com "$pw")" "d['matches']")" = True ] || fail "the keychain's copy kept the old password"
+bench close "$iv" >/dev/null
+lg=$(bench open "http://localhost:$port/login")
+wait_eval "$lg" "document.readyState === 'complete' && !!window.__officeForms" 60 --copper || fail "login page (ivy)"
+bench select "$lg" >/dev/null
+out=$(copper signin --account ivy@example.com --no-submit 2>&1) || fail "signin: $out"
+[ "$(value "$lg" "#pass")" = "$pw" ] || fail "copper signin filled another password than the new one: $out"
+bench close "$lg" >/dev/null
+echo "PASS bitwarden (keychain chosen): ivy's keychain-only login became a Bitwarden item, old password in its history, keychain copy changed, signin fills the new one"
+
+jk=$(bench open "http://localhost:$port/change?u=jack@example.com")
+wait_eval "$jk" "document.readyState === 'complete' && !!window.__officeForms" 60 --copper || fail "change page (jack)"
+bench select "$jk" >/dev/null
+out=$(copper autofill new-password --account jack@example.com 2>&1) || fail "jack's change: $out"
+pw=$(value "$jk" "#Pass1")
+[ "$(value "$jk" "#OldPass")" = jack-old-pw ] || fail "OldPass is not jack's saved password"
+python3 -c 'import json,re,sys; d=json.loads(re.search(r"\{.*\}", sys.argv[1], re.S).group(0))
+assert d["store"]=="bitwarden" and d["updated"] and not d["created"] and d["history"]==1 and d["keychainUpdated"]==[], d' "$out" \
+  || fail "jack's answer: $out"
+[ "$(bwm mock check jack@example.com "$pw")" = true ] || fail "jack's item not changed"
+[ "$(bwm mock kept jack@example.com jack-old-pw)" = true ] || fail "jack's old password is not in the history"
+[ "$(bwm mock count jack@example.com)" = 1 ] || fail "a twin was made for jack"
+bench close "$jk" >/dev/null
+echo "PASS bitwarden: jack's item changed in place, old password in its history, no twin"
+
+refused() { # FLAG WORDS — an edit Bitwarden gets wrong fills nothing
+  bwm mock set "$1" 1 >/dev/null
+  local id out
+  id=$(bench open "http://localhost:$port/change?u=jack@example.com")
+  wait_eval "$id" "document.readyState === 'complete' && !!window.__officeForms" 60 --copper || fail "change page ($1)"
+  bench select "$id" >/dev/null
+  out=$(copper autofill new-password --account jack@example.com 2>&1) && fail "$1: filled anyway: $out"
+  case "$out" in *"$2"*) ;; *) fail "$1 refusal: $out";; esac
+  [ "$(bench eval "$id" "['OldPass','Pass1','Pass2'].map(n => document.getElementById(n).value.length).join(',')")" = 0,0,0 ] \
+    || fail "$1: boxes filled although refused"
+  bwm mock set "$1" 0 >/dev/null
+  bench close "$id" >/dev/null
+}
+refused drop_history "holds the old password again"
+[ "$(bwm mock check jack@example.com "$pw")" = true ] || fail "jack's item wasn't put back to the password the site has"
+refused corrupt_edit "read back"
+echo "PASS bitwarden: an edit that loses the replaced password (put back) or doesn't read back as sent fills nothing"
+
+bk=$(bench open "http://localhost:$port/signup")
+wait_eval "$bk" "document.readyState === 'complete' && !!window.__officeForms" 60 --copper || fail "signup page (bitwarden)"
+bench eval "$bk" "(() => { const e = document.getElementById('email'); e.focus(); e.value = 'kim@example.com';
+  e.dispatchEvent(new Event('input', {bubbles: true})); return 'typed'; })()" >/dev/null
+rows=$(rows_after_focus "$bk" "#new")
+case "$(json "$rows" "d.get('footer')")" in *Bitwarden*) ;; *) fail "footer with Bitwarden open: $rows";; esac
+bench op pick new-password >/dev/null
+wait_eval "$bk" "document.getElementById('new').value.length === 16" || fail "the picker's sign-up (bitwarden) not filled"
+pw=$(value "$bk" "#new")
+[ "$(bwm mock check kim@example.com "$pw")" = true ] || fail "kim's login is not in Bitwarden"
+bench close "$bk" >/dev/null
+echo "PASS bitwarden: the picker's row saves a sign-up to Bitwarden with the keychain chosen"
+
+bench bw lock >/dev/null
+for _ in {1..50}; do [ "$(json "$(bench bw status)" "d['state']")" = locked ] && break; sleep 0.1; done
+lk=$(bench open "http://localhost:$port/change?u=jack@example.com")
+wait_eval "$lk" "document.readyState === 'complete' && !!window.__officeForms" 60 --copper || fail "change page (locked)"
+bench select "$lk" >/dev/null
+out=$(copper autofill new-password --account jack@example.com 2>&1) && fail "a locked Bitwarden still filled: $out"
+case "$out" in *"Bitwarden is locked"*) ;; *) fail "locked refusal: $out";; esac
+[ "$(value "$lk" "#Pass1")" = "" ] || fail "a locked Bitwarden's refusal filled the form"
+bench close "$lk" >/dev/null
+echo "PASS bitwarden locked: refused instead of saving to the keychain, nothing filled"
 echo "ALL PASS"

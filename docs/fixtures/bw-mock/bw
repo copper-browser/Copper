@@ -1,0 +1,196 @@
+#!/usr/bin/env python3
+"""A stand-in for the Bitwarden CLI (`bw` 2026.x) for Copper's tests.
+
+It answers the subcommands Copper's Bitwarden backend (Fork/Credentials/
+Bitwarden.swift) uses, with bw's JSON shapes, from a JSON state file instead
+of a Bitwarden account:
+
+    --version | status | unlock --passwordenv BW_PASSWORD --raw | lock | sync
+    config server URL | list items | list folders | get item ID | get password ID
+    get template item | create item|folder (base64 JSON on stdin) | edit item ID (same)
+
+`edit item` keeps the password it replaces in the item's passwordHistory,
+newest first and five at most, as bw's own cipher service does
+(CipherService.adjustCipherHistory). The master password is `mock-master`;
+the session comes back from `unlock` and must be in BW_SESSION afterwards.
+
+Mock-only commands (not in the real CLI):
+
+    bw mock reset                 no account (`status`: unauthenticated)
+    bw mock signin                an account, locked
+    bw mock set KEY VALUE         a flag (1/0): corrupt_edit (an edit keeps another
+                                  password than it was sent), drop_history (an edit
+                                  forgets the password it replaced), fail_edit
+    bw mock seed NAME URI USER PASSWORD   add a login
+    bw mock check USER PASSWORD   does USER's login hold exactly this? (true/false)
+    bw mock kept USER PASSWORD    is PASSWORD in USER's login's history? (true/false)
+    bw mock count USER            how many logins USER has
+    bw mock uris USER             the addresses on USER's login, one per line
+
+No secret is ever printed by a mock command. State lives in $BW_MOCK_STATE
+(default ~/.config/bw-mock/state.json).
+"""
+import base64
+import datetime
+import fcntl
+import json
+import os
+import secrets
+import sys
+import uuid
+
+MASTER = "mock-master"
+PATH = os.environ.get("BW_MOCK_STATE") or os.path.expanduser("~/.config/bw-mock/state.json")
+
+
+def now():
+    return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+
+
+def fresh():
+    return {"signed_in": False, "session": None, "flags": {}, "items": [],
+            "folders": [{"object": "folder", "id": "f-agents", "name": "Agents"}]}
+
+
+def fail(message):
+    sys.stderr.write(message + "\n")
+    sys.exit(1)
+
+
+def login_item(name, uri, user, password, folder=None):
+    return {"passwordHistory": None, "revisionDate": now(), "creationDate": now(), "deletedDate": None,
+            "object": "item", "id": str(uuid.uuid4()), "organizationId": None, "folderId": folder,
+            "type": 1, "reprompt": 0, "name": name, "notes": None, "favorite": False, "fields": [],
+            "login": {"uris": [{"match": None, "uri": uri}], "username": user, "password": password,
+                      "totp": None, "passwordRevisionDate": None},
+            "collectionIds": []}
+
+
+def logins(st, user):
+    return [i for i in st["items"] if i.get("type") == 1 and (i.get("login") or {}).get("username", "").lower() == user.lower()]
+
+
+def stdin_json():
+    raw = sys.stdin.read().strip()
+    try:
+        return json.loads(base64.b64decode(raw))
+    except Exception:
+        fail("Error parsing the encoded request data.")
+
+
+def main(argv, st):
+    if not argv:
+        fail("bw mock: no command")
+    if argv[0] == "--version":
+        return "2026.9.0-mock"
+    if argv[0] == "mock":
+        return mock(argv[1:], st)
+    if argv[0] == "status":
+        if not st["signed_in"]:
+            return json.dumps({"serverUrl": None, "lastSync": None, "status": "unauthenticated"})
+        unlocked = st["session"] and os.environ.get("BW_SESSION") == st["session"]
+        return json.dumps({"serverUrl": None, "lastSync": now(), "userEmail": "mock@example.com",
+                           "userId": "mock-user", "status": "unlocked" if unlocked else "locked"})
+    if argv[0] == "config":
+        return "Saved setting `config`."
+    if argv[0] == "unlock":
+        if not st["signed_in"]:
+            fail("You are not logged in.")
+        if os.environ.get("BW_PASSWORD") != MASTER:
+            fail("Invalid master password.")
+        st["session"] = secrets.token_urlsafe(24)
+        return st["session"]
+    if argv[0] == "lock":
+        st["session"] = None
+        return "Your vault is locked."
+    if not st["signed_in"]:
+        fail("You are not logged in.")
+    if not st["session"] or os.environ.get("BW_SESSION") != st["session"]:
+        fail("Vault is locked.")
+    if argv[0] == "sync":
+        return "Syncing complete."
+    if argv[:2] == ["list", "items"]:
+        return json.dumps([i for i in st["items"] if not i.get("deletedDate")])
+    if argv[:2] == ["list", "folders"]:
+        return json.dumps(st["folders"] + [{"object": "folder", "id": None, "name": "No Folder"}])
+    if argv[:2] == ["get", "template"] and argv[2:3] == ["item"]:
+        return json.dumps({"passwordHistory": [], "revisionDate": None, "creationDate": None, "deletedDate": None,
+                           "organizationId": None, "collectionIds": None, "folderId": None, "type": 1,
+                           "name": "Item name", "notes": "Some notes about this item.", "favorite": False,
+                           "fields": [], "login": None, "secureNote": None, "card": None, "identity": None,
+                           "reprompt": 0})
+    if argv[0] == "get" and len(argv) == 3 and argv[1] in ("item", "password"):
+        item = next((i for i in st["items"] if i["id"] == argv[2]), None)
+        if item is None:
+            fail("Not found.")
+        return json.dumps(item) if argv[1] == "item" else (item.get("login") or {}).get("password") or ""
+    if argv[:2] == ["create", "folder"]:
+        folder = {"object": "folder", "id": str(uuid.uuid4()), "name": stdin_json().get("name", "")}
+        st["folders"].append(folder)
+        return json.dumps(folder)
+    if argv[:2] == ["create", "item"]:
+        item = stdin_json()
+        item.update({"object": "item", "id": str(uuid.uuid4()), "revisionDate": now(), "creationDate": now(),
+                     "deletedDate": None, "passwordHistory": None})
+        st["items"].append(item)
+        return json.dumps(item)
+    if argv[:2] == ["edit", "item"] and len(argv) == 3:
+        at = next((n for n, i in enumerate(st["items"]) if i["id"] == argv[2]), None)
+        if at is None:
+            fail("Not found.")
+        if st["flags"].get("fail_edit"):
+            fail("Mock: the server refused the edit.")
+        before, item = st["items"][at], stdin_json()
+        old = (before.get("login") or {}).get("password")
+        new = (item.get("login") or {}).get("password")
+        history = list(before.get("passwordHistory") or [])
+        if old and old != new and not st["flags"].get("drop_history"):
+            history.insert(0, {"lastUsedDate": now(), "password": old})
+        if st["flags"].get("corrupt_edit") and item.get("login"):
+            item["login"]["password"] = (new or "") + "-not-what-was-sent"
+        item.update({"id": argv[2], "object": "item", "revisionDate": now(), "passwordHistory": history[:5] or None})
+        st["items"][at] = item
+        return json.dumps(item)
+    fail("bw mock: unknown command " + " ".join(argv[:2]))
+
+
+def mock(args, st):
+    if args == ["reset"]:
+        st.clear()
+        st.update(fresh())
+        return "reset"
+    if args == ["signin"]:
+        st["signed_in"], st["session"] = True, None
+        return "signed in, locked"
+    if len(args) == 3 and args[0] == "set":
+        st["flags"][args[1]] = args[2] in ("1", "true", "on")
+        return "set"
+    if len(args) == 5 and args[0] == "seed":
+        st["items"].append(login_item(args[1], args[2], args[3], args[4]))
+        return "seeded"
+    if len(args) == 3 and args[0] in ("check", "kept"):
+        found = logins(st, args[1])
+        if args[0] == "check":
+            return "true" if any(i["login"].get("password") == args[2] for i in found) else "false"
+        return "true" if any(h.get("password") == args[2] for i in found for h in (i.get("passwordHistory") or [])) else "false"
+    if len(args) == 2 and args[0] == "count":
+        return str(len(logins(st, args[1])))
+    if len(args) == 2 and args[0] == "uris":
+        return "\n".join(u.get("uri", "") for i in logins(st, args[1]) for u in (i["login"].get("uris") or []))
+    fail("bw mock: reset | signin | set KEY 1|0 | seed NAME URI USER PASSWORD | check|kept USER PASSWORD | count|uris USER")
+
+
+if __name__ == "__main__":
+    os.makedirs(os.path.dirname(PATH), exist_ok=True)
+    with open(PATH + ".lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        try:
+            with open(PATH) as f:
+                state = json.load(f)
+        except (OSError, ValueError):
+            state = fresh()
+        out = main(sys.argv[1:], state)
+        with open(PATH + ".tmp", "w") as f:
+            json.dump(state, f)
+        os.replace(PATH + ".tmp", PATH)
+    sys.stdout.write(out)

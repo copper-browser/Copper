@@ -151,3 +151,19 @@ private func sent(_ js: JSContext) -> String { js.evaluateScript("JSON.stringify
         #expect(error.localizedDescription.contains("unavailable to Copper") && error.localizedDescription.contains("lacks what Copper calls"))
     }
 }
+
+// Fork (new-password-must-save): a change adds the page's address beside the
+// form's (once per origin), and the history op answers what the login's
+// password history holds, so Copper can check the replaced one was kept.
+@Test func aChangeAddsTheOtherAddressOnceAndTheHistoryIsReadBack() {
+    let js = worker(main: fullMain + """
+        function URL(s) { var m = /^[a-z]+:\\/\\/[^\\/]+/.exec(s); if (!m) throw new Error("bad"); this.origin = m[0]; }
+        login.passwordHistory = [{ password: "older", lastUsedDate: "2026-12-01" }];
+        self.bitwardenMain.ossMain.cipherService.updateWithServer = function (c) { self.saved = c; return Promise.resolve(c); };
+        """)
+    js.evaluateScript("ask('update', { id: 'c1', password: 'fresh', also: 'https://example.com\\nhttps://app.example.com' }); ask('history', { id: 'c1' })")
+    #expect(js.evaluateScript("saved.login.password")?.toString() == "fresh")
+    #expect(js.evaluateScript("saved.login.uris.map(function (u) { return u.uri; }).join(' ')")?.toString()
+        == "https://example.com/login  https://app.example.com")
+    #expect(sent(js).contains("\"value\":[\"older\"]"))
+}

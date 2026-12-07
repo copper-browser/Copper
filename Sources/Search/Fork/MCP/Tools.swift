@@ -205,7 +205,6 @@ enum Tools {
                 "name": string("Item or field name"),
                 "frame": string("Frame id (f2)"),
                 "account": string("new-password username"),
-                "save": bool("Save first (default true)"),
                 "submit": bool("Default false"),
             ], required: ["kind"]),
             tool("browser_vault_save", "Save a login to the user's Bitwarden vault, or update the saved one for this site and username (if shared with agents). Values are never returned.", [

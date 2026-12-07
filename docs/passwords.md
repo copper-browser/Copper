@@ -293,19 +293,35 @@ list offers one row: **Suggest strong password**. Pick it and Copper:
    row, never containing the username. A box's `passwordrules` attribute
    (`required:`, `allowed:`, `max-consecutive:`, `minlength:`, `maxlength:`)
    and its own `minlength`/`maxlength` narrow that.
-2. **saves it before it fills anything**, to the **Save new passwords to**
-   destination. An existing login for the account gets the new password
-   (Bitwarden and 1Password keep the one it replaces in the item's password
-   history, so a change the site refuses can be undone); otherwise a new login
-   is made with the site's address. If the save fails, nothing is filled and
-   the account keeps its old password. The keychain keeps no history, so for a
-   login the keychain already holds Copper fills first and offers **Update**
-   once the site has taken the change.
+2. **saves it, reads it back, and only then fills anything.** It goes to the
+   **Save new passwords to** destination while that is open; with the keychain
+   chosen (the default), to Bitwarden or 1Password when one is open, since they
+   keep the password a change replaces and the keychain doesn't. A manager that
+   is set up but locked says so and makes nothing, rather than leave a keychain
+   copy under the vault's older password. An existing login for the account
+   gets the new password and keeps the one it replaces in the item's password
+   history (Bitwarden keeps five); a login only the keychain held becomes a
+   vault item with the keychain's password in its history first, and the
+   keychain's copy for that address is changed to the new password through
+   Copper's own keychain code, so the list and `copper signin` offer the new
+   one. A new login gets the form's address, and the page's too when the form
+   sits in a frame of the same site (idmsa.apple.com inside business.apple.com).
+   Copper then reads the item back from the store (the `bw` CLI's or the
+   extension's item, 1Password's `op item get`, not a cache), compares it with
+   the password it made, checks the replaced password is in the history, and
+   checks the login Copper would fill for the account on that address is the
+   new one. If any step fails, nothing is filled and the account keeps its old
+   password; a change whose old password went missing from the history is put
+   back. With no manager connected, a sign-up is saved to the keychain (and
+   read back) as before, but a change on a login the keychain already holds is
+   refused: the keychain keeps no history, so the old password would be gone
+   if the site refused the new one. A password whose account Copper can't name
+   is never made.
 3. fills the new box and every box that repeats it, through the boxes' own
    setters with input and change events, and puts the saved login's current
    password into an empty current-password box, read before the save replaced
-   it. The confirmation names the account and where it went, never the
-   password.
+   it. The confirmation names the account and where it went (the store and the
+   item), never the password.
 
 Which box is which: `autocomplete="new-password"` and `"current-password"`
 first (sites often promise new-password on both new boxes; the second is the
@@ -325,15 +341,20 @@ names the account the same way (a change form that names none is for the login
 the site already has, so the offer reads **Update**), and it comes when the
 new-password form goes away, even if the page then shows a sign-in form to use
 the new password on.
-A password manager extension that took over saving hides the row.
+A password manager extension that took over saving hides the row. Before
+December 2026 a change on a login the keychain held was filled first and only
+offered for saving after the submit; an agent never takes that offer, so
+accounts were changed to passwords nobody kept (an Apple managed account and
+a NetSuite login). That path is gone.
 
 Agents get the same through `browser_autofill kind=new-password` or `copper
 autofill new-password` ([agents.md](agents.md) › New passwords); the password
 never reaches them, and an existing login's password changes only when that
-login is shared with agents.
+login (and any keychain copy of it) is shared with agents.
 
 `docs/fixtures/new-password-e2e.sh` runs it all in a headless dev world against
-the 1Password mock and the probe keychain.
+the 1Password mock, the Bitwarden mock (`docs/fixtures/bw-mock/bw`, which keeps
+password history as `bw` does) and the probe keychain.
 
 ## Autofill everything
 

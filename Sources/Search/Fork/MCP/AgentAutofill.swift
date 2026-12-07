@@ -21,8 +21,8 @@ enum AgentAutofill {
         let rawKind = (args["kind"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
         let isNewPassword = ["new-password", "new_password", "newpassword"].contains(rawKind)
         let target = try await place(args, tab: tab, kind: isNewPassword ? "new-password" : rawKind)
-        // Fork (new-password): needs no open vault — a locked one sends the
-        // save to the keychain, as the picker's row does.
+        // Fork (new-password): saved where NewPassword.destination says — a
+        // vault that is set up but locked refuses rather than the keychain.
         if isNewPassword {
             return try await newPassword(args, tab: tab, target: target, in: browser)
         }
@@ -154,25 +154,32 @@ enum AgentAutofill {
         }
     }
 
-    /// A strong password for the page's sign-up or change form: made, saved
-    /// (first, so a failed save fills nothing), filled into the new and
-    /// confirm boxes and an empty current box. The answer says whose it is,
-    /// where it went and how long it is — never the password. An existing
-    /// login's password changes only when that login is shared with agents.
+    /// A strong password for the page's sign-up or change form: made, saved,
+    /// read back from the store, and only then filled into the new and
+    /// confirm boxes and an empty current box (Fork: new-password-must-save:
+    /// a save or read-back that fails fills nothing). The answer says whose
+    /// it is and where it is kept — store and item — never the password. An
+    /// existing login's password changes only when it is shared with agents.
     @MainActor
     private static func newPassword(_ args: [String: Any], tab: Tab, target: Tab.FormTarget, in browser: Browser) async throws -> [String: Any] {
         let host = target.host
-        let save = (args["save"] as? Bool) ?? true
         let shouldSubmit = (args["submit"] as? Bool) ?? false
         let named = (args["account"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard save || !shouldSubmit else {
-            throw Failure(message: "submit needs save: a new password nobody kept would lock the account")
+        // Filling a password nobody kept is what lost accounts: there is no
+        // fill-only way any more.
+        guard (args["save"] as? Bool) ?? true else {
+            throw Failure(message: "save: false is not supported — Copper saves a new password and reads it back before it fills anything. \(NewPassword.nothing)")
         }
+        let store: Credentials.Backend
+        do { store = try NewPassword.destination.get() } catch { throw Failure(message: error.localizedDescription) }
         guard let page = await tab.newPasswordPage(at: target) else {
             throw Failure(message: "no new-password form on the page (sign-up or change-password)\(gone(tab, target))")
         }
         let account = NewPassword.account(host: host, named: named.flatMap { $0.isEmpty ? nil : $0 } ?? page.user,
-                                          target: Credentials.saveTarget, pickedHere: browser.pickedCredential(in: tab))
+                                          target: store, pickedHere: browser.pickedCredential(in: tab), change: page.hasCurrent)
+        guard !account.user.isEmpty else {
+            throw Failure(message: "the page names no account for this password — pass account (the username it is for). \(NewPassword.nothing)")
+        }
         if let existing = account.existing, !AgentAccess.isAllowed(existing) {
             throw Failure(message: "the saved login \(existing.user.isEmpty ? host : existing.user) is not shared with agents — enable it in Settings › Passwords › Agent access")
         }
@@ -183,12 +190,14 @@ enum AgentAutofill {
             let saved = existing.sites.prefix(3).joined(separator: ", ")
             throw Failure(message: "the saved login \(existing.user.isEmpty ? host : existing.user) is for \(saved), not \(target.origin) — agents change a password only on the exact address (scheme, host and port) it was saved for. Nothing was made or filled")
         }
-        let (made, filled) = try await browser.makeNewPassword(
-            in: tab, at: target, page: page, named: account.user, save: save)
+        let (made, filled) = try await browser.makeNewPassword(in: tab, at: target, page: page, named: account.user, agent: true)
         let submitted = shouldSubmit ? await submit(tab, at: target) : false
+        let kept = made.kept
         return [
-            "kind": "new-password", "filled": filled, "saved": !made.deferred, "target": made.target.rawValue,
-            "user": made.user, "updated": made.updated, "current": made.current != nil,
+            "kind": "new-password", "filled": filled, "saved": true, "readBack": true,
+            "store": kept.store.rawValue, "target": kept.store.rawValue, "item": kept.name, "itemId": kept.itemID,
+            "uris": kept.uris, "user": made.user, "created": kept.created, "updated": !kept.created,
+            "history": kept.replaced, "keychainUpdated": kept.keychain, "current": made.current != nil,
             "length": made.password.count, "submitted": submitted, "note": made.sentence,
         ]
     }

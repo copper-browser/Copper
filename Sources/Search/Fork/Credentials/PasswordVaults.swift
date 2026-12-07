@@ -20,7 +20,9 @@ enum PickerFooter {
     static func text(for asked: Browser.Suggesting) -> String {
         // Fork (new-password): nothing in this list comes from a vault yet.
         if case .newPassword? = asked.rows.first {
-            return "Made on this Mac · kept in \(Credentials.saveTarget.title)"
+            // Fork (new-password-must-save): where NewPassword keeps it, not the save offer's target.
+            guard case .success(let store) = NewPassword.destination else { return "Made on this Mac · nowhere to save it right now" }
+            return "Made on this Mac · kept in \(store.title)"
         }
         var vaults = Set<Credential.Source>()
         var credentialRows = false

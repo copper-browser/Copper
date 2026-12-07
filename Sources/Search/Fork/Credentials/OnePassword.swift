@@ -847,6 +847,20 @@ final class OnePassword: ObservableObject {
         return password
     }
 
+    /// Fork (new-password-must-save): the password as 1Password holds it
+    /// now — read again, not the one Copper last saw.
+    func readBack(id: String, vault: String? = nil) async throws -> String {
+        guard isUnlocked else { throw Failure(.notSignedIn, "1Password is locked") }
+        var args = ["item", "get", id, "--reveal", "--format", "json"]
+        if let vault = vault ?? cachedItems.first(where: { $0.id == id })?.vaultID ?? saveVault?.id, !vault.isEmpty {
+            args += ["--vault", vault]
+        }
+        secrets[id] = nil
+        ingest(OnePasswordCLI.objects(in: try await run(args, timeout: 30)))
+        guard let password = secrets[id]?.password else { throw Failure(.other, "1Password didn't return the item") }
+        return password
+    }
+
     func totp(for id: String) async throws -> String {
         let item = try await ensureDetail(id)
         if let seed = secrets[id]?.totp, let code = TOTP.code(from: seed) { return code }
@@ -924,7 +938,7 @@ final class OnePassword: ObservableObject {
 
     /// A new Login item in the chosen vault, from a JSON template on stdin.
     @discardableResult
-    func create(host: String, user: String, password: String, origin: String? = nil) async throws -> String {
+    func create(host: String, user: String, password: String, origin: String? = nil, also: [String] = []) async throws -> String {
         guard isUnlocked else { throw Failure(.notSignedIn, "1Password is locked") }
         guard let vault = saveVault else { throw Failure(.other, "No 1Password vault Copper can save to") }
         let template: [String: Any] = [
@@ -934,7 +948,8 @@ final class OnePassword: ObservableObject {
                 ["id": "username", "type": "STRING", "purpose": "USERNAME", "label": "username", "value": user],
                 ["id": "password", "type": "CONCEALED", "purpose": "PASSWORD", "label": "password", "value": password],
             ],
-            "urls": [["label": "website", "primary": true, "href": origin ?? "\(Self.scheme(for: host))://\(host)"]], // Fork (origin-save)
+            "urls": ([["label": "website", "primary": true, "href": origin ?? "\(Self.scheme(for: host))://\(host)"]] as [[String: Any]]) // Fork (origin-save)
+                + also.map { ["label": "website", "href": $0] as [String: Any] }, // Fork (new-password-must-save): the page's too
         ]
         let body = try JSONSerialization.data(withJSONObject: template)
         let data = try await run(["item", "create", "--vault", vault.id, "--format", "json", "-"], stdin: body, timeout: 30)
