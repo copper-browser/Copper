@@ -4,8 +4,10 @@ import Foundation
 // Fork (agent-telemetry): opt-in performance telemetry comparing direct
 // browser_* calls, Jev Turbo, and MX (Memex). Disabled by default: when off,
 // zero disk writes, zero network calls, zero timers. Records only timings,
-// step counts, outcome, coarse blocked reason, model ids, Copper version,
-// deviceClass ("macOS"), and bare siteHost — never URLs, page text, or secrets.
+// step counts, outcome, coarse blocked/failure reason, last op, model ids,
+// Copper version, deviceClass ("macOS"), bare siteHost, and scrubbed coarse
+// siteArea (max 2 segments, IDs/tokens/emails replaced with :id) — never
+// query strings, fragments, page text, or secrets.
 
 enum AgentTelemetry {
     static let maxFileBytes = 5 * 1024 * 1024
@@ -20,17 +22,68 @@ enum AgentTelemetry {
         case captcha, sms2FA = "sms_2fa", passkey, stuckNoChange = "stuck_no_change"
         case safetyWall = "safety_wall", modelBlocked = "model_blocked", other, none
     }
+    enum FailureKind: String, Codable, CaseIterable, Sendable {
+        case none, scrollLoop = "scroll_loop", repeatNoop = "repeat_noop", stepCap = "step_cap"
+        case targetCovered = "target_covered", captcha, sms2FA = "sms_2fa", passkey
+        case safetyWall = "safety_wall", unsure, timeout, httpError = "http_error", other
+    }
 
     struct Event: Codable, Equatable, Sendable {
         let ts: String
         let mode: Mode
         let clientModel, serverModel, copperVersion, deviceClass, siteHost: String
+        let siteArea, lastOp: String
         let durationMs: Double
         let stepCount: Int
         let meanStepMs, p95StepMs: Double
         let outcome: Outcome
         let parentTakeover, blocked: Bool
         let blockedReason: BlockedReason
+        let failureKind: FailureKind
+
+        init(
+            ts: String, mode: Mode, clientModel: String, serverModel: String,
+            copperVersion: String, deviceClass: String, siteHost: String,
+            siteArea: String = "", lastOp: String = "",
+            durationMs: Double, stepCount: Int, meanStepMs: Double, p95StepMs: Double,
+            outcome: Outcome, parentTakeover: Bool, blocked: Bool,
+            blockedReason: BlockedReason, failureKind: FailureKind = .none
+        ) {
+            self.ts = ts; self.mode = mode; self.clientModel = clientModel; self.serverModel = serverModel
+            self.copperVersion = copperVersion; self.deviceClass = deviceClass; self.siteHost = siteHost
+            self.siteArea = siteArea; self.lastOp = lastOp
+            self.durationMs = durationMs; self.stepCount = stepCount; self.meanStepMs = meanStepMs; self.p95StepMs = p95StepMs
+            self.outcome = outcome; self.parentTakeover = parentTakeover; self.blocked = blocked
+            self.blockedReason = blockedReason; self.failureKind = failureKind
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case ts, mode, clientModel, serverModel, copperVersion, deviceClass, siteHost
+            case siteArea, lastOp, durationMs, stepCount, meanStepMs, p95StepMs
+            case outcome, parentTakeover, blocked, blockedReason, failureKind
+        }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            ts = try c.decode(String.self, forKey: .ts)
+            mode = try c.decode(Mode.self, forKey: .mode)
+            clientModel = try c.decode(String.self, forKey: .clientModel)
+            serverModel = try c.decode(String.self, forKey: .serverModel)
+            copperVersion = try c.decode(String.self, forKey: .copperVersion)
+            deviceClass = try c.decode(String.self, forKey: .deviceClass)
+            siteHost = try c.decode(String.self, forKey: .siteHost)
+            siteArea = try c.decodeIfPresent(String.self, forKey: .siteArea) ?? ""
+            lastOp = try c.decodeIfPresent(String.self, forKey: .lastOp) ?? ""
+            durationMs = try c.decode(Double.self, forKey: .durationMs)
+            stepCount = try c.decode(Int.self, forKey: .stepCount)
+            meanStepMs = try c.decode(Double.self, forKey: .meanStepMs)
+            p95StepMs = try c.decode(Double.self, forKey: .p95StepMs)
+            outcome = try c.decode(Outcome.self, forKey: .outcome)
+            parentTakeover = try c.decode(Bool.self, forKey: .parentTakeover)
+            blocked = try c.decode(Bool.self, forKey: .blocked)
+            blockedReason = try c.decode(BlockedReason.self, forKey: .blockedReason)
+            failureKind = try c.decodeIfPresent(FailureKind.self, forKey: .failureKind) ?? .none
+        }
     }
 
     struct Bucket: Codable, Equatable, Sendable {
@@ -39,9 +92,17 @@ enum AgentTelemetry {
         let completionRate, blockedRate, parentTakeoverRate: Double
     }
 
+    struct SiteAreaBucket: Codable, Equatable, Sendable {
+        let siteHost, siteArea: String
+        let runs, doneCount, failedCount, blockedCount: Int
+        let completionRate, blockedRate: Double
+        let topFailure: String
+    }
+
     struct Summary: Codable, Equatable, Sendable {
         let total: Int
         let byMode, byModel: [String: Bucket]
+        let bySiteArea: [SiteAreaBucket]
     }
 
     static let directTools: Set<String> = [
@@ -115,6 +176,72 @@ enum AgentTelemetry {
         return String(String(raw.trimmingCharacters(in: .whitespacesAndNewlines).unicodeScalars.filter { allowed.contains($0) }).prefix(maxLength))
     }
 
+    /// Coarse, privacy-scrubbed URL path area (max 2 segments, lowercase).
+    /// Strips query/fragment/userinfo; replaces any segment containing digits,
+    /// UUIDs/hex hashes, `@`, `%` escapes, non-slug chars, or length > 24 with `:id`.
+    /// Returns "" for root `/`, empty input, or non-path inputs.
+    static func sanitizeSiteArea(_ raw: String?) -> String {
+        guard var s = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !s.isEmpty else { return "" }
+        if s.contains("://") {
+            guard let url = URL(string: s) else { return "" }
+            s = url.path
+        } else {
+            if let cut = s.firstIndex(where: { $0 == "?" || $0 == "#" }) { s = String(s[..<cut]) }
+            if !s.hasPrefix("/") {
+                if let slash = s.firstIndex(of: "/") { s = String(s[slash...]) } else { return "" }
+            }
+        }
+        let rawSegments = s.split(separator: "/", omittingEmptySubsequences: true)
+        guard !rawSegments.isEmpty else { return "" }
+        let safeChars = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyz-_")
+        let scrubbed: [String] = rawSegments.prefix(2).map { seg in
+            let lower = seg.lowercased()
+            let hasSensitive = lower.count > 24
+                || lower.contains("@")
+                || lower.contains("%")
+                || lower.contains(".")
+                || lower.unicodeScalars.contains { !safeChars.contains($0) }
+                || isLikelyTokenOrHash(lower)
+            return hasSensitive ? ":id" : lower
+        }
+        return "/" + scrubbed.joined(separator: "/")
+    }
+
+    private static func isLikelyTokenOrHash(_ lower: String) -> Bool {
+        // Pure hex-looking slugs >= 8 chars or mixed base64/uuid-like tokens (e.g. "abcdefab", "ab-cd-ef-ab").
+        let stripped = lower.replacingOccurrences(of: "-", with: "").replacingOccurrences(of: "_", with: "")
+        if stripped.isEmpty { return true }
+        let hex = CharacterSet(charactersIn: "abcdef")
+        if stripped.count >= 8 && stripped.unicodeScalars.allSatisfy({ hex.contains($0) }) { return true }
+        return false
+    }
+
+    static func sanitizeOp(_ raw: String?) -> String {
+        guard let raw else { return "" }
+        let allowed = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_")
+        let cleaned = String(raw.trimmingCharacters(in: .whitespacesAndNewlines).unicodeScalars.filter { allowed.contains($0) })
+        return String(cleaned.prefix(32))
+    }
+
+    static func categorizeFailureKind(outcome: Outcome, status: String = "", note: String, blockedReason: BlockedReason) -> FailureKind {
+        if (outcome == .done || outcome == .ok) && blockedReason == .none { return .none }
+        let n = note.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let st = status.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        func any(_ words: [String]) -> Bool { words.contains { n.contains($0) } }
+        if blockedReason == .captcha || any(["captcha", "recaptcha", "hcaptcha", "turnstile", "human check", "human verification"]) { return .captcha }
+        if blockedReason == .sms2FA || any(["sms", "2fa", "mfa", "otp", "two-factor", "authenticator", "verification code"]) { return .sms2FA }
+        if blockedReason == .passkey || any(["passkey", "webauthn", "touch id", "face id", "security key", "fido", "biometric"]) { return .passkey }
+        if blockedReason == .safetyWall || any(["safety", "wire", "transfer", "phishing", "cross-origin", "prohibited", "untrusted", "payment", "policy"]) { return .safetyWall }
+        if any(["covered", "drawn over", "obscured"]) { return .targetCovered }
+        if any(["scroll", "barren"]) { return .scrollLoop }
+        if any(["three actions", "changed nothing", "no progress", "no change", "clicked", "not clicked again", "not sent again", "repeat", "stale", "kept changing", "stuck"]) { return .repeatNoop }
+        if outcome == .budget || any(["budget", "action cap", "decision budget", "step cap", "max steps", "maxsteps"]) { return .stepCap }
+        if any(["timed out", "timeout", "time out"]) { return .timeout }
+        if any(["http ", "status 4", "status 5", "401", "403", "404", "429", "500", "502", "503", "504", "network", "connection", "could not connect", "server error"]) { return .httpError }
+        if st == "unsure" || any(["unsure", "under 80%", "second look", "no confirmation shown"]) { return .unsure }
+        return .other
+    }
+
     static func categorizeBlockedReason(note: String, blocked: Bool) -> BlockedReason {
         guard blocked else { return .none }
         let n = note.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -142,15 +269,24 @@ enum AgentTelemetry {
 
     static func makeEvent(
         at date: Date = Date(), mode: Mode, clientModel: String, serverModel: String,
-        copperVersion: String = Fork.version, siteHost: String?, durationMs: Double,
+        copperVersion: String = Fork.version, siteHost: String?, siteArea: String? = nil,
+        lastOp: String? = nil, durationMs: Double,
         stepDurationsMs: [Double], stepCountOverride: Int? = nil, outcome: Outcome,
-        parentTakeover: Bool = false, blockedReason: BlockedReason = .none
+        parentTakeover: Bool = false, blockedReason: BlockedReason = .none,
+        failureKind: FailureKind? = nil
     ) -> Event {
         let clean = stepDurationsMs.filter { $0.isFinite && $0 >= 0 }
         let count = max(0, min(stepCountOverride ?? clean.count, 10_000))
         let meanMs = !clean.isEmpty ? round2(clean.reduce(0, +) / Double(clean.count)) : (count > 0 ? round2(durationMs / Double(count)) : 0)
         let p95Ms = !clean.isEmpty ? percentile(clean, 95) : meanMs
         let isBlocked = outcome == .blocked
+        let resolvedBlockedReason: BlockedReason = isBlocked ? (blockedReason == .none ? .modelBlocked : blockedReason) : .none
+        let resolvedFailureKind: FailureKind = {
+            if let fk = failureKind {
+                return (outcome == .done || outcome == .ok) && !isBlocked ? .none : fk
+            }
+            return categorizeFailureKind(outcome: outcome, note: "", blockedReason: resolvedBlockedReason)
+        }()
         let fmt = ISO8601DateFormatter()
         fmt.formatOptions = [.withInternetDateTime]
         return Event(
@@ -159,9 +295,12 @@ enum AgentTelemetry {
             serverModel: sanitizeShortToken(serverModel, maxLength: 64),
             copperVersion: sanitizeShortToken(copperVersion, maxLength: 32),
             deviceClass: "macOS", siteHost: sanitizeHost(siteHost),
+            siteArea: sanitizeSiteArea(siteArea ?? siteHost),
+            lastOp: sanitizeOp(lastOp),
             durationMs: round2(durationMs), stepCount: count, meanStepMs: meanMs, p95StepMs: p95Ms,
             outcome: outcome, parentTakeover: parentTakeover, blocked: isBlocked,
-            blockedReason: isBlocked ? (blockedReason == .none ? .modelBlocked : blockedReason) : .none
+            blockedReason: resolvedBlockedReason,
+            failureKind: resolvedFailureKind
         )
     }
 
@@ -216,37 +355,104 @@ enum AgentTelemetry {
 
     static func summarize(_ events: [Event]) -> Summary {
         var byMode: [String: [Event]] = [:], byModel: [String: [Event]] = [:]
+        var byArea: [String: (host: String, area: String, events: [Event])] = [:]
         for e in events {
             byMode[e.mode.rawValue, default: []].append(e)
             let key = !e.serverModel.isEmpty ? e.serverModel : (!e.clientModel.isEmpty ? e.clientModel : e.mode.rawValue)
             byModel[key, default: []].append(e)
+            if !e.siteHost.isEmpty {
+                let areaKey = "\(e.siteHost)\(e.siteArea)"
+                if var existing = byArea[areaKey] {
+                    existing.events.append(e)
+                    byArea[areaKey] = existing
+                } else {
+                    byArea[areaKey] = (e.siteHost, e.siteArea, [e])
+                }
+            }
         }
-        return Summary(total: events.count, byMode: byMode.mapValues(aggregateBucket), byModel: byModel.mapValues(aggregateBucket))
+        let siteAreas: [SiteAreaBucket] = byArea.values.map { entry in
+            let n = entry.events.count
+            let done = entry.events.filter { ($0.outcome == .done || $0.outcome == .ok) && !$0.blocked }.count
+            let blocked = entry.events.filter { $0.blocked || $0.outcome == .blocked }.count
+            let failed = max(0, n - done - blocked)
+            var failCounts: [String: Int] = [:]
+            for ev in entry.events where ev.failureKind != .none {
+                failCounts[ev.failureKind.rawValue, default: 0] += 1
+            }
+            let topFailure = failCounts.sorted { a, b in a.value != b.value ? a.value > b.value : a.key < b.key }.first?.key ?? "-"
+            let rate: (Int) -> Double = { n > 0 ? ((Double($0) / Double(n)) * 10_000).rounded() / 10_000 : 0 }
+            return SiteAreaBucket(
+                siteHost: entry.host, siteArea: entry.area,
+                runs: n, doneCount: done, failedCount: failed, blockedCount: blocked,
+                completionRate: rate(done), blockedRate: rate(blocked), topFailure: topFailure
+            )
+        }.sorted { a, b in
+            if a.runs != b.runs { return a.runs > b.runs }
+            let ka = "\(a.siteHost)\(a.siteArea)", kb = "\(b.siteHost)\(b.siteArea)"
+            return ka < kb
+        }
+        return Summary(
+            total: events.count,
+            byMode: byMode.mapValues(aggregateBucket),
+            byModel: byModel.mapValues(aggregateBucket),
+            bySiteArea: Array(siteAreas.prefix(15))
+        )
     }
 
     static func formatTable(_ summary: Summary) -> String {
         guard summary.total > 0 else {
             return "No agent telemetry recorded yet. Enable Agent Telemetry in Settings › Agents (or `copper intelligence set --agent-telemetry on`)."
         }
-        let headers = ["Mode", "Runs", "Med ms/step", "Med dur", "Done %", "Blocked %", "Takeover %"]
-        let rows: [[String]] = Mode.allCases.compactMap { mode in
+        func formatGrid(title: String, headers: [String], rows: [[String]], leftCols: Set<Int>) -> String {
+            var widths = headers.map(\.count)
+            for row in rows { for (i, cell) in row.enumerated() { widths[i] = max(widths[i], cell.count) } }
+            let render: ([String]) -> String = { cols in
+                cols.enumerated().map { i, c in
+                    let pad = String(repeating: " ", count: max(0, widths[i] - c.count))
+                    return leftCols.contains(i) ? c + pad : pad + c
+                }.joined(separator: "  ")
+            }
+            return ([title, render(headers), widths.map { String(repeating: "-", count: $0) }.joined(separator: "  ")]
+                    + rows.map(render)).joined(separator: "\n")
+        }
+        let modeHeaders = ["Mode", "Runs", "Med ms/step", "Med dur", "Done %", "Blocked %", "Takeover %"]
+        let modeRows: [[String]] = Mode.allCases.compactMap { mode in
             guard let b = summary.byMode[mode.rawValue], b.runs > 0 else { return nil }
             let dur = b.medianDurationMs < 1000 ? String(format: "%.0f ms", b.medianDurationMs) : String(format: "%.2f s", b.medianDurationMs / 1000)
             return [mode.rawValue, "\(b.runs)", String(format: "%.0f ms", b.medianStepMs), dur,
                     String(format: "%.1f%%", b.completionRate * 100), String(format: "%.1f%%", b.blockedRate * 100),
                     String(format: "%.1f%%", b.parentTakeoverRate * 100)]
         }
-        var widths = headers.map(\.count)
-        for row in rows { for (i, cell) in row.enumerated() { widths[i] = max(widths[i], cell.count) } }
-        let render: ([String]) -> String = { cols in
-            cols.enumerated().map { i, c in
-                let pad = String(repeating: " ", count: max(0, widths[i] - c.count))
-                return i == 0 ? c + pad : pad + c
-            }.joined(separator: "  ")
+        var sections = [formatGrid(
+            title: "Copper Agent Telemetry (\(summary.total) run\(summary.total == 1 ? "" : "s"))",
+            headers: modeHeaders, rows: modeRows, leftCols: [0]
+        )]
+        let modelRows: [[String]] = summary.byModel.sorted { $0.value.runs != $1.value.runs ? $0.value.runs > $1.value.runs : $0.key < $1.key }.map { key, b in
+            let dur = b.medianDurationMs < 1000 ? String(format: "%.0f ms", b.medianDurationMs) : String(format: "%.2f s", b.medianDurationMs / 1000)
+            return [key, "\(b.runs)", String(format: "%.0f ms", b.medianStepMs), dur,
+                    String(format: "%.1f%%", b.completionRate * 100), String(format: "%.1f%%", b.blockedRate * 100),
+                    String(format: "%.1f%%", b.parentTakeoverRate * 100)]
         }
-        return (["Copper Agent Telemetry (\(summary.total) run\(summary.total == 1 ? "" : "s"))",
-                 render(headers), widths.map { String(repeating: "-", count: $0) }.joined(separator: "  ")]
-                + rows.map(render)).joined(separator: "\n")
+        if !modelRows.isEmpty {
+            sections.append(formatGrid(
+                title: "By Model",
+                headers: ["Model", "Runs", "Med ms/step", "Med dur", "Done %", "Blocked %", "Takeover %"],
+                rows: modelRows, leftCols: [0]
+            ))
+        }
+        if !summary.bySiteArea.isEmpty {
+            let siteRows: [[String]] = summary.bySiteArea.map { s in
+                let area = s.siteArea.isEmpty ? "/" : s.siteArea
+                return [s.siteHost, area, "\(s.runs)", "\(s.doneCount)", "\(s.failedCount)", "\(s.blockedCount)",
+                        String(format: "%.1f%%", s.completionRate * 100), s.topFailure]
+            }
+            sections.append(formatGrid(
+                title: "Top Sites & Areas (Success / Failure / Blocked)",
+                headers: ["Site", "Area", "Runs", "Success", "Failure", "Blocked", "Done %", "Top Failure"],
+                rows: siteRows, leftCols: [0, 1, 7]
+            ))
+        }
+        return sections.joined(separator: "\n\n")
     }
 
     static func postAsync(event: Event, endpoint: URL, bearerKey: String) {
@@ -272,10 +478,13 @@ enum AgentTelemetry {
         private struct DirectEpisode {
             let tabID: UUID
             var siteHost: String
+            var siteArea: String
+            var lastOp: String
             let startedAt: Date
             var lastStepAt: Date
             var stepDurationsMs: [Double]
             var hadError, parentTakeover: Bool
+            var lastErrorNote: String
         }
 
         private var activeDirect: DirectEpisode?
@@ -307,10 +516,12 @@ enum AgentTelemetry {
             }
         }
 
-        func recordDirectTool(name: String, tabID: UUID?, siteHost: String?, durationMs: Double, succeeded: Bool, at now: Date = Date()) {
+        func recordDirectTool(name: String, tabID: UUID?, siteHost: String?, siteArea: String? = nil, durationMs: Double, succeeded: Bool, errorNote: String = "", at now: Date = Date()) {
             guard isEnabledProvider() else { dropState(); return }
             guard AgentTelemetry.directTools.contains(name), let tabID else { return }
             let cleanHost = AgentTelemetry.sanitizeHost(siteHost)
+            let cleanArea = AgentTelemetry.sanitizeSiteArea(siteArea ?? siteHost)
+            let cleanOp = AgentTelemetry.sanitizeOp(name)
             if let ep = activeDirect,
                ep.tabID != tabID || now.timeIntervalSince(ep.lastStepAt) > AgentTelemetry.idleGapSeconds || ep.stepDurationsMs.count >= AgentTelemetry.maxEpisodeSteps {
                 emitDirect(ep); activeDirect = nil
@@ -324,14 +535,20 @@ enum AgentTelemetry {
                 current.lastStepAt = now
                 current.stepDurationsMs.append(max(0, durationMs))
                 if !cleanHost.isEmpty { current.siteHost = cleanHost }
-                if !succeeded { current.hadError = true }
+                if !cleanArea.isEmpty { current.siteArea = cleanArea }
+                if !cleanOp.isEmpty { current.lastOp = cleanOp }
+                if !succeeded {
+                    current.hadError = true
+                    if !errorNote.isEmpty { current.lastErrorNote = errorNote }
+                }
                 if takeover { current.parentTakeover = true }
                 activeDirect = current
             } else {
                 activeDirect = DirectEpisode(
-                    tabID: tabID, siteHost: cleanHost,
+                    tabID: tabID, siteHost: cleanHost, siteArea: cleanArea, lastOp: cleanOp,
                     startedAt: now.addingTimeInterval(-max(0, durationMs) / 1000.0), lastStepAt: now,
-                    stepDurationsMs: [max(0, durationMs)], hadError: !succeeded, parentTakeover: takeover
+                    stepDurationsMs: [max(0, durationMs)], hadError: !succeeded, parentTakeover: takeover,
+                    lastErrorNote: succeeded ? "" : errorNote
                 )
             }
             if scheduleIdleFlush {
@@ -345,7 +562,8 @@ enum AgentTelemetry {
         }
 
         func recordHandoff(
-            tabID: UUID, siteHost: String?, endpoint: String, clientModel: String, serverModel: String,
+            tabID: UUID, siteHost: String?, siteArea: String? = nil, lastOp: String? = nil,
+            endpoint: String, clientModel: String, serverModel: String,
             durationMs: Double, stepDurationsMs: [Double], stepCount: Int, status: String, note: String, at now: Date = Date()
         ) {
             guard isEnabledProvider() else { dropState(); return }
@@ -358,12 +576,15 @@ enum AgentTelemetry {
             case "error": .error
             default: .ok
             }
+            let blockedReason = AgentTelemetry.categorizeBlockedReason(note: note, blocked: outcome == .blocked)
+            let failureKind = AgentTelemetry.categorizeFailureKind(outcome: outcome, status: status, note: note, blockedReason: blockedReason)
             let event = AgentTelemetry.makeEvent(
                 at: now, mode: mode, clientModel: clientModel,
                 serverModel: serverModel.isEmpty ? clientModel : serverModel,
-                siteHost: siteHost, durationMs: durationMs, stepDurationsMs: stepDurationsMs,
+                siteHost: siteHost, siteArea: siteArea, lastOp: lastOp,
+                durationMs: durationMs, stepDurationsMs: stepDurationsMs,
                 stepCountOverride: stepCount, outcome: outcome, parentTakeover: false,
-                blockedReason: AgentTelemetry.categorizeBlockedReason(note: note, blocked: outcome == .blocked)
+                blockedReason: blockedReason, failureKind: failureKind
             )
             emit(event)
             if outcome == .blocked || outcome == .done || outcome == .budget {
@@ -385,10 +606,13 @@ enum AgentTelemetry {
 
         private func emitDirect(_ ep: DirectEpisode) {
             let wallMs = max(ep.lastStepAt.timeIntervalSince(ep.startedAt) * 1000.0, ep.stepDurationsMs.reduce(0, +))
+            let outcome: Outcome = ep.hadError ? .error : .ok
+            let fk = AgentTelemetry.categorizeFailureKind(outcome: outcome, note: ep.lastErrorNote, blockedReason: .none)
             emit(AgentTelemetry.makeEvent(
                 at: ep.lastStepAt, mode: .direct, clientModel: "direct", serverModel: "direct",
-                siteHost: ep.siteHost, durationMs: wallMs, stepDurationsMs: ep.stepDurationsMs,
-                outcome: ep.hadError ? .error : .ok, parentTakeover: ep.parentTakeover, blockedReason: .none
+                siteHost: ep.siteHost, siteArea: ep.siteArea, lastOp: ep.lastOp,
+                durationMs: wallMs, stepDurationsMs: ep.stepDurationsMs,
+                outcome: outcome, parentTakeover: ep.parentTakeover, blockedReason: .none, failureKind: fk
             ))
         }
 

@@ -334,6 +334,7 @@ enum Tools {
                     name: name,
                     tabID: tab?.id,
                     siteHost: tab?.address?.host,
+                    siteArea: tab?.address?.path,
                     durationMs: Date().timeIntervalSince(started) * 1000,
                     succeeded: true
                 )
@@ -352,8 +353,10 @@ enum Tools {
                     name: name,
                     tabID: tab?.id,
                     siteHost: tab?.address?.host,
+                    siteArea: tab?.address?.path,
                     durationMs: Date().timeIntervalSince(started) * 1000,
-                    succeeded: false
+                    succeeded: false,
+                    errorNote: (error as? Tools.Failure)?.text ?? error.localizedDescription
                 )
             }
             throw AgentSecrets.scrub(error: error)

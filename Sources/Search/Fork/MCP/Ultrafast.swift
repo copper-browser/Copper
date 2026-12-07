@@ -2991,16 +2991,27 @@ enum Ultrafast {
                 let total = step.observeMs + step.decideMs + step.actMs + step.settleMs
                 return total > 0 ? total : step.latencyMs
             }
+            let effectiveStatus = statusOverride ?? status
+            let resolvedLastOp: String = {
+                if let op = history.last?.operation, !op.isEmpty { return op }
+                switch effectiveStatus.lowercased() {
+                case "done": return "DONE"
+                case "blocked", "unsure": return "BLOCKED"
+                default: return ""
+                }
+            }()
             AgentTelemetry.Tracker.shared.recordHandoff(
                 tabID: tab.id,
                 siteHost: tab.address?.host,
+                siteArea: tab.address?.path,
+                lastOp: resolvedLastOp,
                 endpoint: keys.jevEndpoint,
                 clientModel: model ?? keys.jevModel,
                 serverModel: answeredBy,
                 durationMs: Double(elapsedMs),
                 stepDurationsMs: stepDurations,
                 stepCount: history.count,
-                status: statusOverride ?? status,
+                status: effectiveStatus,
                 note: noteOverride ?? note
             )
         }
