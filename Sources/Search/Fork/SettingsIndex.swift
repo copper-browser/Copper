@@ -250,6 +250,9 @@ enum SettingsIndex {
     private static let coverage: (Browser) -> Binding<Bool> = { _ in
         Binding(get: { Agent.shared.config.coverage }, set: { Agent.shared.config.coverage = $0 })
     }
+    private static let agentTelemetry: (Browser) -> Binding<Bool> = { _ in
+        Binding(get: { Intelligence.shared.keys.agentTelemetryEnabled }, set: { Intelligence.shared.keys.agentTelemetryEnabled = $0 })
+    }
 
     private static let agents: [SettingsEntry] = [
         e(.agents, "Outside agents", "Let agents drive this window", "Only apps on this Mac — agents in your terminal or editor act in your tabs",
@@ -260,6 +263,9 @@ enum SettingsIndex {
           ["listening", "running", "endpoint", "localhost", "127.0.0.1"], "agents.status"),
         e(.agents, "Outside agents", "Say what the agent does", "Each tool call, in the line at the bottom of the window",
           ["announce", "narrate", "status line", "notifications"], "agents.announce", toggle: mcpAnnounces),
+        e(.agents, "Outside agents", "Agent Telemetry", "Record agent speed, completion and blocks (direct, Jev Turbo, MX) locally and send when an endpoint is set",
+          ["telemetry", "agent telemetry", "metrics", "benchmark", "performance", "speed", "accuracy", "blocked", "takeover", "mx", "memex", "jev turbo", "direct"],
+          "agents.telemetry", toggle: agentTelemetry),
         e(.agents, "Outside agents", "Port", "Where the MCP server listens; change it if another app already uses the port",
           ["port number", "4123", "listen port"], "agents.port", fallback: "agents.server.more"),
         e(.agents, "Jev", "Let the agent hand Copper a goal", "Adds jev_run, jev_step, jev_observe and jev_extract: Jev drives this window towards a goal",
