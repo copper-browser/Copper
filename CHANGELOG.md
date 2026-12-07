@@ -11,6 +11,7 @@ in [ROADMAP.md](ROADMAP.md).
 
 ## Unreleased
 
+- **Opt-in Agent Telemetry (`direct` vs `jev-turbo` vs `mx`).** Settings › Agents › **Agent Telemetry** (off by default; also `copper intelligence set --agent-telemetry on|off`, `copper status --agent-telemetry on|off`, and `copper telemetry`) records privacy-safe speed, completion, block reason, and parent-takeover metrics locally (`agent-telemetry.jsonl`, 5 MB cap) and sends fire-and-forget when a telemetry collector endpoint is configured (auto-derived `/v1/telemetry` from `/v1/systemone`). Hostnames only — never URLs, paths, page text, goals, or secrets. (`swift test --filter AgentTelemetry`)
 - **A Mac joining Copper Cloud keeps your other pins in their folders.** When a Mac signed in with its own copy of a second pin on a site (pinned at the same page), its unfiled copy could replace the account's and unfile it on every device. The account's copy now stays. (`swift test --filter SavedTabs`.)
 - **Check bounded enclosing-group text for split OTP exclusion & preserve snapshot newlines.** `isRejectedOTPContainer` in `Forms.swift` inspects short enclosing-group text up to depth 2 (≤160 chars) so `<div>Postal code<div>six inputs</div></div>` and `<div>Coupon code<div>six inputs</div></div>` are rejected; `AgentSecrets.scrub` uses `.anchorsMatchLines` to preserve preceding snapshot newlines. (`swift test --filter AgentSecrets`)
 

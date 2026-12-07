@@ -1,0 +1,404 @@
+import AppKit
+import Foundation
+
+// Fork (agent-telemetry): opt-in performance telemetry comparing direct
+// browser_* calls, Jev Turbo, and MX (Memex). Disabled by default: when off,
+// zero disk writes, zero network calls, zero timers. Records only timings,
+// step counts, outcome, coarse blocked reason, model ids, Copper version,
+// deviceClass ("macOS"), and bare siteHost — never URLs, page text, or secrets.
+
+enum AgentTelemetry {
+    static let maxFileBytes = 5 * 1024 * 1024
+    static let idleGapSeconds: TimeInterval = 30
+    static let takeoverWindowSeconds: TimeInterval = 30
+    static let maxEpisodeSteps = 50
+    static let postTimeoutSeconds: TimeInterval = 3
+
+    enum Mode: String, Codable, CaseIterable, Sendable { case direct, jevTurbo = "jev-turbo", mx }
+    enum Outcome: String, Codable, CaseIterable, Sendable { case done, blocked, error, budget, ok }
+    enum BlockedReason: String, Codable, CaseIterable, Sendable {
+        case captcha, sms2FA = "sms_2fa", passkey, stuckNoChange = "stuck_no_change"
+        case safetyWall = "safety_wall", modelBlocked = "model_blocked", other, none
+    }
+
+    struct Event: Codable, Equatable, Sendable {
+        let ts: String
+        let mode: Mode
+        let clientModel, serverModel, copperVersion, deviceClass, siteHost: String
+        let durationMs: Double
+        let stepCount: Int
+        let meanStepMs, p95StepMs: Double
+        let outcome: Outcome
+        let parentTakeover, blocked: Bool
+        let blockedReason: BlockedReason
+    }
+
+    struct Bucket: Codable, Equatable, Sendable {
+        let runs: Int
+        let medianDurationMs, p95DurationMs, medianStepMs, p95StepMs, meanSteps: Double
+        let completionRate, blockedRate, parentTakeoverRate: Double
+    }
+
+    struct Summary: Codable, Equatable, Sendable {
+        let total: Int
+        let byMode, byModel: [String: Bucket]
+    }
+
+    static let directTools: Set<String> = [
+        "browser_click", "browser_mouse_click_xy", "browser_type", "browser_fill_form",
+        "browser_select_option", "browser_press_key", "browser_hover", "browser_drag",
+        "browser_scroll", "browser_navigate", "browser_navigate_back", "browser_navigate_forward",
+        "browser_snapshot", "browser_take_screenshot", "browser_get_text", "browser_find",
+        "browser_evaluate", "browser_wait_for", "browser_sign_in", "browser_autofill",
+        "browser_handle_dialog", "browser_file_upload",
+    ]
+    static let takeoverTools: Set<String> = [
+        "browser_click", "browser_mouse_click_xy", "browser_type", "browser_fill_form",
+        "browser_select_option", "browser_press_key", "browser_snapshot", "browser_sign_in", "browser_autofill",
+    ]
+
+    static var defaultFileURL: URL { Store.file("agent-telemetry.jsonl") }
+
+    // MARK: - classification & privacy scrubbing
+
+    static func classifyMode(endpoint: String, clientModel: String, serverModel: String) -> Mode {
+        for raw in [serverModel, clientModel] {
+            let m = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            if m == "mx" || m.hasPrefix("mx-") || m == "memex" || m.hasPrefix("memex-") { return .mx }
+        }
+        let ep = endpoint.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if let url = URL(string: ep) {
+            let host = (url.host ?? "").lowercased(), path = url.path.lowercased()
+            if host.contains("memex") || path.contains("/memex/") || path.hasSuffix("/memex") || path.contains("/mx/") { return .mx }
+        } else if ep.contains("memex") || ep.contains("/mx/") {
+            return .mx
+        }
+        return .jevTurbo
+    }
+
+    static func resolvedEndpoint(keys: Intelligence.Keys) -> URL? {
+        if let explicit = keys.telemetryEndpoint?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !explicit.isEmpty, let url = validWebURL(explicit) { return url }
+        let raw = keys.jevEndpoint.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = raw.hasSuffix("/") ? String(raw.dropLast()) : raw
+        guard trimmed.lowercased().hasSuffix("/v1/systemone") else { return nil }
+        return validWebURL(String(trimmed.dropLast("/v1/systemone".count)) + "/v1/telemetry")
+    }
+
+    private static func validWebURL(_ raw: String) -> URL? {
+        guard let url = URL(string: raw), let scheme = url.scheme?.lowercased(),
+              ["http", "https"].contains(scheme), url.host != nil else { return nil }
+        return url
+    }
+
+    /// Bare lowercase ASCII hostname only — strips scheme, userinfo, port, path, query, fragment.
+    static func sanitizeHost(_ raw: String?) -> String {
+        guard var s = raw?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(), !s.isEmpty else { return "" }
+        if s.contains("://") {
+            guard let host = URL(string: s)?.host?.lowercased() else { return "" }
+            s = host
+        } else {
+            if let cut = s.firstIndex(where: { $0 == "/" || $0 == "?" || $0 == "#" }) { s = String(s[..<cut]) }
+            if let at = s.lastIndex(of: "@") { s = String(s[s.index(after: at)...]) }
+            if !s.hasPrefix("["), let colon = s.firstIndex(of: ":") { s = String(s[..<colon]) }
+        }
+        s = s.trimmingCharacters(in: CharacterSet(charactersIn: "."))
+        let allowed = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyz0123456789.-")
+        guard !s.isEmpty, s.count <= 128, s.unicodeScalars.allSatisfy({ allowed.contains($0) }),
+              let first = s.first, let last = s.last,
+              first != ".", first != "-", last != ".", last != "-" else { return "" }
+        return s
+    }
+
+    static func sanitizeShortToken(_ raw: String, maxLength: Int = 64) -> String {
+        let allowed = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._:/+-")
+        return String(String(raw.trimmingCharacters(in: .whitespacesAndNewlines).unicodeScalars.filter { allowed.contains($0) }).prefix(maxLength))
+    }
+
+    static func categorizeBlockedReason(note: String, blocked: Bool) -> BlockedReason {
+        guard blocked else { return .none }
+        let n = note.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if n.isEmpty { return .modelBlocked }
+        func any(_ words: [String]) -> Bool { words.contains { n.contains($0) } }
+        if any(["captcha", "recaptcha", "hcaptcha", "turnstile", "cloudflare", "robot", "human verification"]) { return .captcha }
+        if any(["sms", "2fa", "mfa", "otp", "two-factor", "two factor", "authenticator", "verification code", "one-time", "text message"]) { return .sms2FA }
+        if any(["passkey", "webauthn", "touch id", "face id", "security key", "fido", "biometric"]) { return .passkey }
+        if any(["kept changing", "covered", "stale", "no change", "stuck", "not clicked again", "not sent again", "barren", "repeat"]) { return .stuckNoChange }
+        if any(["safety", "wire", "transfer", "phishing", "cross-origin", "prohibited", "untrusted", "payment", "policy"]) { return .safetyWall }
+        if any(["jev", "unsure", "no supported operation", "blocked", "model"]) { return .modelBlocked }
+        return .other
+    }
+
+    static func percentile(_ values: [Double], _ pct: Double) -> Double {
+        let sorted = values.filter { $0.isFinite && $0 >= 0 }.sorted()
+        guard !sorted.isEmpty else { return 0 }
+        let idx = Double(sorted.count - 1) * (pct / 100.0)
+        let lo = Int(floor(idx)), hi = Int(ceil(idx))
+        let raw = lo == hi ? sorted[lo] : sorted[lo] + (sorted[hi] - sorted[lo]) * (idx - Double(lo))
+        return (raw * 100).rounded() / 100
+    }
+
+    static func round2(_ v: Double) -> Double { (v.isFinite && v > 0) ? (min(v, 86_400_000) * 100).rounded() / 100 : 0 }
+
+    static func makeEvent(
+        at date: Date = Date(), mode: Mode, clientModel: String, serverModel: String,
+        copperVersion: String = Fork.version, siteHost: String?, durationMs: Double,
+        stepDurationsMs: [Double], stepCountOverride: Int? = nil, outcome: Outcome,
+        parentTakeover: Bool = false, blockedReason: BlockedReason = .none
+    ) -> Event {
+        let clean = stepDurationsMs.filter { $0.isFinite && $0 >= 0 }
+        let count = max(0, min(stepCountOverride ?? clean.count, 10_000))
+        let meanMs = !clean.isEmpty ? round2(clean.reduce(0, +) / Double(clean.count)) : (count > 0 ? round2(durationMs / Double(count)) : 0)
+        let p95Ms = !clean.isEmpty ? percentile(clean, 95) : meanMs
+        let isBlocked = outcome == .blocked
+        let fmt = ISO8601DateFormatter()
+        fmt.formatOptions = [.withInternetDateTime]
+        return Event(
+            ts: fmt.string(from: date), mode: mode,
+            clientModel: sanitizeShortToken(clientModel, maxLength: 64),
+            serverModel: sanitizeShortToken(serverModel, maxLength: 64),
+            copperVersion: sanitizeShortToken(copperVersion, maxLength: 32),
+            deviceClass: "macOS", siteHost: sanitizeHost(siteHost),
+            durationMs: round2(durationMs), stepCount: count, meanStepMs: meanMs, p95StepMs: p95Ms,
+            outcome: outcome, parentTakeover: parentTakeover, blocked: isBlocked,
+            blockedReason: isBlocked ? (blockedReason == .none ? .modelBlocked : blockedReason) : .none
+        )
+    }
+
+    // MARK: - storage & summary
+
+    static func appendLocal(_ event: Event, to fileURL: URL = defaultFileURL, maxBytes: Int = maxFileBytes) {
+        let enc = JSONEncoder(); enc.outputFormatting = [.sortedKeys]
+        guard var data = try? enc.encode(event) else { return }
+        data.append(0x0A)
+        let fm = FileManager.default
+        try? fm.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        if let size = (try? fm.attributesOfItem(atPath: fileURL.path))?[.size] as? Int,
+           size + data.count > maxBytes, let existing = try? Data(contentsOf: fileURL) {
+            let cut = existing[(existing.count / 2)...].firstIndex(of: 0x0A).map { existing.index(after: $0) } ?? existing.endIndex
+            var kept = Data(existing[cut...]); kept.append(data)
+            try? kept.write(to: fileURL, options: .atomic)
+            try? fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: fileURL.path)
+            return
+        }
+        if fm.fileExists(atPath: fileURL.path), let fh = try? FileHandle(forWritingTo: fileURL) {
+            defer { try? fh.close() }
+            _ = try? fh.seekToEnd(); try? fh.write(contentsOf: data)
+        } else {
+            try? data.write(to: fileURL, options: .atomic)
+            try? fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: fileURL.path)
+        }
+    }
+
+    static func loadEvents(from fileURL: URL = defaultFileURL) -> [Event] {
+        guard let data = try? Data(contentsOf: fileURL), !data.isEmpty else { return [] }
+        let dec = JSONDecoder()
+        return data.split(separator: 0x0A).compactMap { $0.isEmpty ? nil : try? dec.decode(Event.self, from: Data($0)) }
+    }
+
+    static func aggregateBucket(_ events: [Event]) -> Bucket {
+        let n = events.count
+        guard n > 0 else { return Bucket(runs: 0, medianDurationMs: 0, p95DurationMs: 0, medianStepMs: 0, p95StepMs: 0, meanSteps: 0, completionRate: 0, blockedRate: 0, parentTakeoverRate: 0) }
+        let withSteps = events.filter { $0.stepCount > 0 }
+        let rate: (Int) -> Double = { ((Double($0) / Double(n)) * 10_000).rounded() / 10_000 }
+        return Bucket(
+            runs: n,
+            medianDurationMs: percentile(events.map(\.durationMs), 50),
+            p95DurationMs: percentile(events.map(\.durationMs), 95),
+            medianStepMs: percentile(withSteps.map(\.meanStepMs), 50),
+            p95StepMs: percentile(withSteps.map(\.p95StepMs), 95),
+            meanSteps: ((Double(events.map(\.stepCount).reduce(0, +)) / Double(n)) * 100).rounded() / 100,
+            completionRate: rate(events.filter { ($0.outcome == .done || $0.outcome == .ok) && !$0.blocked }.count),
+            blockedRate: rate(events.filter { $0.blocked || $0.outcome == .blocked }.count),
+            parentTakeoverRate: rate(events.filter(\.parentTakeover).count)
+        )
+    }
+
+    static func summarize(_ events: [Event]) -> Summary {
+        var byMode: [String: [Event]] = [:], byModel: [String: [Event]] = [:]
+        for e in events {
+            byMode[e.mode.rawValue, default: []].append(e)
+            let key = !e.serverModel.isEmpty ? e.serverModel : (!e.clientModel.isEmpty ? e.clientModel : e.mode.rawValue)
+            byModel[key, default: []].append(e)
+        }
+        return Summary(total: events.count, byMode: byMode.mapValues(aggregateBucket), byModel: byModel.mapValues(aggregateBucket))
+    }
+
+    static func formatTable(_ summary: Summary) -> String {
+        guard summary.total > 0 else {
+            return "No agent telemetry recorded yet. Enable Agent Telemetry in Settings › Agents (or `copper intelligence set --agent-telemetry on`)."
+        }
+        let headers = ["Mode", "Runs", "Med ms/step", "Med dur", "Done %", "Blocked %", "Takeover %"]
+        let rows: [[String]] = Mode.allCases.compactMap { mode in
+            guard let b = summary.byMode[mode.rawValue], b.runs > 0 else { return nil }
+            let dur = b.medianDurationMs < 1000 ? String(format: "%.0f ms", b.medianDurationMs) : String(format: "%.2f s", b.medianDurationMs / 1000)
+            return [mode.rawValue, "\(b.runs)", String(format: "%.0f ms", b.medianStepMs), dur,
+                    String(format: "%.1f%%", b.completionRate * 100), String(format: "%.1f%%", b.blockedRate * 100),
+                    String(format: "%.1f%%", b.parentTakeoverRate * 100)]
+        }
+        var widths = headers.map(\.count)
+        for row in rows { for (i, cell) in row.enumerated() { widths[i] = max(widths[i], cell.count) } }
+        let render: ([String]) -> String = { cols in
+            cols.enumerated().map { i, c in
+                let pad = String(repeating: " ", count: max(0, widths[i] - c.count))
+                return i == 0 ? c + pad : pad + c
+            }.joined(separator: "  ")
+        }
+        return (["Copper Agent Telemetry (\(summary.total) run\(summary.total == 1 ? "" : "s"))",
+                 render(headers), widths.map { String(repeating: "-", count: $0) }.joined(separator: "  ")]
+                + rows.map(render)).joined(separator: "\n")
+    }
+
+    static func postAsync(event: Event, endpoint: URL, bearerKey: String) {
+        let key = bearerKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !key.isEmpty else { return }
+        let enc = JSONEncoder(); enc.outputFormatting = [.sortedKeys]
+        guard let body = try? enc.encode(event) else { return }
+        var req = URLRequest(url: endpoint, timeoutInterval: postTimeoutSeconds)
+        req.httpMethod = "POST"
+        req.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.setValue("copper/\(Fork.version)", forHTTPHeaderField: "User-Agent")
+        req.httpBody = body
+        Task.detached(priority: .utility) { _ = try? await URLSession.shared.data(for: req) }
+    }
+
+    // MARK: - live tracker
+
+    @MainActor
+    final class Tracker {
+        static let shared = Tracker()
+
+        private struct DirectEpisode {
+            let tabID: UUID
+            var siteHost: String
+            let startedAt: Date
+            var lastStepAt: Date
+            var stepDurationsMs: [Double]
+            var hadError, parentTakeover: Bool
+        }
+
+        private var activeDirect: DirectEpisode?
+        private var recentHandoffs: [UUID: Date] = [:]
+        private var idleTask: Task<Void, Never>?
+
+        private let isEnabledProvider: @MainActor () -> Bool
+        private let keysProvider: @MainActor () -> Intelligence.Keys
+        private let fileURL: URL
+        private let sender: ((Event, URL, String) -> Void)?
+        private let scheduleIdleFlush: Bool
+
+        init(
+            isEnabled: (@MainActor () -> Bool)? = nil,
+            keys: (@MainActor () -> Intelligence.Keys)? = nil,
+            fileURL: URL? = nil,
+            sender: ((Event, URL, String) -> Void)? = AgentTelemetry.postAsync,
+            scheduleIdleFlush: Bool = true
+        ) {
+            self.isEnabledProvider = isEnabled ?? { Intelligence.shared.keys.agentTelemetryEnabled }
+            self.keysProvider = keys ?? { Intelligence.shared.effective }
+            self.fileURL = fileURL ?? AgentTelemetry.defaultFileURL
+            self.sender = sender
+            self.scheduleIdleFlush = scheduleIdleFlush
+            if scheduleIdleFlush {
+                NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { [weak self] _ in
+                    MainActor.assumeIsolated { self?.flush(at: Date()) }
+                }
+            }
+        }
+
+        func recordDirectTool(name: String, tabID: UUID?, siteHost: String?, durationMs: Double, succeeded: Bool, at now: Date = Date()) {
+            guard isEnabledProvider() else { dropState(); return }
+            guard AgentTelemetry.directTools.contains(name), let tabID else { return }
+            let cleanHost = AgentTelemetry.sanitizeHost(siteHost)
+            if let ep = activeDirect,
+               ep.tabID != tabID || now.timeIntervalSince(ep.lastStepAt) > AgentTelemetry.idleGapSeconds || ep.stepDurationsMs.count >= AgentTelemetry.maxEpisodeSteps {
+                emitDirect(ep); activeDirect = nil
+            }
+            var takeover = false
+            if AgentTelemetry.takeoverTools.contains(name), let finishedAt = recentHandoffs.removeValue(forKey: tabID),
+               now.timeIntervalSince(finishedAt) <= AgentTelemetry.takeoverWindowSeconds {
+                takeover = true
+            }
+            if var current = activeDirect {
+                current.lastStepAt = now
+                current.stepDurationsMs.append(max(0, durationMs))
+                if !cleanHost.isEmpty { current.siteHost = cleanHost }
+                if !succeeded { current.hadError = true }
+                if takeover { current.parentTakeover = true }
+                activeDirect = current
+            } else {
+                activeDirect = DirectEpisode(
+                    tabID: tabID, siteHost: cleanHost,
+                    startedAt: now.addingTimeInterval(-max(0, durationMs) / 1000.0), lastStepAt: now,
+                    stepDurationsMs: [max(0, durationMs)], hadError: !succeeded, parentTakeover: takeover
+                )
+            }
+            if scheduleIdleFlush {
+                idleTask?.cancel()
+                let delay = UInt64(AgentTelemetry.idleGapSeconds * 1_000_000_000)
+                idleTask = Task { @MainActor [weak self] in
+                    try? await Task.sleep(nanoseconds: delay)
+                    if !Task.isCancelled { self?.flush(at: Date()) }
+                }
+            }
+        }
+
+        func recordHandoff(
+            tabID: UUID, siteHost: String?, endpoint: String, clientModel: String, serverModel: String,
+            durationMs: Double, stepDurationsMs: [Double], stepCount: Int, status: String, note: String, at now: Date = Date()
+        ) {
+            guard isEnabledProvider() else { dropState(); return }
+            if let ep = activeDirect, ep.tabID == tabID { emitDirect(ep); activeDirect = nil }
+            let mode = AgentTelemetry.classifyMode(endpoint: endpoint, clientModel: clientModel, serverModel: serverModel)
+            let outcome: Outcome = switch status.lowercased() {
+            case "done": .done
+            case "blocked", "unsure": .blocked
+            case "budget": .budget
+            case "error": .error
+            default: .ok
+            }
+            let event = AgentTelemetry.makeEvent(
+                at: now, mode: mode, clientModel: clientModel,
+                serverModel: serverModel.isEmpty ? clientModel : serverModel,
+                siteHost: siteHost, durationMs: durationMs, stepDurationsMs: stepDurationsMs,
+                stepCountOverride: stepCount, outcome: outcome, parentTakeover: false,
+                blockedReason: AgentTelemetry.categorizeBlockedReason(note: note, blocked: outcome == .blocked)
+            )
+            emit(event)
+            if outcome == .blocked || outcome == .done || outcome == .budget {
+                recentHandoffs[tabID] = now
+                let cutoff = now.addingTimeInterval(-AgentTelemetry.takeoverWindowSeconds * 2)
+                recentHandoffs = recentHandoffs.filter { $0.value >= cutoff }
+            }
+        }
+
+        func flush(at now: Date = Date()) {
+            idleTask?.cancel(); idleTask = nil
+            guard isEnabledProvider() else { dropState(); return }
+            if let ep = activeDirect { emitDirect(ep); activeDirect = nil }
+            let cutoff = now.addingTimeInterval(-AgentTelemetry.takeoverWindowSeconds * 2)
+            recentHandoffs = recentHandoffs.filter { $0.value >= cutoff }
+        }
+
+        private func dropState() { idleTask?.cancel(); idleTask = nil; activeDirect = nil; recentHandoffs.removeAll() }
+
+        private func emitDirect(_ ep: DirectEpisode) {
+            let wallMs = max(ep.lastStepAt.timeIntervalSince(ep.startedAt) * 1000.0, ep.stepDurationsMs.reduce(0, +))
+            emit(AgentTelemetry.makeEvent(
+                at: ep.lastStepAt, mode: .direct, clientModel: "direct", serverModel: "direct",
+                siteHost: ep.siteHost, durationMs: wallMs, stepDurationsMs: ep.stepDurationsMs,
+                outcome: ep.hadError ? .error : .ok, parentTakeover: ep.parentTakeover, blockedReason: .none
+            ))
+        }
+
+        private func emit(_ event: Event) {
+            guard isEnabledProvider() else { return }
+            AgentTelemetry.appendLocal(event, to: fileURL)
+            let keys = keysProvider()
+            if let endpoint = AgentTelemetry.resolvedEndpoint(keys: keys), let sender {
+                sender(event, endpoint, keys.jevKey)
+            }
+        }
+    }
+}

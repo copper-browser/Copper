@@ -526,9 +526,10 @@ struct AgentsPage: View {
     }
 }
 
-/// MCP server: on or off, whether it listens, announcing, the port.
+/// MCP server: on or off, whether it listens, announcing, telemetry, the port.
 private struct AgentsServerSection: View {
     @ObservedObject var mcp = MCP.shared
+    @ObservedObject var brain = Intelligence.shared
 
     var body: some View {
         SettingsSection("Outside agents", note: note) { // Fork (ui-flows): plain words; "MCP" only under Advanced
@@ -548,6 +549,11 @@ private struct AgentsServerSection: View {
                 Switch(on: $mcp.config.announces)
             }
             .settingsAnchor("agents.announce")
+            Rule()
+            Line("Agent Telemetry", "Record agent speed, completion and blocks (direct, Jev Turbo, MX) locally and send when an endpoint is set. Hostnames only — never URLs, page text or secrets.") {
+                Switch(on: $brain.keys.agentTelemetryEnabled)
+            }
+            .settingsAnchor("agents.telemetry")
             SettingsAdvanced("agents.server.more", holds: ["agents.port", "agents.token"]) { // Fork (settings-merge)
                 Rule()
                 portRow

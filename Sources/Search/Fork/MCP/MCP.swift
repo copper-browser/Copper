@@ -372,7 +372,8 @@ final class MCP: ObservableObject {
         let path = request.path.split(separator: "?").first.map(String.init) ?? request.path
         if path == "/" || path == "/health" {
             var health: [String: Any] = ["name": "copper", "version": Fork.version, "mcp": MCP.path, "running": running,
-                                         "headless": Headless.on, "port": Int(port)]
+                                         "headless": Headless.on, "port": Int(port),
+                                         "agentTelemetry": Intelligence.shared.keys.agentTelemetryEnabled]
             if Headless.on { health["headlessWindow"] = Headless.health }
             answer(HTTPResponse(status: 200, json: health))
             return

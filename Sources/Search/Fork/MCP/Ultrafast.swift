@@ -2985,6 +2985,26 @@ enum Ultrafast {
             finishTrace()
         }
 
+        func recordTelemetry(statusOverride: String? = nil, noteOverride: String? = nil) {
+            let keys = Intelligence.shared.effective
+            let stepDurations: [Double] = history.map { step in
+                let total = step.observeMs + step.decideMs + step.actMs + step.settleMs
+                return total > 0 ? total : step.latencyMs
+            }
+            AgentTelemetry.Tracker.shared.recordHandoff(
+                tabID: tab.id,
+                siteHost: tab.address?.host,
+                endpoint: keys.jevEndpoint,
+                clientModel: model ?? keys.jevModel,
+                serverModel: answeredBy,
+                durationMs: Double(elapsedMs),
+                stepDurationsMs: stepDurations,
+                stepCount: history.count,
+                status: statusOverride ?? status,
+                note: noteOverride ?? note
+            )
+        }
+
         /// What the run cost: Jev's time and tokens and the text helper's
         /// over every decision (not just the ones that became steps), the
         /// pictures' time, the boxes' fate, how often the settle hit its cap.
@@ -3173,7 +3193,9 @@ enum Ultrafast {
             }
             let step: Step?
             do { step = try await session.tick() } catch {
-                session.finishTrace("error", note: (error as? Failure)?.text ?? (error as? Stale)?.text ?? error.localizedDescription)
+                let text = (error as? Failure)?.text ?? (error as? Stale)?.text ?? error.localizedDescription
+                session.finishTrace("error", note: text)
+                session.recordTelemetry(statusOverride: "error", noteOverride: text)
                 sessions[tab.id] = nil
                 Tools.summary?.line = summary("error", actions: session.history.count, ms: session.elapsedMs, tab: tab)
                 throw error
@@ -3188,6 +3210,7 @@ enum Ultrafast {
             }
             if session.finished {
                 session.finishTrace()
+                session.recordTelemetry()
                 sessions[tab.id] = nil
             }
             MCP.shared.jevNote = "\(session.status) · \(session.history.count) actions"
@@ -3262,6 +3285,7 @@ enum Ultrafast {
                 do { _ = try await session.tick() } catch {
                     let text = (error as? Failure)?.text ?? (error as? Stale)?.text ?? error.localizedDescription
                     session.finishTrace("error", note: text)
+                    session.recordTelemetry(statusOverride: "error", noteOverride: text)
                     sessions[tab.id] = nil
                     MCP.shared.jevNote = "error · \(text.prefix(80))"
                     Tools.summary?.line = summary("error", actions: session.history.count, ms: session.elapsedMs, tab: tab)
@@ -3277,8 +3301,13 @@ enum Ultrafast {
             }
             let kept = keepsSession(finished: session.finished, actions: session.history.count, cap: cap)
             let stopped = kept ? "its \(Int(seconds)) s time budget; jev_run with the same goal (and the same url, or none) carries on" : "the \(cap - base)-action cap"
-            if session.finished { session.finishTrace() }
-            else { session.finishTrace("budget", note: "Stopped at \(stopped)", final: !kept) }
+            if session.finished {
+                session.finishTrace()
+                session.recordTelemetry()
+            } else {
+                session.finishTrace("budget", note: "Stopped at \(stopped)", final: !kept)
+                session.recordTelemetry(statusOverride: "budget", noteOverride: "Stopped at \(stopped)")
+            }
             if !kept { sessions[tab.id] = nil }
             MCP.shared.jevNote = String(format: "%@ · %d actions · %.1f s", session.status, session.history.count, Double(session.elapsedMs) / 1000)
             Tools.summary?.line = summary(session.finished ? session.status : "budget", actions: session.history.count, ms: session.elapsedMs, tab: tab)

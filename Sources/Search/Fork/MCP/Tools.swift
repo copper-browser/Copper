@@ -330,6 +330,15 @@ enum Tools {
             let content = try await Tools.$phases.withValue(phases) { try await pinnedCall(name, args, in: browser) } + FileChooser.note(chooser, name: name)
             let tab = AgentTabs.peek(args, in: browser, caller: AgentTabs.callerKey)
             Breadcrumbs.tool(name, tab: tab?.id, started: started, error: nil, phases: phases.line)
+            if AgentTelemetry.directTools.contains(name) {
+                AgentTelemetry.Tracker.shared.recordDirectTool(
+                    name: name,
+                    tabID: tab?.id,
+                    siteHost: tab?.address?.host,
+                    durationMs: Date().timeIntervalSince(started) * 1000,
+                    succeeded: true
+                )
+            }
             // Fork (agent-dialogs): what the page asked while the call ran, and what it was told —
             // in the next answer after browser_evaluate's, whose text is the function's value alone.
             let answer = name == "browser_evaluate" ? content : content + AgentDialogs.report(tab)
@@ -337,7 +346,17 @@ enum Tools {
             // Copper filled reads as itself, whatever the page did with it (AgentSecrets).
             return AgentSecrets.outgoing(answer)
         } catch {
-            Breadcrumbs.tool(name, tab: AgentTabs.peek(args, in: browser, caller: AgentTabs.callerKey)?.id, started: started, error: error, phases: phases.line)
+            let tab = AgentTabs.peek(args, in: browser, caller: AgentTabs.callerKey)
+            Breadcrumbs.tool(name, tab: tab?.id, started: started, error: error, phases: phases.line)
+            if AgentTelemetry.directTools.contains(name) {
+                AgentTelemetry.Tracker.shared.recordDirectTool(
+                    name: name,
+                    tabID: tab?.id,
+                    siteHost: tab?.address?.host,
+                    durationMs: Date().timeIntervalSince(started) * 1000,
+                    succeeded: false
+                )
+            }
             throw AgentSecrets.scrub(error: error)
         }
     }

@@ -106,6 +106,17 @@ enum CLI {
         if command == "pins" {
             return runPins(Array(args.dropFirst()))
         }
+        // Fork (agent-telemetry): local head-to-head summary table; works with Copper down.
+        if command == "telemetry" {
+            return runTelemetry(Array(args.dropFirst()), json: json)
+        }
+        if command == "status" {
+            let rest = Array(args.dropFirst())
+            if rest.first == "--agent-telemetry" {
+                guard rest.count == 2 else { error("usage: copper status [--agent-telemetry on|off]"); return 2 }
+                return runIntelligence(["set", "--agent-telemetry", rest[1]], dryRun: dryRun, launchRequested: launchRequested)
+            }
+        }
 
         guard var spec = makeRequest(command, Array(args.dropFirst())) else { return 2 }
         if let tabRef, var request = spec.request, var params = request["params"] as? [String: Any],
@@ -391,8 +402,8 @@ enum CLI {
         case "tools":
             guard args.isEmpty else { return bad("tools takes no arguments") }
             return rpc("tools/list")
-        case "health":
-            guard args.isEmpty else { return bad("health takes no arguments") }
+        case "health", "status":
+            guard args.isEmpty else { return bad("\(command) takes no arguments") }
             return RequestSpec(request: nil, health: true)
         case "call":
             guard let name = args.first, !name.isEmpty else { return bad("call needs TOOL") }
@@ -919,6 +930,43 @@ enum CLI {
         return 0
     }
 
+    // MARK: - agent telemetry
+
+    /// `copper telemetry [--json] [--clear]`: local head-to-head summary
+    /// (direct vs jev-turbo vs mx) from `agent-telemetry.jsonl`. Works with Copper down.
+    private static func runTelemetry(_ args: [String], json: Bool) -> Int {
+        if args.contains(where: { ["-h", "--help", "help"].contains($0) }) {
+            print("""
+            Usage: copper telemetry [--json] [--clear]
+
+            Show a local head-to-head summary of Agent Telemetry (direct vs jev-turbo vs mx).
+            Enable or disable recording with `copper intelligence set --agent-telemetry on|off`
+            or in Copper › Settings › Agents › Agent Telemetry.
+            """)
+            return 0
+        }
+        if args == ["--clear"] {
+            try? FileManager.default.removeItem(at: AgentTelemetry.defaultFileURL)
+            if json { printJSON(["cleared": true]) } else { print("Cleared local agent telemetry.") }
+            return 0
+        }
+        guard args.isEmpty else {
+            error("usage: copper telemetry [--json] [--clear]")
+            return 2
+        }
+        let summary = AgentTelemetry.summarize(AgentTelemetry.loadEvents())
+        if json {
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+            if let data = try? encoder.encode(summary) {
+                writeOut(String(decoding: data, as: UTF8.self) + "\n")
+            }
+        } else {
+            print(AgentTelemetry.formatTable(summary))
+        }
+        return 0
+    }
+
     // MARK: - intelligence keys
 
     /// `copper intelligence status|set|reload`: the Jev and router keys in
@@ -939,6 +987,7 @@ enum CLI {
             let flags = ["--jev": "jevKey", "--router-key": "routerKey", "--router-url": "routerURL",
                          "--router-model": "routerModel", "--text-model": "textModel",
                          "--jev-model": "jevModel", "--jev-vision": "jevVision", "--jev-fast": "jevFast",
+                         "--agent-telemetry": "agentTelemetryEnabled", "--telemetry-endpoint": "telemetryEndpoint",
                          "--lane": "lane", "--model": "tier", "--haiku-model": "haikuModel",
                          "--sonnet-model": "sonnetModel", "--opus-model": "opusModel"]
             var i = 0
@@ -955,7 +1004,7 @@ enum CLI {
                 i += 1
             }
             guard params.count > 1 else {
-                error("intelligence set needs at least one of --lane, --model, --haiku-model, --sonnet-model, --opus-model, --jev, --jev-model, --jev-vision, --jev-fast, --router-key, --router-url, --router-model, --text-model")
+                error("intelligence set needs at least one of --lane, --model, --haiku-model, --sonnet-model, --opus-model, --jev, --jev-model, --jev-vision, --jev-fast, --agent-telemetry, --telemetry-endpoint, --router-key, --router-url, --router-model, --text-model")
                 return 2
             }
         default:
@@ -1002,6 +1051,7 @@ enum CLI {
       set [--lane key|claude] [--model haiku|sonnet|opus]
           [--haiku-model M] [--sonnet-model M] [--opus-model M]
           [--jev KEY] [--jev-model M] [--jev-vision auto|off|screenshot|marks|box] [--jev-fast on|off]
+          [--agent-telemetry on|off] [--telemetry-endpoint URL]
           [--router-key KEY] [--router-url URL] [--router-model M] [--text-model M]
                                  write into intelligence.json (0600) through the running app;
                                  a value of - is read from stdin, keeping keys out of `ps`
@@ -1662,14 +1712,16 @@ enum CLI {
               let tools = result["tools"] as? [[String: Any]] else { return 2 }
         let jev = tools.contains { ($0["name"] as? String) == "jev_run" }
         let headless = got.object["headless"] as? Bool ?? false
+        let telemetry = got.object["agentTelemetry"] as? Bool ?? false
         if json {
-            printJSON(["health": got.object, "jev": jev, "headless": headless])
+            printJSON(["health": got.object, "jev": jev, "headless": headless, "agentTelemetry": telemetry])
         } else {
             let version = got.object["version"] as? String
             let versionSuffix = version.map { " · version: \($0)" } ?? ""
             print("Copper health: running: \(got.running) (port \(config.port))\(versionSuffix)")
             print("Jev mode: \(jev ? "on" : "off")")
             print("Headless: \(headless ? "yes" : "no")")
+            print("Agent telemetry: \(telemetry ? "on" : "off")")
         }
         return 0
     }
@@ -1826,7 +1878,8 @@ enum CLI {
       pdf [PATH]                                save the page as a PDF (default: the downloads folder)
       downloads [--wait SECONDS]                downloads your tab started, and where the files are
       tools                                     list available tools
-      health                                    check the agent server and Jev mode
+      health | status [--agent-telemetry on|off] check the agent server, Jev mode and Agent Telemetry
+      telemetry [--json] [--clear]              head-to-head Agent Telemetry summary (direct vs jev-turbo vs mx)
       session list                              list session files and tab counts
       session restore [PATH] [--quit]           restore a session (default: previous)
       setup [phi|claude|cli|status]             install terminal-agent setup (default: status)

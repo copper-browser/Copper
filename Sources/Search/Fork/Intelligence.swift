@@ -83,6 +83,10 @@ final class Intelligence: ObservableObject {
         var jevVision = "auto"
         /// Jev mode's Fast mode: Strategy.shipped (on) or the classic loop.
         var jevFast = true
+        /// Opt-in agent telemetry (direct vs Jev Turbo vs MX); off by default.
+        var agentTelemetryEnabled = false
+        /// Optional collector URL; nil derives `/v1/telemetry` from `jevEndpoint` when on `/v1/systemone`.
+        var telemetryEndpoint: String? = nil
 
         init() {}
 
@@ -117,6 +121,8 @@ final class Intelligence: ObservableObject {
             textModel = try c.decodeIfPresent(String.self, forKey: .textModel) ?? fresh.textModel
             jevVision = try c.decodeIfPresent(String.self, forKey: .jevVision) ?? fresh.jevVision
             jevFast = try c.decodeIfPresent(Bool.self, forKey: .jevFast) ?? fresh.jevFast
+            agentTelemetryEnabled = try c.decodeIfPresent(Bool.self, forKey: .agentTelemetryEnabled) ?? fresh.agentTelemetryEnabled
+            telemetryEndpoint = try c.decodeIfPresent(String.self, forKey: .telemetryEndpoint)
             migrateModelNames()
         }
 
@@ -343,6 +349,8 @@ final class Intelligence: ObservableObject {
         let effective = self.effective
         var out: [String: Any] = ["jevReady": jevReady, "routerReady": routerReady, "routerURL": effective.routerURL,
          "routerModel": keys.routerModel, "jevModel": effective.jevModel, "jevVision": keys.jevVision, "jevFast": keys.jevFast,
+         "agentTelemetryEnabled": keys.agentTelemetryEnabled,
+         "telemetryEndpoint": AgentTelemetry.resolvedEndpoint(keys: effective)?.absoluteString ?? "",
          "lane": effective.lane.rawValue, "laneSource": laneSource, "localLane": keys.lane.rawValue,
          "tier": tier.rawValue, "model": modelName,
          "modelReady": modelReady, "claudeReady": claudeReady,
@@ -554,6 +562,27 @@ final class Intelligence: ObservableObject {
                 next.jevFast = on
                 applied.append("jevFast")
             }
+            if let raw = params["agentTelemetryEnabled"] {
+                let text = (raw as? String)?.lowercased()
+                guard let on = (raw as? Bool) ?? (text.map { ["on", "true", "1", "yes"].contains($0) ? true : ["off", "false", "0", "no"].contains($0) ? false : nil } ?? nil) else {
+                    return ["error": "agentTelemetryEnabled must be on or off"]
+                }
+                next.agentTelemetryEnabled = on
+                applied.append("agentTelemetryEnabled")
+            }
+            if let raw = params["telemetryEndpoint"] {
+                guard let text = raw as? String else { return ["error": "telemetryEndpoint must be a string"] }
+                let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                if trimmed.isEmpty {
+                    next.telemetryEndpoint = nil
+                } else {
+                    guard let url = URL(string: trimmed), ["http", "https"].contains(url.scheme?.lowercased() ?? ""), url.host != nil else {
+                        return ["error": "telemetryEndpoint must be an http(s) URL (or empty for auto)"]
+                    }
+                    next.telemetryEndpoint = trimmed
+                }
+                applied.append("telemetryEndpoint")
+            }
             if let raw = params["jevModel"] {
                 guard let text = raw as? String else { return ["error": "jevModel must be a string"] }
                 let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -579,7 +608,7 @@ final class Intelligence: ObservableObject {
             }
             if let problem { return ["error": problem] }
             guard !applied.isEmpty else {
-                return ["error": "set needs at least one of lane, tier, jevKey, jevModel, jevVision, jevFast, routerKey, routerURL, routerModel, haikuModel, sonnetModel, opusModel, textModel"]
+                return ["error": "set needs at least one of lane, tier, jevKey, jevModel, jevVision, jevFast, agentTelemetryEnabled, telemetryEndpoint, routerKey, routerURL, routerModel, haikuModel, sonnetModel, opusModel, textModel"]
             }
             keys = next
             var out = status
