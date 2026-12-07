@@ -74,21 +74,24 @@ python3 perf/manytabs.py report OUT                                             
 
 Each session seeds the world afresh, launches, waits 30 s, then: idle CPU (30 s) and the whole family's memory, every space in turn twice (first visit, back again), ten tabs of the biggest space twice (asleep, awake), ⌘F on a 3 MB page typed a letter at a time (a word that's there and one that isn't), and ⌘K and ⌘T typed a letter at a time, plus the offers' own computation (`bench bar`). Numbers are `bench pace` main-thread time from just before the action to a second after (0.3 s for keys). It keeps the display awake (`caffeinate -d -u`): with the display asleep the window stops updating and every number reads 0.
 
-Mac mini M6, `origin/fork` eefe6817, 10 sessions (medians, min–max):
+Mac mini M6, `origin/fork` eefe6817, 10 sessions (medians):
 
 | | main thread |
 |---|---|
-| launch to window / restored page painted | 276 ms / 1,257 ms (from process start) |
-| main thread, first 20 s | 476 ms |
-| idle after 1 min: whole family, CPU | 1,610 MB, 0.9% |
-| space switch, first visit (n=120) | 287 ms (93–460) |
-| space switch, back again (n=120) | 171 ms (118–383) |
-| tab switch, asleep / awake (n=100) | 173 ms / 43 ms |
-| ⌘F open / per letter | 41 ms / 12 ms |
-| ⌘K open / per letter (offers computed: 3 ms) | 57 ms / 26 ms |
-| ⌘T open / per letter | 78 ms / 24 ms |
+| launch to window / restored page painted | 269 ms / 1,256 ms (from process start) |
+| main thread, first 20 s | 469 ms |
+| idle after 1 min: whole family, CPU | 1,566 MB, 0.8% |
+| whole family after every space and 20 tabs | 4,133 MB |
+| space switch, first visit (n=110) | 294 ms (125–841) |
+| space switch, back again (n=130) | 196 ms (123–330) |
+| tab switch, asleep / awake (n=100) | 184 ms / 53 ms |
+| ⌘F open / per letter | 46 ms / 13 ms |
+| ⌘K open / per letter (offers computed: 5 ms) | 63 ms / 28 ms |
+| ⌘T open / per letter | 57 ms / 39 ms |
 
-Space switches were the biggest cost, and most of a switch was the column building the rows of the space it lands on; each visited space now keeps its rows (#281: back again 171 → 127 ms). In a tab switch the largest share Copper owns was history: the History menu re-read all 50,000 places for its eight lines on every page load, and saving history sorted them on the main thread (#283: asleep tab switch 181 → 159 ms). WebKit's wait for a page's frame when its view comes back into the window (`waitForDidUpdateActivityState`) was ~3 ms a switch on a quiet Mac and ~27 ms on a loaded one; turning it off measured −7% on a switch back, inside the noise, so it stays.
+Space switches were the biggest cost, and most of a switch was the column building the rows of the space it lands on; each visited space now keeps its rows (#281: back again 196 → 148 ms, lower in 10 of 10 rounds; an asleep tab's wake costs ~16 ms more with 11 columns kept). In a tab switch the largest share Copper owns was history: the History menu re-read all 50,000 places for its eight lines on every page load, and saving history sorted them on the main thread (#283: asleep tab switch 184 → 173 ms, lower in 9 of 10 rounds). WebKit's wait for a page's frame when its view comes back into the window (`waitForDidUpdateActivityState`) was ~3 ms a switch on a quiet Mac and ~27 ms on a loaded one; turning it off measured −7% on a switch back, inside the noise, so it stays.
+
+With three arms the middle one is always launched second, and launch numbers follow the position (a 2-arm run shows the same launch for builds that don't touch it): compare launches two arms at a time.
 
 Not compared: Safari and Arc. Arc isn't on the mini and the mini's Safari is a live profile a 500-tab session would overwrite; none of these numbers can be read from outside another browser anyway (main-thread time is Copper's own `bench pace`).
 
