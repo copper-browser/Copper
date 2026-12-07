@@ -12,7 +12,8 @@
 
 Synthetic and deterministic (no one's real session), so anyone can rerun it.
 Main-thread numbers are `bench pace` (busy = summed run-loop passes, longest
-pass), from just before the action to SETTLE seconds after. Runs on the Mac.
+pass), from just before the action to SETTLE seconds after (keys: ~0.8 s, as `bench key`
+answers 0.5 s after the press). Only whole sessions are written. Runs on the Mac.
 """
 import json, os, random, shutil, statistics, subprocess, sys, time, uuid
 
@@ -75,8 +76,10 @@ def seed(world):
                 leaves.append(sub["id"])
         for i in range(size):
             url, title = page(rng, len(tabs))
-            tab = {"space": sid, "url": url, "title": title, "seen": now - rng.random() * 30 * 86400}
-            tab["saved"] = i < size * 0.6  # 60% kept (Saved), most of those in a folder; the rest Today
+            saved = i < size * 0.6  # 60% kept (Saved), most of those in a folder; the rest Today
+            # Today's rows seen in the last 12 h: older ones the 24 h archive would sweep at launch.
+            seen = now - rng.random() * (30 * 86400 if saved else 12 * 3600)
+            tab = {"space": sid, "url": url, "title": title, "seen": seen, "saved": saved}
             if tab["saved"]:
                 if rng.random() < 0.8:
                     tab["group"] = rng.choice(leaves)
@@ -88,7 +91,7 @@ def seed(world):
     session = {"space": spaces[0]["id"], "spaces": spaces, "pins": pins, "active": 1, "tabs": pins + tabs}
     json.dump(session, open(os.path.join(dest, "session.json"), "w"))
     json.dump({"groups": groups}, open(os.path.join(dest, "groups.json"), "w"))
-    # 50,000 places visited: what ⌘T ranks against (`last` is seconds since 2001).
+    # 50,000 visits, ~49,000 distinct places: what ⌘T ranks against (`last` is seconds since 2001).
     epoch2001 = 978307200
     history = []
     for i in range(int(os.environ.get("PERF_HISTORY", 50000))):
@@ -121,7 +124,10 @@ def serve():
 
 
 def ask(world, request, timeout=30):
-    return perf.ask(world, request, timeout=timeout)
+    answer = perf.ask(world, request, timeout=timeout)
+    if "error" in answer:  # a bench refusal is a failed session, not a fast one
+        raise RuntimeError(f"{request.get('do')}: {answer['error']}")
+    return answer
 
 
 def timed(world, action, settle=SETTLE):
@@ -151,7 +157,6 @@ def cpu_seconds(pids):
 def session(app, world, emit):
     perf.quit_world(world)
     seed(world)
-    shutil.rmtree(os.path.join(perf.folder(world), "crashes"), ignore_errors=True)
     t0 = time.time()
     subprocess.run(["open", "-n", "-g", "-a", app, "--env", f"SEARCH_PROBE={world}", "--env", "SEARCH_MEASURE=1"], check=True)
     while not perf.connectable(world):
@@ -179,7 +184,7 @@ def session(app, world, emit):
     for visit in ("first", "again"):
         for n in list(range(1, count)) + [0]:
             m, _ = timed(world, lambda: ask(world, {"do": "spaces", "op": "select", "arg": str(n)}))
-            emit("space", m | {"visit": visit, "to": n})
+            emit("space", m | {"visit": "again" if n == 0 else visit, "to": n})  # space 0 is where it launched
 
     # Tab switches in the biggest space (on screen now): 10 rows, twice; the first pass wakes them.
     listing = ask(world, {"do": "tabs"}).get("tabs", [])
@@ -192,7 +197,8 @@ def session(app, world, emit):
 
     # ⌘F on a long page: open the find bar, type a word letter by letter.
     long_tab = ask(world, {"do": "open", "url": f"{SITE}/long.html"})["id"]
-    ask(world, {"do": "wait", "id": long_tab, "seconds": 20}, timeout=30)
+    if ask(world, {"do": "wait", "id": long_tab, "seconds": 20}, timeout=30).get("timeout"):
+        raise RuntimeError("long page never loaded")
     ask(world, {"do": "select", "id": long_tab})
     time.sleep(1)
     for r in range(2):
@@ -216,14 +222,18 @@ def session(app, world, emit):
                 emit(kind, m | {"step": "letter", "n": i})
             ask(world, {"do": "key", "id": here, "text": "⎋", "via": "app"})
             time.sleep(0.5)
-        # The same answers without the keyboard: the offers' own computation time.
-        for word in ("de", "deploy", "github.com/copper", "you"):
-            emit(kind + "-offers", {"wall_ms": ask(world, {"do": "bar", "text": word}).get("milliseconds"), "text": word})
+    # ⌘K's answers without the keyboard: the offers' own computation time.
+    for word in ("de", "deploy", "github.com/copper", "you"):
+        emit("tabsearch-offers", {"wall_ms": ask(world, {"do": "bar", "text": word}).get("milliseconds"), "text": word})
+    # Memory again, every space and the tabs above visited: what keeping their columns costs.
+    time.sleep(5)
+    emit("after", {"family_mb": family.family(perf.pid_of(world))["total_mb"]})
     perf.quit_world(world)
 
 
 def run(out, rounds, arms):
     serve()
+    assert not (os.path.isdir(out) and os.listdir(out)), f"{out} has rows from another run: give a fresh folder"
     os.makedirs(out, exist_ok=True)
     world = os.environ.get("PERF_WORLD", "manytabs")
     # A sleeping display stops the window's updates (busy reads 0): keep it awake for the run.
@@ -231,16 +241,23 @@ def run(out, rounds, arms):
     for r in range(rounds):
         order = arms if r % 2 == 0 else arms[::-1]
         for label, app in order:
+            rows = []
             def emit(phase, row, label=label):
                 row |= {"label": label, "round": r, "loadavg": round(os.getloadavg()[0], 2)}
-                with open(os.path.join(out, phase + ".jsonl"), "a") as f:
-                    f.write(json.dumps(row) + "\n")
+                rows.append((phase, row))
                 print(phase, json.dumps(row), flush=True)
             try:
                 session(app, world, emit)
-            except Exception as e:  # one bad session doesn't lose the rest
+            except BaseException as e:  # a session counts whole or not at all
                 print("session failed", label, r, repr(e), flush=True)
                 perf.quit_world(world)
+                if not isinstance(e, Exception):
+                    awake.kill()
+                    raise
+                continue
+            for phase, row in rows:
+                with open(os.path.join(out, phase + ".jsonl"), "a") as f:
+                    f.write(json.dumps(row) + "\n")
     awake.kill()
     report(out)
 
@@ -251,6 +268,7 @@ CATEGORIES = [  # (file, filter, metric, name)
     ("launch", {}, "launchBusy", "launch: main thread, first 20 s"),
     ("idle", {}, "family_mb", "idle 1 min: whole family memory (MB)"),
     ("idle", {}, "cpu_pct", "idle: CPU % (family, 30 s)"),
+    ("after", {}, "family_mb", "after every space and 20 tabs: family memory (MB)"),
     ("space", {"visit": "first"}, "busy", "space switch, first visit: main thread"),
     ("space", {"visit": "again"}, "busy", "space switch, back again: main thread"),
     ("space", {}, "longest", "space switch: longest pass"),
@@ -265,6 +283,7 @@ CATEGORIES = [  # (file, filter, metric, name)
     ("newtab", {"step": "letter"}, "busy", "⌘T per letter: main thread"),
     ("newtab", {"step": "letter"}, "longest", "⌘T per letter: longest pass"),
 ]
+# shortcut: `key` answers 0.5 s after the press, so key rows cover ~0.8 s; fine for A/B, not for absolute latency
 
 
 def report(out):
