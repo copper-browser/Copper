@@ -205,19 +205,8 @@ enum AgentSecrets {
                                   exactOTP: isOTP && variant == secret))
             }
             if isOTP {
-                let chars = Array(secret).map(String.init)
-                for sep in [" ", "-", "\u{00A0}"] {
-                    let spaced = chars.joined(separator: sep)
-                    if seen.insert(spaced).inserted {
-                        out.append(Needle(text: spaced, digits: false, exactOTP: true))
-                    }
-                    if secret.count == 6 {
-                        let split3 = String(secret.prefix(3)) + sep + String(secret.suffix(3))
-                        if seen.insert(split3).inserted {
-                            out.append(Needle(text: split3, digits: false, exactOTP: true))
-                        }
-                    }
-                }
+                // Grouped/separated forms (spaced, split-3, split-4, dot, slash, etc.) are
+                // all handled by the optional-separator regex in scrub() below.
             }
         }
         // Longest first: a JSON-escaped form is replaced whole before its raw core.
@@ -310,25 +299,31 @@ enum AgentSecrets {
         var text = text
         for needle in needles {
             if needle.exactOTP && needle.digits {
-                // Deliberate safe over-redaction: scrub contiguous/embedded OTP occurrences
-                // AND split-span/multiline echoes, including when Page.snapshot deduplicates
-                // adjacent identical `- text "d"` lines (e.g. "112839" -> 1, 2, 8, 3, 9).
+                // Deliberate safe over-redaction: scrub contiguous/embedded OTP occurrences,
+                // any grouped/separated form (spaces, hyphens, NBSP, middle-dot, slash — e.g.
+                // 123 456, 12 34 56, 1234 5678, 1·2·3·4·5·6), AND multi-line split-span
+                // browser_snapshot echoes, including when Page.snapshot deduplicates adjacent
+                // identical `- text "d"` lines (112233 -> 1/2/3, 111222 -> 1/2, 111111 -> 1).
                 if text.contains(needle.text) {
                     text = text.replacingOccurrences(of: needle.text, with: placeholder)
                 }
-                let sep = "(?:[\\s\\u00A0\\-·/]+|\"\\s+-\\s+text\\s+\")"
+                let optSep = "(?:[\\s\\u00A0\\-·/]+|\"\\s+-\\s+text\\s+\")?"
                 let rawChars = Array(needle.text)
-                var patterns: [String] = [
-                    rawChars.map { NSRegularExpression.escapedPattern(for: String($0)) }.joined(separator: sep)
+                var patterns: [(String, NSRegularExpression.Options)] = [
+                    (rawChars.map { NSRegularExpression.escapedPattern(for: String($0)) }.joined(separator: optSep), [])
                 ]
                 var dedupChars: [Character] = []
                 for ch in rawChars where dedupChars.last != ch { dedupChars.append(ch) }
-                if dedupChars.count >= 3 && dedupChars.count < rawChars.count {
-                    let snapSep = "\"\\s+-\\s+text\\s+\""
-                    patterns.append(dedupChars.map { NSRegularExpression.escapedPattern(for: String($0)) }.joined(separator: snapSep))
+                if dedupChars.count < rawChars.count {
+                    // Match full `- text "d"` snapshot lines on line boundaries so 1- and 2-run
+                    // deduplicated OTPs (111111, 111222) are scrubbed without touching normal text.
+                    let linePat = dedupChars.map {
+                        "(?:^|\\n)[ \\t]*- text \"" + NSRegularExpression.escapedPattern(for: String($0)) + "\"(?=$|\\n)"
+                    }.joined()
+                    patterns.append((linePat, []))
                 }
-                for pat in patterns {
-                    if let re = try? NSRegularExpression(pattern: pat) {
+                for (pat, opts) in patterns {
+                    if let re = try? NSRegularExpression(pattern: pat, options: opts) {
                         let range = NSRange(text.startIndex..., in: text)
                         if re.firstMatch(in: text, range: range) != nil {
                             text = re.stringByReplacingMatches(in: text, range: range, withTemplate: NSRegularExpression.escapedTemplate(for: placeholder))
