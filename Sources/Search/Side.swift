@@ -359,7 +359,7 @@ struct SideBar: View {
         // Fork (sidebar-smooth): an AppKit scroll of its own hosting view
         // (Fork/SideScroll.swift): a SwiftUI ScrollView laid out and hit-tested
         // every row again on every frame of a scroll.
-        return SideScroll(drag: drag, content: ColumnMotion(browser: browser) {
+        return SideScroll(drag: drag, space: spaces.current(in: browser), content: ColumnMotion(browser: browser) {
                 VStack(alignment: .leading, spacing: SideBar.gap) {
                     SpaceHeader(browser: browser)
                         .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(SavedDrop.space)) } action: { SideDrag.of(browser).header = $0 } // Fork (saved-drag)

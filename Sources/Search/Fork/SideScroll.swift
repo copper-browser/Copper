@@ -16,9 +16,26 @@ import SwiftUI
 // has stood still a moment, or something other than a wheel is hit-tested
 // there. A wheel event's hit test stops at the scroll view rather than
 // asking SwiftUI which row is under it (perf/README.md, "The column").
+//
+// Fork (space-perf): every space this window has shown keeps its rows' hosting
+// view; a switch hands the scroll view the one it already has rather than
+// building the space's rows again (~2 ms a row, both ways, perf/manytabs.py).
+// One off screen is out of the window, so SwiftUI leaves it alone until it is
+// back and hears the rows as they are then.
 struct SideScroll<Content: View>: NSViewRepresentable {
     let drag: SideDrag
+    let space: UUID
     let content: Content
+
+    final class Kept {
+        var hosts: [UUID: ColumnHost<Content>] = [:]
+        /// A kept column's frames the drag reads that aren't keyed by row or
+        /// folder (SideDrag): a column back on screen doesn't report them again.
+        var frames: [UUID: [CGRect]] = [:]
+        var space: UUID?
+    }
+
+    func makeCoordinator() -> Kept { Kept() }
 
     func makeNSView(context: Context) -> NSScrollView {
         let scroll = ColumnScrollView()
@@ -30,22 +47,43 @@ struct SideScroll<Content: View>: NSViewRepresentable {
         // Fork (scroll-bounce): elastic up and down, never sideways (the space swipe owns that axis).
         scroll.verticalScrollElasticity = .allowed
         scroll.horizontalScrollElasticity = .none
-        let host = ColumnHost(rootView: content)
-        host.translatesAutoresizingMaskIntoConstraints = false
-        scroll.documentView = host
-        let clip = scroll.contentView
-        NSLayoutConstraint.activate([
-            host.topAnchor.constraint(equalTo: clip.topAnchor),
-            host.leadingAnchor.constraint(equalTo: clip.leadingAnchor),
-            host.trailingAnchor.constraint(equalTo: clip.trailingAnchor),
-        ])
+        show(space, in: scroll, kept: context.coordinator)
         drag.scroll = scroll
         return scroll
     }
 
     func updateNSView(_ scroll: NSScrollView, context: Context) {
-        (scroll.documentView as? ColumnHost<Content>)?.rootView = content
+        let kept = context.coordinator
+        let ids = Set(Spaces.shared.all.map(\.id))
+        if kept.hosts.keys.contains(where: { !ids.contains($0) }) { // a deleted space's rows go with it
+            kept.hosts = kept.hosts.filter { ids.contains($0.key) }
+            kept.frames = kept.frames.filter { ids.contains($0.key) }
+        }
+        if kept.space != space { show(space, in: scroll, kept: kept) } else { kept.hosts[space]?.rootView = content }
         drag.scroll = scroll
+    }
+
+    private func show(_ space: UUID, in scroll: NSScrollView, kept: Kept) {
+        let clip = scroll.contentView
+        // The scroll keeps its offset across a switch, as far as the new rows
+        // allow — what the space slide's preview of the column expects.
+        let origin = clip.bounds.origin
+        if drag.active { drag.end() } // a row in the hand doesn't outlive its column
+        if let old = kept.space { kept.frames[old] = [drag.saved, drag.header, drag.seam, drag.slotFrame] }
+        if let f = kept.frames[space] { (drag.saved, drag.header, drag.seam, drag.slotFrame) = (f[0], f[1], f[2], f[3]) }
+        let host: ColumnHost<Content>
+        if let had = kept.hosts[space] { host = had; host.rootView = content } else { host = ColumnHost(rootView: content) }
+        host.translatesAutoresizingMaskIntoConstraints = false
+        scroll.documentView = host
+        NSLayoutConstraint.activate([
+            host.topAnchor.constraint(equalTo: clip.topAnchor),
+            host.leadingAnchor.constraint(equalTo: clip.leadingAnchor),
+            host.trailingAnchor.constraint(equalTo: clip.trailingAnchor),
+        ])
+        clip.scroll(to: origin)
+        scroll.reflectScrolledClipView(clip)
+        kept.hosts[space] = host
+        kept.space = space
     }
 }
 
