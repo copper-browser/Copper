@@ -227,11 +227,11 @@ enum SignIn {
         var owned: [(number: Int, target: Tab.FormTarget)] = []
         // Only frames whose forms script has seen a sign-in or code box: a page of ad frames costs nothing.
         for entry in await Tools.Frames.live(tab.web, where: \.signIn) {
-            guard let target = spot(entry.info),
-                  await Tools.Frames.isVisible(entry.info, in: tab.web),
-                  await has(target, otp: otp, in: tab) else { continue }
+            guard let target = spot(entry.info) else { continue }
             let matches = shared(for: target, account: account)
             guard otp ? matches.contains(where: \.hasTOTP) : !matches.isEmpty else { continue }
+            guard await Tools.Frames.isVisible(entry.info, in: tab.web),
+                  await has(target, otp: otp, in: tab) else { continue }
             owned.append((entry.number, target))
         }
         if owned.count > 1 {

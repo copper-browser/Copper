@@ -1426,7 +1426,7 @@ enum Ultrafast {
         var autofill = Set<String>()
         if let otpTarget = try? await SignIn.place([:], tab: tab, otp: true, account: nil),
            await tab.hasOTPField(at: otpTarget),
-           SignIn.shared(for: otpTarget).contains(where: \.hasTOTP) {
+           SignIn.shared(for: otpTarget).filter(\.hasTOTP).count == 1 {
             autofill.insert("SIGN_IN_OTP")
         }
         if Autofill.cards.contains(where: { Autofill.isAllowed($0.id) }),

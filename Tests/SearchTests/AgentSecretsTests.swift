@@ -766,6 +766,83 @@ struct AgentSecretsPageTests {
         let got = try await tab.web.evaluateJavaScript("window.__submitted") as? String
         #expect(got == code, "form must receive all 6 OTP digits in-process")
     }
+
+    @Test("SIGN_IN_OTP rejects postal-code / promo-code / coupon fields and scrubs embedded or split-span OTP echoes")
+    func signInOTPRejectsNonOTPAndScrubsEmbeddedSplitEchoes() async throws {
+        let srv = try LocalFixtureServer(routes: [
+            "/shipping": """
+            <!doctype html><html><body><form id="f">
+            <label>Postal code <input id="zip" name="postal_code" autocomplete="postal-code" type="text"></label>
+            <label>Promo code <input id="promo" name="promo_code" placeholder="Enter coupon code" type="text"></label>
+            <button type="submit">Continue</button>
+            </form></body></html>
+            """,
+            "/echo-otp": """
+            <!doctype html><html><body>
+            <form id="f">
+              <div id="digits">
+                <input id="d0" type="text" maxlength="1"><input id="d1" type="text" maxlength="1">
+                <input id="d2" type="text" maxlength="1"><input id="d3" type="text" maxlength="1">
+                <input id="d4" type="text" maxlength="1"><input id="d5" type="text" maxlength="1">
+              </div>
+              <button type="submit">Verify</button>
+            </form>
+            <div id="embed"></div>
+            <div id="split-echo"><span></span> <span></span> <span></span> <span></span> <span></span> <span></span></div>
+            <script>
+              const ins = [...document.querySelectorAll('#digits input')];
+              const sps = [...document.querySelectorAll('#split-echo span')];
+              function sync() {
+                const v = ins.map(i => i.value).join('');
+                document.getElementById('embed').textContent = 'x' + v + 'y';
+                for (let k = 0; k < 6; k++) sps[k].textContent = v[k] || '';
+              }
+              ins.forEach(i => i.addEventListener('input', sync));
+            </script>
+            </body></html>
+            """,
+        ])
+        defer { srv.stop() }
+        let origin = "http://127.0.0.1:\(srv.port)"
+        let bw = Bitwarden.shared
+        let prevState = bw.state, prevItems = bw.cachedItems, prevFolders = bw.cachedFolders
+        defer { bw.adoptExtension(state: prevState, items: prevItems, folders: prevFolders) }
+        let agentsFolder = Bitwarden.Folder(id: "f-agents", name: "Agents")
+        let sharedTOTP = Bitwarden.Item(
+            id: "bw-totp-strict", name: "Strict", folderId: "f-agents", username: "totp@example.test",
+            uris: [.init(uri: origin, match: 1)], hasTOTP: true, fields: []
+        )
+        bw.adoptExtension(state: .unlocked(email: nil, lastSync: Date()), items: [sharedTOTP], folders: [agentsFolder])
+
+        // 1. Postal-code and promo-code inputs MUST NOT trigger hasOTPField or SIGN_IN_OTP
+        let shipTab = try await openURLTab(URL(string: "\(origin)/shipping")!)
+        defer { shipTab.close() }
+        #expect(!(await shipTab.hasOTPField()), "postal_code / promo_code must not be classified as OTP fields")
+        let avShip = await U.availability(shipTab)
+        #expect(!avShip.autofill.contains("SIGN_IN_OTP"), "must not offer SIGN_IN_OTP on shipping/promo-code form")
+
+        // 2. Embedded echo ("x739284y") and split-span echo ("7 3 9 2 8 4") MUST be scrubbed in snapshots AND masked in screenshots
+        let echoTab = try await openURLTab(URL(string: "\(origin)/echo-otp")!)
+        defer { echoTab.close(); AgentSecrets.forget(tab: echoTab.id) }
+        let code = "739284"
+        let ok = await withCheckedContinuation { (c: CheckedContinuation<Bool, Never>) in
+            echoTab.fillOTP(code) { res in c.resume(returning: res) }
+        }
+        #expect(ok)
+        let snap = delivered(try await Tools.Page.snapshot(echoTab.web, selector: nil, interactive: false, limit: 600))
+        #expect(!snap.contains(code), "embedded OTP x\(code)y must be scrubbed from snapshot")
+        #expect(!snap.contains("7 3 9 2 8 4"), "split-span OTP echo must be scrubbed from snapshot")
+
+        let masked = await AgentSecrets.masking(echoTab, on: true)
+        #expect(masked >= 8, "6 boxes + embedded div + split-echo container must be masked, got \(masked)")
+        let vis = try await echoTab.web.evaluateJavaScript("""
+        ({ embed: getComputedStyle(document.getElementById('embed')).opacity,
+           split: getComputedStyle(document.getElementById('split-echo')).opacity })
+        """) as? [String: String]
+        #expect(vis?["embed"] == "0", "embedded OTP echo must be masked before screenshots")
+        #expect(vis?["split"] == "0", "split-span OTP echo must be masked before screenshots")
+        await AgentSecrets.masking(echoTab, on: false)
+    }
 }
 
 /// Minimal loopback HTTP server on an ephemeral port for real cross-origin
