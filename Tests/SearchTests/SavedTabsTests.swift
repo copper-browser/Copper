@@ -286,6 +286,21 @@ struct SavedCloseTests {
         #expect(CloudMerge.spaces(base: nil, local: doc, server: doc).tabs.filter(\.pinned).count == 2)
     }
 
+    @Test("A joining Mac's copy of the account's other pin never takes its place or its folder")
+    func joiningCopyKeepsTheAccountsExtra() {
+        let home = Space(name: "Home"), folder = UUID()
+        func pin(_ prefix: String, _ url: String, group: UUID? = nil) -> CloudDocs.KeptTab {
+            CloudDocs.KeptTab(key: "\(prefix)|pin|example.org|\(url)", space: home.id, url: url, title: "e", pinned: true, pin: "E", group: group)
+        }
+        let p = pin("f", "https://example.org/p"), filed = pin("f", "https://example.org/a", group: folder)
+        let server = CloudDocs.Spaces(spaces: [home], tabs: [p], extra: [filed])
+        // The joining copy's key sorts first (another first space), unfiled.
+        let local = CloudDocs.Spaces(spaces: [home], tabs: [pin("0", "https://example.org/p")], extra: [pin("0", "https://example.org/a")])
+        let merged = CloudMerge.spaces(base: nil, local: local, server: server)
+        #expect(merged.tabs.filter(\.pinned).map(\.key) == [p.key])
+        #expect(merged.extra == [filed])
+    }
+
     @Test("A launch keeps a pin written only in a row, once, and not the rows' copy of the pins")
     func strayPinsComeBack() {
         func entry(_ url: String, _ pin: String?) -> Session.Entry { Session.Entry(url: url, title: url, pin: pin) }
