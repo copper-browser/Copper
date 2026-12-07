@@ -109,6 +109,8 @@ struct AgentTelemetryTests {
             serverModel: "mx-v5",
             copperVersion: "1.0.132",
             siteHost: "https://alice:\(secretPassword)@GitHub.com:443/private/repo?otp=\(secretOTP)&token=ghp_abc#top",
+            siteArea: "",
+            lastOp: "SIGN_IN_OTP",
             durationMs: 510,
             stepDurationsMs: [150, 180, 180],
             outcome: .blocked,
@@ -120,9 +122,12 @@ struct AgentTelemetryTests {
         )
 
         #expect(event.siteHost == "github.com")
+        #expect(event.siteArea == "")
+        #expect(event.lastOp == "SIGN_IN_OTP")
         #expect(event.deviceClass == "macOS")
         #expect(event.blocked == true)
         #expect(event.blockedReason == .sms2FA)
+        #expect(event.failureKind == .sms2FA)
 
         let data = try JSONEncoder().encode(event)
         let json = String(decoding: data, as: UTF8.self)
@@ -132,6 +137,45 @@ struct AgentTelemetryTests {
         #expect(!json.contains("ghp_abc"))
         #expect(!json.contains("alice"))
         #expect(json.contains("\"siteHost\":\"github.com\""))
+    }
+
+    @Test func siteAreaScrubbingAndLastOpAndFailureKind() {
+        #expect(AgentTelemetry.sanitizeSiteArea("/") == "")
+        #expect(AgentTelemetry.sanitizeSiteArea("") == "")
+        #expect(AgentTelemetry.sanitizeSiteArea(nil) == "")
+        #expect(AgentTelemetry.sanitizeSiteArea("https://google.com/travel/flights/search?tfs=CBwQAh&curr=USD#top") == "/travel/flights")
+        #expect(AgentTelemetry.sanitizeSiteArea("https://amazon.com/dp/B09G9FPHY6/ref=sr_1_1?tag=abc") == "/dp/:id")
+        #expect(AgentTelemetry.sanitizeSiteArea("/orders/12345678/receipt") == "/orders/:id")
+        #expect(AgentTelemetry.sanitizeSiteArea("/users/alice@example.com/settings") == "/users/:id")
+        #expect(AgentTelemetry.sanitizeSiteArea("/items/550e8400-e29b-41d4-a716-446655440000/edit") == "/items/:id")
+        #expect(AgentTelemetry.sanitizeSiteArea("/tokens/abcdefabcdef/verify") == "/tokens/:id")
+        #expect(AgentTelemetry.sanitizeSiteArea("/docs/this-segment-is-way-longer-than-twenty-four-chars") == "/docs/:id")
+        #expect(AgentTelemetry.sanitizeSiteArea("/Pulls") == "/pulls")
+
+        #expect(AgentTelemetry.sanitizeOp("SIGN_IN_OTP; DROP TABLE") == "SIGN_IN_OTPDROPTABLE")
+        #expect(AgentTelemetry.sanitizeOp("browser_click") == "browser_click")
+
+        #expect(AgentTelemetry.categorizeFailureKind(outcome: .done, note: "", blockedReason: .none) == .none)
+        #expect(AgentTelemetry.categorizeFailureKind(outcome: .blocked, note: "Jev said BLOCKED after 4 scrolls that found nothing more", blockedReason: .modelBlocked) == .scrollLoop)
+        #expect(AgentTelemetry.categorizeFailureKind(outcome: .blocked, note: "Three actions in a row changed nothing", blockedReason: .stuckNoChange) == .repeatNoop)
+        #expect(AgentTelemetry.categorizeFailureKind(outcome: .blocked, note: "Every control Jev chose had something drawn over it (modal)", blockedReason: .stuckNoChange) == .targetCovered)
+        #expect(AgentTelemetry.categorizeFailureKind(outcome: .budget, note: "Stopped at the 30-action cap", blockedReason: .none) == .stepCap)
+        #expect(AgentTelemetry.categorizeFailureKind(outcome: .blocked, status: "unsure", note: "Jev stayed under 80% after a second look", blockedReason: .modelBlocked) == .unsure)
+        #expect(AgentTelemetry.categorizeFailureKind(outcome: .error, note: "Request timed out after 30s", blockedReason: .none) == .timeout)
+        #expect(AgentTelemetry.categorizeFailureKind(outcome: .error, note: "HTTP 502 Bad Gateway", blockedReason: .none) == .httpError)
+        #expect(AgentTelemetry.categorizeFailureKind(outcome: .blocked, note: "Cloudflare captcha", blockedReason: .captcha) == .captcha)
+        #expect(AgentTelemetry.categorizeFailureKind(outcome: .blocked, note: "Enter SMS 2FA code", blockedReason: .sms2FA) == .sms2FA)
+        #expect(AgentTelemetry.categorizeFailureKind(outcome: .blocked, note: "Touch ID passkey", blockedReason: .passkey) == .passkey)
+        #expect(AgentTelemetry.categorizeFailureKind(outcome: .blocked, note: "wire transfer safety wall", blockedReason: .safetyWall) == .safetyWall)
+    }
+
+    @Test func legacyEventJSONDecodesWithoutRichFields() throws {
+        let legacyJSON = #"{"blocked":false,"blockedReason":"none","clientModel":"mx-latest","copperVersion":"1.0.134","deviceClass":"macOS","durationMs":320,"meanStepMs":160,"mode":"mx","outcome":"done","p95StepMs":180,"parentTakeover":false,"serverModel":"mx-v6","siteHost":"github.com","stepCount":2,"ts":"2026-12-07T20:00:00Z"}"#
+        let decoded = try JSONDecoder().decode(AgentTelemetry.Event.self, from: Data(legacyJSON.utf8))
+        #expect(decoded.siteHost == "github.com")
+        #expect(decoded.siteArea == "")
+        #expect(decoded.lastOp == "")
+        #expect(decoded.failureKind == .none)
     }
 
     @Test func blockedReasonCategorization() {
@@ -169,22 +213,22 @@ struct AgentTelemetryTests {
 
         // 1. MX handoff finishes blocked on tabA
         tracker.recordHandoff(
-            tabID: tabA, siteHost: "https://github.com/login", endpoint: keys.jevEndpoint,
+            tabID: tabA, siteHost: "https://github.com/login", siteArea: "/login/oauth", lastOp: "SIGN_IN_OTP", endpoint: keys.jevEndpoint,
             clientModel: "mx-latest", serverModel: "mx-v5",
             durationMs: 600, stepDurationsMs: [200, 400], stepCount: 2,
             status: "blocked", note: "SMS 2FA required", at: t0
         )
 
         // 2. Parent immediately takes over on tabA within 30s (3 contiguous direct steps)
-        tracker.recordDirectTool(name: "browser_snapshot", tabID: tabA, siteHost: "github.com", durationMs: 80, succeeded: true, at: t0.addingTimeInterval(4))
-        tracker.recordDirectTool(name: "browser_type", tabID: tabA, siteHost: "github.com", durationMs: 120, succeeded: true, at: t0.addingTimeInterval(8))
-        tracker.recordDirectTool(name: "browser_click", tabID: tabA, siteHost: "github.com", durationMs: 140, succeeded: true, at: t0.addingTimeInterval(12))
+        tracker.recordDirectTool(name: "browser_snapshot", tabID: tabA, siteHost: "github.com", siteArea: "/login/oauth", durationMs: 80, succeeded: true, at: t0.addingTimeInterval(4))
+        tracker.recordDirectTool(name: "browser_type", tabID: tabA, siteHost: "github.com", siteArea: "/login/oauth", durationMs: 120, succeeded: true, at: t0.addingTimeInterval(8))
+        tracker.recordDirectTool(name: "browser_click", tabID: tabA, siteHost: "github.com", siteArea: "/login/oauth", durationMs: 140, succeeded: true, at: t0.addingTimeInterval(12))
 
         // 3. Switch to tabB -> flushes tabA's takeover episode; tabB has NO takeover
-        tracker.recordDirectTool(name: "browser_click", tabID: tabB, siteHost: "example.com", durationMs: 90, succeeded: true, at: t0.addingTimeInterval(15))
+        tracker.recordDirectTool(name: "browser_click", tabID: tabB, siteHost: "example.com", siteArea: "/orders/98765/view", durationMs: 90, succeeded: true, at: t0.addingTimeInterval(15))
 
         // 4. Idle gap > 30s on tabB -> starts a new non-takeover episode
-        tracker.recordDirectTool(name: "browser_click", tabID: tabB, siteHost: "example.com", durationMs: 110, succeeded: false, at: t0.addingTimeInterval(60))
+        tracker.recordDirectTool(name: "browser_click", tabID: tabB, siteHost: "example.com", siteArea: "/orders/98765/view", durationMs: 110, succeeded: false, errorNote: "Request timed out", at: t0.addingTimeInterval(60))
         tracker.flush(at: t0.addingTimeInterval(95))
 
         let events = AgentTelemetry.loadEvents(from: file)
@@ -195,6 +239,9 @@ struct AgentTelemetryTests {
         #expect(events[0].mode == .mx)
         #expect(events[0].blocked == true)
         #expect(events[0].blockedReason == .sms2FA)
+        #expect(events[0].failureKind == .sms2FA)
+        #expect(events[0].siteArea == "/login/oauth")
+        #expect(events[0].lastOp == "SIGN_IN_OTP")
         #expect(events[0].parentTakeover == false)
 
         #expect(events[1].mode == .direct)
@@ -202,23 +249,27 @@ struct AgentTelemetryTests {
         #expect(events[1].parentTakeover == true)
         #expect(events[1].outcome == .ok)
         #expect(events[1].siteHost == "github.com")
+        #expect(events[1].siteArea == "/login/oauth")
+        #expect(events[1].lastOp == "browser_click")
 
         #expect(events[2].mode == .direct)
         #expect(events[2].stepCount == 1)
         #expect(events[2].parentTakeover == false)
         #expect(events[2].siteHost == "example.com")
+        #expect(events[2].siteArea == "/orders/:id")
 
         #expect(events[3].mode == .direct)
         #expect(events[3].outcome == .error)
+        #expect(events[3].failureKind == .timeout)
         #expect(events[3].parentTakeover == false)
     }
 
     @Test func summaryAggregationTableAndRotationCap() {
         let events = [
-            AgentTelemetry.makeEvent(mode: .mx, clientModel: "mx-latest", serverModel: "mx-v5", siteHost: "a.com", durationMs: 400, stepDurationsMs: [100, 150], outcome: .done),
-            AgentTelemetry.makeEvent(mode: .mx, clientModel: "mx-latest", serverModel: "mx-v5", siteHost: "b.com", durationMs: 800, stepDurationsMs: [200, 300], outcome: .blocked, blockedReason: .captcha),
-            AgentTelemetry.makeEvent(mode: .jevTurbo, clientModel: "jev-turbo", serverModel: "jev-turbo", siteHost: "a.com", durationMs: 1200, stepDurationsMs: [300, 400], outcome: .done),
-            AgentTelemetry.makeEvent(mode: .direct, clientModel: "direct", serverModel: "direct", siteHost: "b.com", durationMs: 2500, stepDurationsMs: [500, 600], outcome: .ok, parentTakeover: true),
+            AgentTelemetry.makeEvent(mode: .mx, clientModel: "mx-latest", serverModel: "mx-v6", siteHost: "a.com", siteArea: "/travel/flights", lastOp: "DONE", durationMs: 400, stepDurationsMs: [100, 150], outcome: .done),
+            AgentTelemetry.makeEvent(mode: .mx, clientModel: "mx-latest", serverModel: "mx-v6", siteHost: "b.com", siteArea: "/orders/12345", lastOp: "CLICK", durationMs: 800, stepDurationsMs: [200, 300], outcome: .blocked, blockedReason: .captcha, failureKind: .captcha),
+            AgentTelemetry.makeEvent(mode: .jevTurbo, clientModel: "jev-turbo", serverModel: "jev-turbo", siteHost: "a.com", siteArea: "/travel/flights", lastOp: "CLICK", durationMs: 1200, stepDurationsMs: [300, 400], outcome: .done),
+            AgentTelemetry.makeEvent(mode: .direct, clientModel: "direct", serverModel: "direct", siteHost: "b.com", siteArea: "/orders/99999", lastOp: "browser_click", durationMs: 2500, stepDurationsMs: [500, 600], outcome: .ok, parentTakeover: true),
         ]
         let summary = AgentTelemetry.summarize(events)
         #expect(summary.total == 4)
@@ -228,12 +279,21 @@ struct AgentTelemetryTests {
         #expect(summary.byMode["jev-turbo"]?.runs == 1)
         #expect(summary.byMode["jev-turbo"]?.completionRate == 1.0)
         #expect(summary.byMode["direct"]?.parentTakeoverRate == 1.0)
-        #expect(summary.byModel["mx-v5"]?.runs == 2)
+        #expect(summary.byModel["mx-v6"]?.runs == 2)
+        #expect(summary.bySiteArea.count == 2)
+        #expect(summary.bySiteArea.first(where: { $0.siteHost == "a.com" })?.siteArea == "/travel/flights")
+        #expect(summary.bySiteArea.first(where: { $0.siteHost == "b.com" })?.siteArea == "/orders/:id")
+        #expect(summary.bySiteArea.first(where: { $0.siteHost == "b.com" })?.topFailure == "captcha")
 
         let table = AgentTelemetry.formatTable(summary)
         #expect(table.contains("direct"))
         #expect(table.contains("jev-turbo"))
         #expect(table.contains("mx"))
+        #expect(table.contains("By Model"))
+        #expect(table.contains("Top Sites & Areas (Success / Failure / Blocked)"))
+        #expect(table.contains("/travel/flights"))
+        #expect(table.contains("/orders/:id"))
+        #expect(table.contains("captcha"))
 
         // Verify local file rotation cap keeps valid JSONL within maxBytes
         let file = tempFile("capped.jsonl")
