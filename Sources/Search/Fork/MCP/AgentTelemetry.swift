@@ -176,10 +176,52 @@ enum AgentTelemetry {
         return String(String(raw.trimmingCharacters(in: .whitespacesAndNewlines).unicodeScalars.filter { allowed.contains($0) }).prefix(maxLength))
     }
 
-    /// Coarse, privacy-scrubbed URL path area (max 2 segments, lowercase).
-    /// Strips query/fragment/userinfo; replaces any segment containing digits,
-    /// UUIDs/hex hashes, `@`, `%` escapes, non-slug chars, or length > 24 with `:id`.
-    /// Returns "" for root `/`, empty input, or non-path inputs.
+    /// Generic structural URL path segments safe to retain in `siteArea`.
+    /// Anything outside this allow-list (usernames, person slugs like `/in/jane-doe`,
+    /// private repo/org names, order IDs, tokens) becomes `:id`.
+    private static let safeAreaWords: Set<String> = [
+        "about", "account", "accounts", "actions", "activity", "admin", "ads",
+        "analytics", "api", "app", "apps", "archive", "articles", "auth",
+        "bag", "billing", "blog", "boards", "book", "booking", "bookings", "browse", "buy",
+        "calendar", "cart", "catalog", "categories", "category", "channels", "chat", "checkout",
+        "client", "collections", "comments", "commit", "commits", "community", "company", "compare",
+        "compose", "config", "confirm", "contact", "contacts", "create",
+        "dashboard", "data", "deals", "detail", "details", "directory", "discover", "discussions",
+        "doc", "docs", "document", "documents", "download", "downloads", "dp", "drive",
+        "edit", "email", "emails", "events", "explore",
+        "feed", "file", "files", "filter", "flights", "folder", "folders", "form", "forms", "forum",
+        "gp", "group", "groups",
+        "help", "history", "home", "hotels",
+        "images", "in", "inbox", "index", "info", "insights", "install", "integrations",
+        "inventory", "invite", "invoice", "invoices", "issue", "issues", "item", "items",
+        "jobs", "join", "kids",
+        "learn", "library", "list", "lists", "live", "locations", "login", "logout",
+        "mail", "main", "main_page", "manage", "map", "maps", "market", "marketplace", "media",
+        "member", "members", "men", "menu", "message", "messages", "metrics", "models", "music",
+        "new", "newest", "news", "notes", "notifications",
+        "oauth", "offers", "order", "orders", "org", "orgs", "overview",
+        "page", "pages", "pay", "payment", "payments", "people", "permissions", "photos",
+        "plan", "plans", "play", "playlist", "policies", "policy", "post", "posts", "preferences",
+        "pricing", "privacy", "product", "products", "profile", "profiles", "project", "projects",
+        "public", "pull", "pulls", "purchase", "purchases",
+        "questions", "quote", "quotes",
+        "read", "register", "releases", "repo", "repos", "repositories", "report", "reports",
+        "request", "requests", "reset", "resources", "results", "review", "reviews", "runs",
+        "s", "sale", "saved", "schedule", "search", "security", "select", "send", "sent",
+        "service", "services", "sessions", "setting", "settings", "share", "shared", "shipping",
+        "shop", "shopping", "sign-in", "sign-up", "signin", "signup", "spaces", "sr", "sso",
+        "start", "status", "store", "stories", "subscribe", "subscriptions", "summary", "support",
+        "tab", "tabs", "tag", "tags", "task", "tasks", "team", "teams", "templates", "terms",
+        "thread", "threads", "tickets", "timeline", "tools", "top", "topics", "tracking", "travel",
+        "trending", "trips", "u", "upload", "usage", "user", "users",
+        "verify", "video", "videos", "view",
+        "wallet", "watch", "wiki", "wishlist", "women", "work", "workflows", "workspace", "workspaces",
+    ]
+
+    /// Coarse, strictly anonymized URL path area (max 2 segments, lowercase).
+    /// Strips query/fragment/userinfo; only keeps generic structural route words
+    /// from `safeAreaWords` and replaces everything else (usernames, person slugs,
+    /// repo names, IDs, tokens) with `:id`. Returns "" for root `/` or empty input.
     static func sanitizeSiteArea(_ raw: String?) -> String {
         guard var s = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !s.isEmpty else { return "" }
         if s.contains("://") {
@@ -193,27 +235,11 @@ enum AgentTelemetry {
         }
         let rawSegments = s.split(separator: "/", omittingEmptySubsequences: true)
         guard !rawSegments.isEmpty else { return "" }
-        let safeChars = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyz-_")
         let scrubbed: [String] = rawSegments.prefix(2).map { seg in
             let lower = seg.lowercased()
-            let hasSensitive = lower.count > 24
-                || lower.contains("@")
-                || lower.contains("%")
-                || lower.contains(".")
-                || lower.unicodeScalars.contains { !safeChars.contains($0) }
-                || isLikelyTokenOrHash(lower)
-            return hasSensitive ? ":id" : lower
+            return safeAreaWords.contains(lower) ? lower : ":id"
         }
         return "/" + scrubbed.joined(separator: "/")
-    }
-
-    private static func isLikelyTokenOrHash(_ lower: String) -> Bool {
-        // Pure hex-looking slugs >= 8 chars or mixed base64/uuid-like tokens (e.g. "abcdefab", "ab-cd-ef-ab").
-        let stripped = lower.replacingOccurrences(of: "-", with: "").replacingOccurrences(of: "_", with: "")
-        if stripped.isEmpty { return true }
-        let hex = CharacterSet(charactersIn: "abcdef")
-        if stripped.count >= 8 && stripped.unicodeScalars.allSatisfy({ hex.contains($0) }) { return true }
-        return false
     }
 
     static func sanitizeOp(_ raw: String?) -> String {

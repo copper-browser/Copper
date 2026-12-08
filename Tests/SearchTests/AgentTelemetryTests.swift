@@ -148,7 +148,9 @@ struct AgentTelemetryTests {
         #expect(AgentTelemetry.sanitizeSiteArea("/orders/12345678/receipt") == "/orders/:id")
         #expect(AgentTelemetry.sanitizeSiteArea("/users/alice@example.com/settings") == "/users/:id")
         #expect(AgentTelemetry.sanitizeSiteArea("/items/550e8400-e29b-41d4-a716-446655440000/edit") == "/items/:id")
-        #expect(AgentTelemetry.sanitizeSiteArea("/tokens/abcdefabcdef/verify") == "/tokens/:id")
+        #expect(AgentTelemetry.sanitizeSiteArea("/tokens/abcdefabcdef/verify") == "/:id/:id")
+        #expect(AgentTelemetry.sanitizeSiteArea("/in/janedoe") == "/in/:id")
+        #expect(AgentTelemetry.sanitizeSiteArea("/acme-corp/secret-repo/pulls") == "/:id/:id")
         #expect(AgentTelemetry.sanitizeSiteArea("/docs/this-segment-is-way-longer-than-twenty-four-chars") == "/docs/:id")
         #expect(AgentTelemetry.sanitizeSiteArea("/Pulls") == "/pulls")
 
