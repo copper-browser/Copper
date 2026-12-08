@@ -456,8 +456,8 @@ struct URLSessionGateTransport: GateTransport {
     /// Its own ephemeral session: no cookies, no cache, nothing of the browser's.
     static let session: URLSession = {
         let config = URLSessionConfiguration.ephemeral
-        config.timeoutIntervalForRequest = 8
-        config.timeoutIntervalForResource = 10
+        config.timeoutIntervalForRequest = 60
+        config.timeoutIntervalForResource = 65
         config.httpCookieStorage = nil
         config.urlCache = nil
         config.waitsForConnectivity = false
@@ -473,7 +473,7 @@ struct URLSessionGateTransport: GateTransport {
 
 enum GateRetry {
     /// The whole solve's budget: credentials, the request and its one retry.
-    static let budget: TimeInterval = 8
+    static let budget: TimeInterval = 55
 
     /// `request` through `transport` before `deadline`, tried again once
     /// when the first try got no answer at all; an answer — a 400 as much as
@@ -940,7 +940,10 @@ final class GateSolver: ObservableObject {
             // after it is ticked, and its frame has to be heard from before
             // anything can be measured inside it. Look again a few times,
             // bounded, rather than give up on a page that clearly has a check.
-            for _ in 0..<6 {
+            // A slow page can take several seconds to paint the grid once the
+            // box is ticked, and a model that answers in tens of seconds does
+            // not change that; wait for the board rather than race it.
+            for _ in 0..<20 {
                 try? await Task.sleep(nanoseconds: 800_000_000)
                 if let found = await page.board() { board = found; break }
             }

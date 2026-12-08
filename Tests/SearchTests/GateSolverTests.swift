@@ -592,13 +592,26 @@ private func settings(_ mode: GateSolverMode, click: GateSolverClick, minConfide
     #expect(solver.waiting(page.id) == [0, 4])
 }
 
+@MainActor @Test func gateSolverWaitsLongerThanAStudentWouldNeed() async {
+    // A model that answers in tens of seconds and a slow page both make the
+    // board arrive late; the look window has to outlast them.
+    let wire = Wire([])
+    let solver = GateSolver(client: client(wire), settings: { settings(.auto) })
+    let page = Board()
+    page.shown = nil
+    page.boxed = true
+    page.drawsAfter = 12
+    #expect(await solver.run(page, trigger: .load) == .highlighted([0, 4]))
+    #expect(page.events.filter { $0 == "look" }.count == 13)
+}
+
 @MainActor @Test func gateSolverOnAHotkeyPressDoesNotTickTheBox() async {
     let wire = Wire([])
     let solver = GateSolver(client: client(wire), settings: { settings(.hotkey) })
     let page = Board()
     page.shown = nil
     page.boxed = true
-    page.drawsAfter = 99 // still closed: the person ticks it themselves
+    page.drawsAfter = 99 // past the 20 looks: never drawn on its own
     // The person ticks the box themselves, then presses the key.
     #expect(await solver.run(page, trigger: .hotkey) == .noBoard)
     #expect(page.opens == 0)
