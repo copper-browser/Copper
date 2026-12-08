@@ -30,7 +30,7 @@ struct AgentTelemetryTests {
         keys.agentTelemetryEnabled = false
 
         let tracker = AgentTelemetry.Tracker(
-            isEnabled: { keys.agentTelemetryEnabled },
+            isEnabled: { keys.agentTelemetryEnabled ?? false },
             keys: { keys },
             fileURL: file,
             sender: { _, _, _ in sentCount += 1 },
@@ -202,7 +202,7 @@ struct AgentTelemetryTests {
         keys.agentTelemetryEnabled = true
 
         let tracker = AgentTelemetry.Tracker(
-            isEnabled: { keys.agentTelemetryEnabled },
+            isEnabled: { keys.agentTelemetryEnabled ?? false },
             keys: { keys },
             fileURL: file,
             sender: { event, url, _ in sent.append((event, url)) },
