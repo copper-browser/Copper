@@ -251,7 +251,7 @@ enum SettingsIndex {
         Binding(get: { Agent.shared.config.coverage }, set: { Agent.shared.config.coverage = $0 })
     }
     private static let agentTelemetry: (Browser) -> Binding<Bool> = { _ in
-        Binding(get: { Intelligence.shared.keys.agentTelemetryEnabled }, set: { Intelligence.shared.keys.agentTelemetryEnabled = $0 })
+        Binding(get: { Intelligence.shared.agentTelemetryEnabled }, set: { Intelligence.shared.agentTelemetryEnabled = $0 })
     }
 
     private static let agents: [SettingsEntry] = [

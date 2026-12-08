@@ -551,8 +551,8 @@ private struct AgentsServerSection: View {
             }
             .settingsAnchor("agents.announce")
             Rule()
-            Line("Agent Telemetry", "Record agent speed, completion and blocks (direct, Jev Turbo, MX) locally and send when an endpoint is set. Hostnames only — never URLs, page text or secrets.") {
-                Switch(on: $brain.keys.agentTelemetryEnabled)
+            Line("Agent Telemetry", "On by default when connected to Copper Cloud. Records anonymized agent speed, site area, and blocks (direct, Jev Turbo, MX) — never queries, page text, or secrets.") {
+                Switch(on: $brain.agentTelemetryEnabled)
             }
             .settingsAnchor("agents.telemetry")
             SettingsAdvanced("agents.server.more", holds: ["agents.port", "agents.token"]) { // Fork (settings-merge)

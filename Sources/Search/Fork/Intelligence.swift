@@ -83,8 +83,9 @@ final class Intelligence: ObservableObject {
         var jevVision = "auto"
         /// Jev mode's Fast mode: Strategy.shipped (on) or the classic loop.
         var jevFast = true
-        /// Opt-in agent telemetry (direct vs Jev Turbo vs MX); off by default.
-        var agentTelemetryEnabled = false
+        /// Agent telemetry preference: nil means automatic (on whenever connected
+        /// to Copper Cloud, off otherwise); explicit true/false overrides.
+        var agentTelemetryEnabled: Bool? = nil
         /// Optional collector URL; nil derives `/v1/telemetry` from `jevEndpoint` when on `/v1/systemone`.
         var telemetryEndpoint: String? = nil
 
@@ -121,7 +122,7 @@ final class Intelligence: ObservableObject {
             textModel = try c.decodeIfPresent(String.self, forKey: .textModel) ?? fresh.textModel
             jevVision = try c.decodeIfPresent(String.self, forKey: .jevVision) ?? fresh.jevVision
             jevFast = try c.decodeIfPresent(Bool.self, forKey: .jevFast) ?? fresh.jevFast
-            agentTelemetryEnabled = try c.decodeIfPresent(Bool.self, forKey: .agentTelemetryEnabled) ?? fresh.agentTelemetryEnabled
+            agentTelemetryEnabled = try c.decodeIfPresent(Bool.self, forKey: .agentTelemetryEnabled)
             telemetryEndpoint = try c.decodeIfPresent(String.self, forKey: .telemetryEndpoint)
             migrateModelNames()
         }
@@ -220,6 +221,22 @@ final class Intelligence: ObservableObject {
     /// Where each key and address comes from: local, cloud, or none/default;
     /// and `lane`: cloud or local.
     var sources: [String: String] { Intelligence.merge(local: keys, cloud: cloud).sources }
+
+    /// Effective Agent Telemetry state: explicit local choice when set, else
+    /// ON whenever connected to Copper Cloud (linked/signed in or cloud
+    /// intelligence present), OFF otherwise.
+    var agentTelemetryEnabled: Bool {
+        get { Intelligence.resolveAgentTelemetry(explicit: keys.agentTelemetryEnabled, cloudConnected: isCloudConnected) }
+        set { keys.agentTelemetryEnabled = newValue }
+    }
+
+    var isCloudConnected: Bool {
+        cloud != nil || Cloud.shared.isSignedIn || Cloud.shared.isLinked
+    }
+
+    nonisolated static func resolveAgentTelemetry(explicit: Bool?, cloudConnected: Bool) -> Bool {
+        explicit ?? cloudConnected
+    }
 
     /// True while `reload()` assigns what it read: that is the file, and
     /// writing it straight back would only race whoever just wrote it.
@@ -349,7 +366,7 @@ final class Intelligence: ObservableObject {
         let effective = self.effective
         var out: [String: Any] = ["jevReady": jevReady, "routerReady": routerReady, "routerURL": effective.routerURL,
          "routerModel": keys.routerModel, "jevModel": effective.jevModel, "jevVision": keys.jevVision, "jevFast": keys.jevFast,
-         "agentTelemetryEnabled": keys.agentTelemetryEnabled,
+         "agentTelemetryEnabled": agentTelemetryEnabled,
          "telemetryEndpoint": AgentTelemetry.resolvedEndpoint(keys: effective)?.absoluteString ?? "",
          "lane": effective.lane.rawValue, "laneSource": laneSource, "localLane": keys.lane.rawValue,
          "tier": tier.rawValue, "model": modelName,
