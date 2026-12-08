@@ -530,7 +530,7 @@ enum AgentTelemetry {
             sender: ((Event, URL, String) -> Void)? = AgentTelemetry.postAsync,
             scheduleIdleFlush: Bool = true
         ) {
-            self.isEnabledProvider = isEnabled ?? { Intelligence.shared.keys.agentTelemetryEnabled }
+            self.isEnabledProvider = isEnabled ?? { Intelligence.shared.agentTelemetryEnabled }
             self.keysProvider = keys ?? { Intelligence.shared.effective }
             self.fileURL = fileURL ?? AgentTelemetry.defaultFileURL
             self.sender = sender

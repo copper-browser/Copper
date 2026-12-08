@@ -30,7 +30,7 @@ struct AgentTelemetryTests {
         keys.agentTelemetryEnabled = false
 
         let tracker = AgentTelemetry.Tracker(
-            isEnabled: { keys.agentTelemetryEnabled },
+            isEnabled: { keys.agentTelemetryEnabled ?? false },
             keys: { keys },
             fileURL: file,
             sender: { _, _, _ in sentCount += 1 },
@@ -202,7 +202,7 @@ struct AgentTelemetryTests {
         keys.agentTelemetryEnabled = true
 
         let tracker = AgentTelemetry.Tracker(
-            isEnabled: { keys.agentTelemetryEnabled },
+            isEnabled: { keys.agentTelemetryEnabled ?? false },
             keys: { keys },
             fileURL: file,
             sender: { event, url, _ in sent.append((event, url)) },
@@ -311,12 +311,16 @@ struct AgentTelemetryTests {
     }
 
     @Test func settingsDefaultsAndIndexSearchable() throws {
-        // Legacy JSON without agentTelemetryEnabled decodes cleanly as false
+        // Legacy JSON without agentTelemetryEnabled decodes cleanly as nil (auto: on when cloud-connected, off otherwise)
         let legacy = Data(#"{"jevModel":"mx-latest"}"#.utf8)
         let decoded = try JSONDecoder().decode(Intelligence.Keys.self, from: legacy)
-        #expect(decoded.agentTelemetryEnabled == false)
+        #expect(decoded.agentTelemetryEnabled == nil)
         #expect(decoded.telemetryEndpoint == nil)
         #expect(decoded.jevModel == "mx-latest")
+        #expect(Intelligence.resolveAgentTelemetry(explicit: nil, cloudConnected: true) == true)
+        #expect(Intelligence.resolveAgentTelemetry(explicit: nil, cloudConnected: false) == false)
+        #expect(Intelligence.resolveAgentTelemetry(explicit: false, cloudConnected: true) == false)
+        #expect(Intelligence.resolveAgentTelemetry(explicit: true, cloudConnected: false) == true)
 
         // SettingsIndex exposes Agent Telemetry for Settings search
         let entry = SettingsIndex.entries.first { $0.anchor == "agents.telemetry" }
