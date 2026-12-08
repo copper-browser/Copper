@@ -32,6 +32,8 @@ enum GateDetect {
         var title = ""
         var text = ""
         var frames: [Frame] = []
+        /// Boards painted into one element (a canvas), biggest first.
+        var boards: [CGRect] = []
         var tiles: [CGRect] = []
         var lines: [CGRect] = []
         var controls: [CGRect] = []
@@ -48,6 +50,8 @@ enum GateDetect {
             var scan = Scan()
             scan.title = said["title"] as? String ?? ""
             scan.text = said["text"] as? String ?? ""
+            scan.boards = (said["boards"] as? [[String: Any]] ?? []).compactMap { rect($0) }
+                .sorted { $0.width * $0.height > $1.width * $1.height }
             scan.frames = (said["frames"] as? [[String: Any]] ?? []).compactMap { frame in
                 guard let src = frame["src"] as? String, !src.isEmpty else { return nil }
                 return Frame(src: src, rect: rect(frame["rect"]))
@@ -259,7 +263,7 @@ enum GateDetect {
           if (list[i].shadowRoot) walk(list[i].shadowRoot);
         }
       })(document);
-      var frames = [], tiles = [], lines = [], controls = [], seen = {};
+      var frames = [], tiles = [], lines = [], controls = [], boards = [], seen = {};
       for (var i = 0; i < all.length; i++) {
         var el = all[i], tag = el.tagName;
         if (tag === 'IFRAME' || tag === 'FRAME') {
@@ -269,6 +273,13 @@ enum GateDetect {
         }
         var r = el.getBoundingClientRect();
         if (r.width < 8 || r.height < 8 || r.right <= 0 || r.bottom <= 0 || r.left >= W || r.top >= H) continue;
+        // A board painted into one element: the vendors draw the whole grid
+        // into a canvas, so there are no tile elements to measure.
+        if (boards.length < 8 && (tag === 'CANVAS' || tag === 'IMG' || tag === 'SVG')
+            && r.width >= 120 && r.height >= 120 && r.width * r.height >= 20000) {
+          var b = shown(el, 100);
+          if (b && b.w * b.h >= 20000) boards.push(b);
+        }
         var control = tag === 'BUTTON' || (tag === 'INPUT' && /^(submit|button|image)$/i.test(el.type || '')) || el.getAttribute('role') === 'button';
         var side = Math.max(r.width, r.height);
         if (tiles.length < 400 && side >= 30 && side <= 220 && Math.abs(r.width - r.height) <= side * 0.12) {
@@ -289,7 +300,7 @@ enum GateDetect {
         }
       }
       var text = document.body ? String(document.body.innerText || '') : '';
-      return { title: String(document.title || ''), text: text.slice(0, 1600), frames: frames, tiles: tiles, lines: lines, controls: controls };
+      return { title: String(document.title || ''), text: text.slice(0, 1600), frames: frames, tiles: tiles, lines: lines, controls: controls, boards: boards };
     })()
     """#
 }

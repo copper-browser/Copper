@@ -1278,6 +1278,8 @@ struct ForkCommands: Commands {
         // The Groups menu lives in GroupsUI.swift; it rides here because
         // App.swift's .commands builder is at its cap of ten.
         GroupCommands(browser: browser)
+        // Fork (gate-solver): View › Check Solver and Solve Check (Fork/MCP/GateSolverUI.swift).
+        GateSolverCommands(browser: browser)
         // Fork (ardia: automation): Window › Task Manager (Fork/TaskManager.swift).
         CommandGroup(before: .windowList) {
             Button("Task Manager") { TaskManager.shared.show() }

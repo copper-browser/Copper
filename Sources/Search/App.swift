@@ -392,6 +392,7 @@ struct ContentView: View {
         VStack(spacing: 8) {
             clearTabsToast
             TidyToast(browser: browser) // Fork (tidy): Tidied N tabs · Undo (Fork/Tidy.swift)
+            GateSolverToast(browser: browser) // Fork (gate-solver): the check solver's one line (Fork/MCP/GateSolverUI.swift)
             announcement
             HandoffSlot(browser: browser) // Fork (agent-handoff): an agent handing a step to you (Fork/MCP/Handoff.swift)
             CaptureSlot(browser: browser, desk: browser.capture) // Fork (page-capture): asks, a refusal to undo, macOS's own "no" (Fork/Capture/CaptureBar.swift)
@@ -839,6 +840,9 @@ struct ContentView: View {
 
         // Fork (ardia-shortcuts): a Settings › Shortcuts row recording keys hears them first.
         if Shortcuts.shared.take(event) { return true }
+
+        // Fork (gate-solver): the check solver's key, when it is on (Fork/MCP/GateSolverUI.swift).
+        if GateSolverKeys.take(event, in: browser) { return true }
 
         // Fork (voice): Escape cancels a dictation before anything else hears
         // it, and ⌃⇧D is the agent pane's while it is open (Fork/Voice/VoiceKeys.swift).
