@@ -133,8 +133,7 @@ final class CloudIntents {
                 let me = CloudIntents.shared
                 me.saving = false
                 let saved = File(keys: Array(me.keys.keys).sorted(), folders: Array(me.folders.keys), confirmed: me.confirmed != nil)
-                guard let data = try? JSONEncoder().encode(saved) else { return }
-                try? data.write(to: CloudIntents.file, options: .atomic)
+                Store.writeJSON(saved, to: CloudIntents.file)
             }
         }
     }

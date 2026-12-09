@@ -7,6 +7,9 @@ import Foundation
 enum SessionGuard {
     private static let lock = NSLock()
     private static var restored = false
+    /// Cached tab count per session file path so repeated writes skip re-reading
+    /// and JSON-parsing the entire session file on disk.
+    private static var lastCounts: [String: (count: Int, mtime: Date?)] = [:]
 
     /// A restore is beginning. Empty shapes are unsafe until the complete
     /// restore path has returned, because WebKit can ask for a save while the
@@ -14,6 +17,7 @@ enum SessionGuard {
     static func beginRestore() {
         lock.lock()
         restored = false
+        lastCounts.removeAll()
         lock.unlock()
     }
 
@@ -29,7 +33,12 @@ enum SessionGuard {
     static func resetForTesting(restored: Bool = false) {
         lock.lock()
         self.restored = restored
+        lastCounts.removeAll()
         lock.unlock()
+    }
+
+    private static func mtime(of file: URL) -> Date? {
+        (try? FileManager.default.attributesOfItem(atPath: file.path))?[.modificationDate] as? Date
     }
 
     /// Encode first, then call this once for the actual write. The lock covers
@@ -40,7 +49,14 @@ enum SessionGuard {
         lock.lock()
         defer { lock.unlock() }
 
-        let oldCount = tabCount(in: file) ?? 0
+        let key = file.path
+        let currentMtime = mtime(of: file)
+        let oldCount: Int
+        if let cached = lastCounts[key], cached.mtime == currentMtime, currentMtime != nil {
+            oldCount = cached.count
+        } else {
+            oldCount = tabCount(in: file) ?? 0
+        }
         if newTabCount == 0, oldCount > 0, !restored {
             NSLog("Copper: refused empty session write before restore completed (session has %d tabs)", oldCount)
             return false
@@ -63,6 +79,7 @@ enum SessionGuard {
             // Data.write(.atomic) writes a sibling temporary and renames it,
             // so a crash cannot leave a truncated session.json.
             try data.write(to: file, options: .atomic)
+            lastCounts[key] = (newTabCount, mtime(of: file))
             return true
         } catch {
             NSLog("Copper: could not write session.json: %@", error.localizedDescription)

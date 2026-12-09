@@ -250,7 +250,7 @@ final class SharedFolders: ObservableObject {
     private static var stateFile: URL { Store.file("shared-folders.json") }
 
     private init() {
-        if let data = try? Data(contentsOf: Self.stateFile), let saved = try? JSONDecoder().decode(File.self, from: data) {
+        if let saved = Store.readJSON(File.self, from: Self.stateFile) {
             bindings = saved.bindings
             testRoot = saved.root
         }
@@ -262,11 +262,7 @@ final class SharedFolders: ObservableObject {
         let file = Self.stateFile
         Self.io.async {
             guard let data = try? JSONEncoder().encode(copy) else { return }
-            try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-            let temporary = file.appendingPathExtension("tmp")
-            FileManager.default.createFile(atPath: temporary.path, contents: nil, attributes: [.posixPermissions: 0o600])
-            guard (try? data.write(to: temporary)) != nil else { return }
-            Darwin.rename(temporary.path, file.path)
+            Store.writeAtomically(data, to: file, mode: 0o600)
         }
     }
 
@@ -383,11 +379,22 @@ extension SharedFolders {
         self.browser = browser
         Groups.shared.objectWillChange.sink { [weak self] in self?.changedHere() }.store(in: &bag)
         Spaces.shared.objectWillChange.sink { [weak self] in self?.changedHere() }.store(in: &bag)
-        ticker = Timer.scheduledTimer(withTimeInterval: 20, repeats: true) { _ in
-            MainActor.assumeIsolated { SharedFolders.shared.schedule(0) }
-        }
         for b in bindings { watch(b) }
+        syncTicker()
         schedule(3)
+    }
+
+    private func syncTicker() {
+        if bindings.isEmpty {
+            ticker?.invalidate()
+            ticker = nil
+        } else if ticker == nil {
+            let t = Timer.scheduledTimer(withTimeInterval: 20, repeats: true) { _ in
+                MainActor.assumeIsolated { SharedFolders.shared.schedule(0) }
+            }
+            t.tolerance = 5
+            ticker = t
+        }
     }
 
     private func changedHere() {
@@ -501,6 +508,7 @@ extension SharedFolders {
         health[b.id] = .updating
         save()
         watch(b)
+        syncTicker()
     }
 
     /// Stop Syncing Folder: the folder and its tabs stay here, the
@@ -516,6 +524,7 @@ extension SharedFolders {
         letThrough.remove(id)
         bindings.removeAll { $0.id == id }
         save()
+        syncTicker()
         note("\(why): \(URL(fileURLWithPath: b.path).lastPathComponent)")
     }
 

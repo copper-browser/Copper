@@ -19,11 +19,7 @@ enum FolderSecrets {
     @discardableResult
     static func save(_ secret: Data, service: String, account: String) -> Bool {
         if Store.testing {
-            let file = testFile(service, account)
-            try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-            FileManager.default.createFile(atPath: file.path, contents: nil, attributes: [.posixPermissions: 0o600])
-            do { try secret.base64EncodedData().write(to: file) } catch { return false }
-            return true
+            return Store.writeAtomically(secret.base64EncodedData(), to: testFile(service, account), mode: 0o600)
         }
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,

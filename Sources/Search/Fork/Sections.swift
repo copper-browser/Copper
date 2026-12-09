@@ -287,6 +287,7 @@ final class Sections: ObservableObject {
         sweeper = Timer.scheduledTimer(withTimeInterval: 30 * 60, repeats: true) { [weak browser] _ in
             MainActor.assumeIsolated { if let browser { Sections.shared.sweep(in: browser) } }
         }
+        sweeper?.tolerance = 5 * 60
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak browser] in
             if let browser { self.sweep(in: browser) }
         }

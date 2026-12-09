@@ -106,6 +106,67 @@ enum Store {
         folder.appendingPathComponent(name)
     }
 
+    /// Serial background queue for atomic JSON state writes. Drained at quit
+    /// (`flush`) so nothing queued is dropped on termination.
+    static let writer = DispatchQueue(label: "copper.store.write", qos: .utility)
+
+    /// Atomic file write, creating parent directories. When `mode` is set
+    /// (e.g. `0o600`), writes to a sibling temp file with those permissions
+    /// from byte zero and renames it into place so secrets are never readable
+    /// even briefly.
+    @discardableResult
+    static func writeAtomically(_ data: Data, to file: URL, mode: Int? = nil) -> Bool {
+        let dir = file.deletingLastPathComponent()
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        guard let mode else { return (try? data.write(to: file, options: .atomic)) != nil }
+        let temp = dir.appendingPathComponent(".\(file.lastPathComponent).\(UUID().uuidString).tmp")
+        guard FileManager.default.createFile(atPath: temp.path, contents: data, attributes: [.posixPermissions: mode]) else { return false }
+        if Darwin.rename(temp.path, file.path) != 0 {
+            try? FileManager.default.removeItem(at: temp)
+            return false
+        }
+        return true
+    }
+
+    /// Encode `value` and write it atomically off the main thread (or synchronously
+    /// when `sync` is true). Pass `mode: 0o600` for browsing/credential data.
+    static func writeJSON<T: Encodable & Sendable>(
+        _ value: T,
+        to file: URL,
+        mode: Int? = nil,
+        sync: Bool = false,
+        configure: (@Sendable (JSONEncoder) -> Void)? = nil
+    ) {
+        let work = {
+            let encoder = JSONEncoder()
+            configure?(encoder)
+            guard let data = try? encoder.encode(value) else { return }
+            writeAtomically(data, to: file, mode: mode)
+        }
+        if sync { writer.sync(execute: work) } else { writer.async(execute: work) }
+    }
+
+    /// Read and decode a JSON file; returns nil if absent or unreadable.
+    /// Pass `quarantine: true` to set an unreadable file aside.
+    static func readJSON<T: Decodable>(
+        _ type: T.Type,
+        from file: URL,
+        quarantine: Bool = false,
+        configure: ((JSONDecoder) -> Void)? = nil
+    ) -> T? {
+        guard let data = try? Data(contentsOf: file) else { return nil }
+        let decoder = JSONDecoder()
+        configure?(decoder)
+        guard let value = try? decoder.decode(type, from: data) else {
+            if quarantine { Self.quarantine(file) }
+            return nil
+        }
+        return value
+    }
+
+    /// Wait for any pending background writes before the process exits.
+    static func flush() { writer.sync {} }
+
     /// A file that didn't decode is set aside rather than overwritten the
     /// next time something is saved over it — bookmarks, history and a
     /// session are the kind of thing nobody wants to lose to a bad read with

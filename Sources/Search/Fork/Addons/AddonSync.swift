@@ -122,16 +122,28 @@ final class AddonSync: ObservableObject {
                 }
             }
         })
-        timer = Timer.scheduledTimer(withTimeInterval: AddonSync.interval, repeats: true) { _ in
-            MainActor.assumeIsolated { AddonSync.shared.refresh(force: false, why: "six hours") }
-        }
-        timer?.tolerance = 15 * 60
+        syncTimer()
         // A few seconds after launch, as Copper's own update check: session
         // restore and the first window draw come first.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 5) {
-            AddonSync.shared.refresh(force: true, why: "launch")
+        if identity != nil {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 5) {
+                AddonSync.shared.refresh(force: true, why: "launch")
+            }
         }
         publish()
+    }
+
+    private func syncTimer() {
+        if identity == nil {
+            timer?.invalidate()
+            timer = nil
+        } else if timer == nil {
+            let t = Timer.scheduledTimer(withTimeInterval: AddonSync.interval, repeats: true) { _ in
+                MainActor.assumeIsolated { AddonSync.shared.refresh(force: false, why: "six hours") }
+            }
+            t.tolerance = 15 * 60
+            timer = t
+        }
     }
 
     /// Copper looked for its own update (Updates.check): addons too. The
@@ -168,6 +180,7 @@ final class AddonSync: ObservableObject {
     }
 
     private func cloudChanged() {
+        syncTimer()
         guard let identity else { return }
         if identity != state.owner {
             refresh(force: true, why: "signed in")

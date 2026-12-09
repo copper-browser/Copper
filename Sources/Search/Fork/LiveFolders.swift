@@ -254,7 +254,7 @@ final class LiveFolders: ObservableObject {
     }
 
     private init() {
-        if let data = try? Data(contentsOf: Self.file), let saved = try? JSONDecoder().decode(File.self, from: data) {
+        if let saved = Store.readJSON(File.self, from: Self.file) {
             all = saved.folders
             testAPI = saved.api
             login = saved.login
@@ -263,10 +263,7 @@ final class LiveFolders: ObservableObject {
     }
 
     private func save() {
-        let file = Self.file
-        guard let data = try? JSONEncoder().encode(File(folders: all, api: testAPI, login: login)) else { return }
-        try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try? data.write(to: file, options: .atomic)
+        Store.writeJSON(File(folders: all, api: testAPI, login: login), to: Self.file)
     }
 
     func note(_ text: String) {
@@ -275,15 +272,27 @@ final class LiveFolders: ObservableObject {
         if Headless.on { Headless.log("live folders: \(text)") }
     }
 
-    /// Once, after the session is back: a refresh soon, then every five minutes.
+    /// Once, after the session is back: a refresh soon, then every five minutes
+    /// while at least one live folder exists.
     func start() {
         guard !started else { return }
         started = true
-        timer = Timer.scheduledTimer(withTimeInterval: Self.every, repeats: true) { _ in
-            Task { @MainActor in await LiveFolders.shared.refreshAll() }
-        }
+        syncTimer()
         guard !all.isEmpty else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 3) { Task { await self.refreshAll() } }
+    }
+
+    private func syncTimer() {
+        if all.isEmpty {
+            timer?.invalidate()
+            timer = nil
+        } else if timer == nil {
+            let t = Timer.scheduledTimer(withTimeInterval: Self.every, repeats: true) { _ in
+                Task { @MainActor in await LiveFolders.shared.refreshAll() }
+            }
+            t.tolerance = 30
+            timer = t
+        }
     }
 
     func folders(in space: UUID) -> [LiveFolder] { all.filter { $0.space == space } }
@@ -336,6 +345,7 @@ final class LiveFolders: ObservableObject {
         var folder = LiveFolder(space: space, show: show)
         if !hasToken { folder.problem = Self.noToken }
         all.append(folder)
+        syncTimer()
         save()
         note("Added a GitHub folder")
         Task { await refreshAll(manual: true) }
@@ -344,6 +354,7 @@ final class LiveFolders: ObservableObject {
 
     func remove(_ id: UUID) {
         all.removeAll { $0.id == id }
+        syncTimer()
         save()
     }
 

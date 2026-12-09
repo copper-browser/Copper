@@ -286,11 +286,7 @@ enum Windows {
     }
 
     private static var file: URL { Store.file("windows.json") }
-    private static let writer = DispatchQueue(label: "copper.windows.write", qos: .utility)
-    private static var saved: [Saved] = {
-        guard let data = try? Data(contentsOf: Windows.file) else { return [] }
-        return (try? JSONDecoder().decode([Saved].self, from: data)) ?? []
-    }()
+    private static var saved: [Saved] = Store.readJSON([Saved].self, from: Windows.file) ?? []
 
     /// The view state a reopened window starts with. Legacy tabs are retained
     /// until Browser folds them into the canonical space row.
@@ -336,14 +332,7 @@ enum Windows {
     }
 
     private static func write(now: Bool) {
-        let rows = saved
-        let file = Windows.file
-        let put: @Sendable () -> Void = {
-            guard let data = try? JSONEncoder().encode(rows) else { return }
-            try? data.write(to: file, options: .atomic)
-        }
-        // One queue, in order: an older snapshot can never land after a newer one.
-        if now { writer.sync(execute: put) } else { writer.async(execute: put) }
+        Store.writeJSON(saved, to: Windows.file, sync: now)
     }
 
     /// Launch: the windows that were open when Copper quit, back on screen.

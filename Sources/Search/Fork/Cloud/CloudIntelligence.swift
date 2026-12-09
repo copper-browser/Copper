@@ -178,19 +178,29 @@ final class CloudIntelligence {
         observer = NotificationCenter.default.addObserver(forName: Cloud.didChange, object: nil, queue: .main) { _ in
             MainActor.assumeIsolated { CloudIntelligence.shared.cloudChanged() }
         }
-        timer = Timer.scheduledTimer(withTimeInterval: CloudIntelligence.interval, repeats: true) { _ in
-            MainActor.assumeIsolated { CloudIntelligence.shared.refresh(force: true) }
-        }
-        timer?.tolerance = 60
         guard let identity else {
             // Signed out or unlinked while Copper was closed: nothing kept.
             forget()
             return
         }
         current = identity
+        syncTimer()
         if let cached = readCache(), cached.owner == identity { Intelligence.shared.adoptCloud(cached) }
         else { removeCache() }
         refresh(force: true)
+    }
+
+    private func syncTimer() {
+        if identity == nil {
+            timer?.invalidate()
+            timer = nil
+        } else if timer == nil {
+            let t = Timer.scheduledTimer(withTimeInterval: CloudIntelligence.interval, repeats: true) { _ in
+                MainActor.assumeIsolated { CloudIntelligence.shared.refresh(force: true) }
+            }
+            t.tolerance = 60
+            timer = t
+        }
     }
 
     /// Settings opened (any page): ask again unless asked within a minute.
@@ -209,6 +219,7 @@ final class CloudIntelligence {
     }
 
     private func cloudChanged() {
+        syncTimer()
         guard let identity else {
             if current != nil || Intelligence.shared.cloud != nil || FileManager.default.fileExists(atPath: CloudIntelligence.file.path) {
                 forget()
@@ -287,24 +298,12 @@ final class CloudIntelligence {
     }
 
     private func readCache() -> CloudProvided? {
-        guard let data = try? Data(contentsOf: CloudIntelligence.file) else { return nil }
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
-        return try? decoder.decode(CloudProvided.self, from: data)
+        Store.readJSON(CloudProvided.self, from: CloudIntelligence.file) { $0.dateDecodingStrategy = .iso8601 }
     }
 
     /// Atomic and 0600 from the first byte, like cloud.json.
     private func writeCache(_ provided: CloudProvided) {
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
-        guard let data = try? encoder.encode(provided) else { return }
-        let file = CloudIntelligence.file
-        let folder = file.deletingLastPathComponent()
-        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let temporary = folder.appendingPathComponent(".cloud-intelligence.\(UUID().uuidString).tmp")
-        guard FileManager.default.createFile(atPath: temporary.path, contents: data, attributes: [.posixPermissions: 0o600]) else { return }
-        if rename(temporary.path, file.path) != 0 { try? FileManager.default.removeItem(at: temporary) }
-        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+        Store.writeJSON(provided, to: CloudIntelligence.file, mode: 0o600) { $0.dateEncodingStrategy = .iso8601 }
     }
 
     private func removeCache() {

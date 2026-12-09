@@ -43,7 +43,7 @@ struct Suggestion: Identifiable, Equatable {
     var id: String { key }
 }
 
-private struct Visit: Codable {
+struct HistoryVisit: Codable {
     var url: String
     var key: String
     var title: String
@@ -57,6 +57,8 @@ private struct Visit: Codable {
     func seen(by viewer: String?) -> Bool { History.sees(profiles, viewer) }
     mutating func widen(_ profile: String?) { profiles = History.widened(profiles, by: profile) }
 }
+
+private typealias Visit = HistoryVisit
 
 @MainActor
 final class History: ObservableObject {
@@ -99,6 +101,10 @@ final class History: ObservableObject {
     /// another browser. The address field uses this to decide whether a first
     /// launch still needs its quiet import nudge.
     var visitCount: Int { visits.count }
+
+    /// Every visit currently held in memory, for sync readers (CloudApply)
+    /// without re-reading and decoding history.json on the main thread.
+    var allVisits: Dictionary<String, HistoryVisit>.Values { visits.values }
 
     // MARK: - writing
 

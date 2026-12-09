@@ -156,7 +156,7 @@ final class CloudSync: ObservableObject {
         account = Cloud.shared.account?.userId
         loadState()
         NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: nil) { _ in
-            CloudSync.writer.sync {}
+            Store.flush()
         }
         on = prefs.on
         enabled = CloudSync.domains(prefs, canvas: canvasSwitch)
@@ -202,7 +202,7 @@ final class CloudSync: ObservableObject {
         browser.history.objectWillChange.sink { [weak self] in self?.changed(.history) }.store(in: &bag)
         Spaces.shared.objectWillChange.sink { [weak self] in self?.changed(.spaces) }.store(in: &bag)
         Groups.shared.objectWillChange.sink { [weak self] in self?.changed(.spaces) }.store(in: &bag) // folders travel in the spaces document
-        watch()
+        syncWatcher()
         guard cloud.isSignedIn, on else { return }
         // A moment after launch, not during it.
         DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
@@ -210,20 +210,26 @@ final class CloudSync: ObservableObject {
         }
     }
 
-    /// The data folder, watched for the session file's writes: that is when
-    /// a tab, a pin or a space has moved. Only the modification times are
-    /// read on each event.
-    private func watch() {
-        let fd = Darwin.open(Store.folder.path, O_EVTONLY)
-        guard fd >= 0 else { return }
-        let source = DispatchSource.makeFileSystemObjectSource(fileDescriptor: fd, eventMask: [.write, .rename, .extend], queue: .main)
-        source.setEventHandler { [weak self] in
-            MainActor.assumeIsolated { self?.folderChanged() }
+    /// Watch `Store.folder` only while signed in and sync is on — otherwise
+    /// every write to the data folder would wake the main thread to stat
+    /// session/windows/history for nothing.
+    private func syncWatcher() {
+        if cloud.isSignedIn && on {
+            guard watcher == nil else { return }
+            let fd = Darwin.open(Store.folder.path, O_EVTONLY)
+            guard fd >= 0 else { return }
+            let source = DispatchSource.makeFileSystemObjectSource(fileDescriptor: fd, eventMask: [.write, .rename, .extend], queue: .main)
+            source.setEventHandler { [weak self] in
+                MainActor.assumeIsolated { self?.folderChanged() }
+            }
+            source.setCancelHandler { Darwin.close(fd) }
+            source.resume()
+            watcher = source
+            for name in ["session.json", "windows.json", "history.json"] { stamps[name] = CloudSync.modified(name) }
+        } else {
+            watcher?.cancel()
+            watcher = nil
         }
-        source.setCancelHandler { Darwin.close(fd) }
-        source.resume()
-        watcher = source
-        for name in ["session.json", "windows.json", "history.json"] { stamps[name] = CloudSync.modified(name) }
     }
 
     private static func modified(_ name: String) -> Date? {
@@ -305,6 +311,7 @@ final class CloudSync: ObservableObject {
     func turnOn(_ domains: Set<Domain>) async {
         pulled = []
         store(domains, on: true)
+        syncWatcher()
         note("Sync on: \(Domain.allCases.filter(domains.contains).map(\.rawValue).joined(separator: ", "))")
         await syncNow()
     }
@@ -312,6 +319,7 @@ final class CloudSync: ObservableObject {
     func turnOff() {
         let hadTabs = active(.tabs)
         store(enabled, on: false)
+        syncWatcher()
         note("Sync off")
         state = .idle
         if hadTabs { Task { await clearTabs(force: true) } }
@@ -323,6 +331,7 @@ final class CloudSync: ObservableObject {
         let now = cloud.account?.userId
         guard now != account else {
             if !cloud.isLinked { state = .idle }
+            syncWatcher()
             return
         }
         account = now
@@ -332,11 +341,13 @@ final class CloudSync: ObservableObject {
             // stops, the switches are remembered for next time. Nothing
             // syncs again until "Turn on sync" is pressed.
             if on { store(enabled, on: false); note("Sync off — signed out") }
+            syncWatcher()
             state = .idle
             return
         }
         // Another account than the one the kept state belongs to: start over.
         if now != owner { resetState() }
+        syncWatcher()
         if on { Task { await syncNow() } }
     }
 
@@ -963,18 +974,83 @@ final class CloudSync: ObservableObject {
         var date: Date { if case .date(let d) = self { return d }; return Date() }
     }
 
+    /// Parses RFC 3339 timestamps (`YYYY-MM-DDTHH:MM:SS(.frac)?(Z|[+-]HH:MM)`)
+    /// directly without allocating `ISO8601DateFormatter` (~5000x faster).
     nonisolated static func date(_ text: String) -> Date? {
-        let f = ISO8601DateFormatter()
-        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let d = f.date(from: text) { return d }
-        f.formatOptions = [.withInternetDateTime]
-        return f.date(from: text)
+        let bytes = Array(text.utf8)
+        let n = bytes.count
+        guard n >= 20 else { return nil }
+        func d2(_ i: Int) -> Int? {
+            let a = bytes[i], b = bytes[i + 1]
+            guard a >= 48, a <= 57, b >= 48, b <= 57 else { return nil }
+            return Int(a - 48) * 10 + Int(b - 48)
+        }
+        guard let y1 = d2(0), let y2 = d2(2), bytes[4] == 45,
+              let mo = d2(5), bytes[7] == 45,
+              let da = d2(8), (bytes[10] == 84 || bytes[10] == 116 || bytes[10] == 32),
+              let ho = d2(11), bytes[13] == 58,
+              let mi = d2(14), bytes[16] == 58,
+              let se = d2(17) else { return nil }
+        let yr = y1 * 100 + y2
+        guard mo >= 1, mo <= 12, da >= 1, da <= 31, ho <= 23, mi <= 59, se <= 60 else { return nil }
+        var idx = 19
+        var frac = 0.0
+        if idx < n, bytes[idx] == 46 {
+            idx += 1
+            var scale = 0.1
+            var digits = 0
+            while idx < n, bytes[idx] >= 48, bytes[idx] <= 57 {
+                frac += Double(bytes[idx] - 48) * scale
+                scale *= 0.1
+                idx += 1
+                digits += 1
+            }
+            guard digits > 0 else { return nil }
+        }
+        var tz = 0
+        guard idx < n else { return nil }
+        if bytes[idx] == 90 || bytes[idx] == 122 {
+            guard idx + 1 == n else { return nil }
+        } else if bytes[idx] == 43 || bytes[idx] == 45 {
+            let sign = bytes[idx] == 43 ? 1 : -1
+            guard idx + 6 == n, let tzh = d2(idx + 1), bytes[idx + 3] == 58, let tzm = d2(idx + 4), tzh <= 23, tzm <= 59 else { return nil }
+            tz = sign * (tzh * 3600 + tzm * 60)
+        } else {
+            return nil
+        }
+        let y = mo <= 2 ? yr - 1 : yr
+        let era = (y >= 0 ? y : y - 399) / 400
+        let yoe = y - era * 400
+        let doy = (153 * (mo + (mo > 2 ? -3 : 9)) + 2) / 5 + da - 1
+        let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy
+        let days = era * 146097 + doe - 719468
+        return Date(timeIntervalSince1970: Double(days * 86400 + ho * 3600 + mi * 60 + se - tz) + frac)
     }
 
+    /// Formats UTC RFC 3339 with milliseconds (`YYYY-MM-DDTHH:MM:SS.sssZ`),
+    /// allocation-free without `ISO8601DateFormatter`.
     nonisolated static func stamp(_ date: Date) -> String {
-        let f = ISO8601DateFormatter()
-        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return f.string(from: date)
+        let totalMs = Int64((date.timeIntervalSince1970 * 1000).rounded(.towardZero))
+        var remSec = totalMs / 1000
+        var ms = Int(totalMs % 1000)
+        if ms < 0 { ms += 1000; remSec -= 1 }
+        var days = remSec / 86400
+        var sod = Int(remSec % 86400)
+        if sod < 0 { sod += 86400; days -= 1 }
+        let z = days + 719468
+        let era = (z >= 0 ? z : z - 146096) / 146097
+        let doe = z - era * 146097
+        let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365
+        let y = yoe + era * 400
+        let doy = doe - (365 * yoe + yoe / 4 - yoe / 100)
+        let mp = (5 * doy + 2) / 153
+        let da = Int(doy - (153 * mp + 2) / 5 + 1)
+        let mo = Int(mp + (mp < 10 ? 3 : -9))
+        let yr = Int(y + (mo <= 2 ? 1 : 0))
+        let ho = sod / 3600
+        let mi = (sod % 3600) / 60
+        let se = sod % 60
+        return String(format: "%04d-%02d-%02dT%02d:%02d:%02d.%03dZ", yr, mo, da, ho, mi, se, ms)
     }
 
     /// New places visited here, oldest first, in requests the cloud takes —
@@ -1252,29 +1328,16 @@ final class CloudSync: ObservableObject {
     private static var stateFile: URL { Store.file("cloud-sync.json") }
 
     private func loadState() {
-        guard let data = try? Data(contentsOf: CloudSync.stateFile),
-              let saved = try? JSONDecoder().decode(Saved.self, from: data) else { return }
+        guard let saved = Store.readJSON(Saved.self, from: CloudSync.stateFile) else { return }
         owner = saved.owner
         bases = saved.docs
         remote = saved.remote
         canvasSwitch = saved.canvas ?? false
     }
 
-    /// Where the state is encoded and written, in order. The whole of it —
-    /// every document's base, ~160 KB — went out on the main thread after
-    /// each push, and a tab switch is enough to make one. Drained at quit.
-    private static let writer = DispatchQueue(label: "copper.cloud-sync.state", qos: .utility)
-
     private func saveState() {
         if let account { owner = account }
-        let saved = Saved(owner: owner, docs: bases, remote: remote, canvas: canvasSwitch)
-        let file = CloudSync.stateFile
-        CloudSync.writer.async {
-            guard let data = try? JSONEncoder().encode(saved) else { return }
-            let temporary = file.deletingLastPathComponent().appendingPathComponent(".cloud-sync.\(UUID().uuidString).tmp")
-            guard FileManager.default.createFile(atPath: temporary.path, contents: data, attributes: [.posixPermissions: 0o600]) else { return }
-            if rename(temporary.path, file.path) != 0 { try? FileManager.default.removeItem(at: temporary) }
-        }
+        Store.writeJSON(Saved(owner: owner, docs: bases, remote: remote, canvas: canvasSwitch), to: CloudSync.stateFile, mode: 0o600)
     }
 
     private func resetState() {

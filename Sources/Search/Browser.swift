@@ -1237,6 +1237,7 @@ final class Browser: NSObject {
     /// quit, before there is a process left to finish the wait on its behalf.
     func flushSession() {
         writeSession(now: true)
+        Store.flush()
     }
 
     // MARK: - Fork: windows

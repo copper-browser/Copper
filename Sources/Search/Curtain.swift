@@ -85,10 +85,7 @@ final class Curtain: ObservableObject {
     private static var file: URL { Store.file("hidden.json") }
 
     private func load() {
-        guard let data = try? Data(contentsOf: Curtain.file),
-              let stored = try? JSONDecoder().decode([String: [Veil]].self, from: data)
-        else { return }
-        byHost = stored
+        byHost = Store.readJSON([String: [Veil]].self, from: Curtain.file) ?? [:]
     }
 
     private func save() {
@@ -97,15 +94,7 @@ final class Curtain: ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
             guard let self else { return }
             saving = false
-            let snapshot = byHost
-            let file = Curtain.file
-            DispatchQueue.global(qos: .utility).async {
-                guard let data = try? JSONEncoder().encode(snapshot) else { return }
-                try? FileManager.default.createDirectory(
-                    at: file.deletingLastPathComponent(), withIntermediateDirectories: true
-                )
-                try? data.write(to: file, options: .atomic)
-            }
+            Store.writeJSON(byHost, to: Curtain.file)
         }
     }
 }

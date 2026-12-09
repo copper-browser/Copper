@@ -378,24 +378,16 @@ enum CloudApply {
 
     // MARK: - history
 
-    /// A place as history.json keeps it. Read from the file, which History
-    /// writes a moment after each visit: History keeps its own records
-    /// private, and the file is the published form of them.
-    struct Visit: Codable {
-        var url: String
-        var key: String
-        var title: String
-        var count: Int
-        var last: Date
-        /// Fork (ardia profiles): the profiles that alone see it; nil, Shared.
-        var profiles: [String]? = nil
-    }
+    /// A place as history.json keeps it. Read straight from the live History
+    /// store when available (avoiding a ~15 ms main-thread JSON decode of
+    /// history.json on every sync), falling back to disk if no window exists.
+    typealias Visit = HistoryVisit
 
     static var historyFile: URL { Store.file("history.json") }
 
-    static func visits() -> [Visit] {
-        guard let data = try? Data(contentsOf: historyFile) else { return [] }
-        return (try? JSONDecoder().decode([Visit].self, from: data)) ?? []
+    static func visits(from history: History? = nil) -> [Visit] {
+        if let history = history ?? Windows.all.first?.history { return Array(history.allVisits) }
+        return Store.readJSON([Visit].self, from: historyFile) ?? []
     }
 
     /// Nonisolated: a delete matches cloud rows against it off the main

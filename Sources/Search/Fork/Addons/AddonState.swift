@@ -299,15 +299,7 @@ struct AddonStore {
     }
 
     func load() -> AddonState {
-        guard let data = try? Data(contentsOf: stateFile) else { return AddonState() }
-        guard let state = try? JSONDecoder().decode(AddonState.self, from: data) else {
-            // Unreadable: set aside rather than written over, and start empty
-            // — the next check installs again what the cloud assigns.
-            let aside = root.appendingPathComponent("state.unreadable-\(Int(Date().timeIntervalSince1970)).json")
-            try? FileManager.default.moveItem(at: stateFile, to: aside)
-            return AddonState()
-        }
-        return state
+        Store.readJSON(AddonState.self, from: stateFile, quarantine: true) ?? AddonState()
     }
 
     /// Atomic: a private temporary file renamed over the old one.
@@ -318,15 +310,8 @@ struct AddonStore {
     }
 
     static func writeAtomically(_ data: Data, to file: URL, mode: Int) throws {
-        let folder = file.deletingLastPathComponent()
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let temporary = folder.appendingPathComponent(".\(file.lastPathComponent).\(UUID().uuidString).tmp")
-        guard FileManager.default.createFile(atPath: temporary.path, contents: data, attributes: [.posixPermissions: mode]) else {
+        guard Store.writeAtomically(data, to: file, mode: mode) else {
             throw AddonProblem(code: "io", message: "couldn't write \(file.lastPathComponent)")
-        }
-        if rename(temporary.path, file.path) != 0 {
-            try? FileManager.default.removeItem(at: temporary)
-            throw AddonProblem(code: "io", message: "couldn't replace \(file.lastPathComponent)")
         }
     }
 
@@ -357,17 +342,12 @@ struct AddonStore {
 
 enum AddonTime {
     static func text(_ date: Date) -> String {
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime]
-        return formatter.string(from: date)
+        let full = CloudSync.stamp(date)
+        return full.prefix(19) + "Z"
     }
 
     static func date(_ text: String?) -> Date? {
-        guard let text else { return nil }
-        let formatter = ISO8601DateFormatter()
-        if let date = formatter.date(from: text) { return date }
-        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return formatter.date(from: text)
+        text.flatMap(CloudSync.date)
     }
 }
 

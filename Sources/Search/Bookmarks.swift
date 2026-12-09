@@ -223,22 +223,11 @@ final class Bookmarks: ObservableObject {
     }
 
     private func load() {
-        guard let data = try? Data(contentsOf: Bookmarks.file) else { return }
-        guard let list = try? JSONDecoder().decode([Bookmark].self, from: data) else {
-            Store.quarantine(Bookmarks.file)
-            return
-        }
-        roots = list
+        roots = Store.readJSON([Bookmark].self, from: Bookmarks.file, quarantine: true) ?? []
     }
 
     private func save() {
-        let snapshot = roots
-        let file = Bookmarks.file
-        DispatchQueue.global(qos: .utility).async {
-            guard let data = try? JSONEncoder().encode(snapshot) else { return }
-            try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try? data.write(to: file, options: .atomic)
-        }
+        Store.writeJSON(roots, to: Bookmarks.file)
     }
 }
 

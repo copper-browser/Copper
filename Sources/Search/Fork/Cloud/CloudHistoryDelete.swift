@@ -134,26 +134,10 @@ enum CloudHistoryDelete {
             payloadSeconds = try? payload?.decode(Double.self, forKey: .visited_at)
         }
 
-        func at(_ clock: Clock) -> Date? {
-            stamp.flatMap(clock.date) ?? payloadStamp.flatMap(clock.date)
+        func at() -> Date? {
+            stamp.flatMap(CloudSync.date) ?? payloadStamp.flatMap(CloudSync.date)
                 ?? payloadSeconds.map { Date(timeIntervalSince1970: $0 > 1e11 ? $0 / 1000 : $0) }
         }
-    }
-
-    /// Reads RFC 3339 like `CloudSync.date`, with formatters made once per
-    /// delete rather than once per row: making one costs far more than using
-    /// it, and a site delete may read hundreds of thousands of rows.
-    final class Clock: @unchecked Sendable {
-        // Used by one scan, on one task at a time.
-        private let fractional = ISO8601DateFormatter()
-        private let whole = ISO8601DateFormatter()
-
-        init() {
-            fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-            whole.formatOptions = [.withInternetDateTime]
-        }
-
-        func date(_ text: String) -> Date? { fractional.date(from: text) ?? whole.date(from: text) }
     }
 
     struct Page: Decodable, Sendable {
@@ -228,7 +212,6 @@ enum CloudHistoryDelete {
     struct Scan {
         let selector: Selector
         let limit: Int
-        private let clock = Clock()
         private(set) var since: Int64 = 0
         private(set) var pages = 0
         private(set) var looked = 0
@@ -247,7 +230,7 @@ enum CloudHistoryDelete {
         mutating func take(_ page: Page) {
             pages += 1
             looked += page.entries.count
-            for row in page.entries where CloudHistoryDelete.covers(selector, url: row.url, at: row.at(clock), device: row.device) {
+            for row in page.entries where CloudHistoryDelete.covers(selector, url: row.url, at: row.at(), device: row.device) {
                 seqs.append(row.seq)
             }
             // A cursor that doesn't move would ask for the same page for ever.

@@ -942,9 +942,7 @@ final class Updates: ObservableObject {
     }
 
     private func load() {
-        guard let data = try? Data(contentsOf: Store.file("updates.json")),
-              let loaded = try? JSONDecoder().decode(Saved.self, from: data)
-        else { return }
+        guard let loaded = Store.readJSON(Saved.self, from: Store.file("updates.json")) else { return }
         saved = loaded
         checkedAt = loaded.checkedAt
         latest = loaded.latest
@@ -958,10 +956,7 @@ final class Updates: ObservableObject {
     }
 
     private func persist() {
-        let file = Store.file("updates.json")
-        guard let data = try? JSONEncoder().encode(saved) else { return }
-        try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try? data.write(to: file, options: .atomic)
+        Store.writeJSON(saved, to: Store.file("updates.json"))
     }
 
     /// One dated line per step, appended. The log is the record of what
@@ -973,7 +968,7 @@ final class Updates: ObservableObject {
         guard let handle = try? FileHandle(forWritingTo: log) else { return }
         defer { try? handle.close() }
         _ = try? handle.seekToEnd()
-        let stamp = ISO8601DateFormatter().string(from: Date())
+        let stamp = CloudSync.stamp(Date())
         try? handle.write(contentsOf: Data("\(stamp) copper-update: \(line)\n".utf8))
     }
 
@@ -989,11 +984,11 @@ final class Updates: ObservableObject {
             "stageError": stageError ?? "",
             "staged": staged.map { ["version": $0.version, "path": $0.path, "sha256": $0.sha256] } ?? [:],
             "managedByBrew": managedByBrew,
-            "checkedAt": checkedAt.map { ISO8601DateFormatter().string(from: $0) } ?? "",
+            "checkedAt": checkedAt.map(CloudSync.stamp) ?? "",
             "error": error ?? "",
             "problem": problem ?? "",
             "state": state == .upgrading ? "upgrading" : "idle",
-            "outcome": outcome.map { ["ok": $0.ok, "detail": $0.detail, "at": ISO8601DateFormatter().string(from: $0.at)] } ?? [:],
+            "outcome": outcome.map { ["ok": $0.ok, "detail": $0.detail, "at": CloudSync.stamp($0.at)] } ?? [:],
             "log": Self.log.path,
             "requirement": requirement,
         ]

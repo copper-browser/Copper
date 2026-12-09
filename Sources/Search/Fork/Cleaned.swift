@@ -37,17 +37,13 @@ final class Cleaned: ObservableObject {
     private static var file: URL { Store.file("cleaned.json") }
 
     private init() {
-        if let data = try? Data(contentsOf: Cleaned.file),
-           let saved = try? JSONDecoder().decode(File.self, from: data) {
+        if let saved = Store.readJSON(File.self, from: Cleaned.file) {
             all = Cleaned.pruned(saved.entries, now: Date())
         }
     }
 
     private func save() {
-        let file = Cleaned.file
-        guard let data = try? JSONEncoder().encode(File(entries: all)) else { return }
-        try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try? data.write(to: file, options: .atomic)
+        Store.writeJSON(File(entries: all), to: Cleaned.file)
     }
 
     /// The rules, pure: nothing older than a week; one entry a page per
