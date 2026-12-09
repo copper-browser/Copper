@@ -54,12 +54,6 @@ enum CaptureHook {
         PageMic.listen(controller) // Fork (page-mic): a second page's microphone, Copper's own (PageMic.swift)
     }
 
-    static func arm(_ controller: WKUserContentController) {
-        controller.addUserScript(WKUserScript(source: script, injectionTime: .atDocumentStart, forMainFrameOnly: false))
-        // After the script above: its getUserMedia wrapper is the one PageMic's wraps.
-        PageMic.arm(controller)
-    }
-
     private static let relay = Relay()
 
     /// The page says when it asks for the camera or the microphone, and when
@@ -80,8 +74,6 @@ enum CaptureHook {
       var relay = handlers && handlers.\(name);
       if (!relay) return;
       function tell(message) { try { relay.postMessage(message); } catch (e) {} }
-      // A new page: whatever the last one had in flight went with it.
-      if (window === window.top) tell({ op: 'page' });
       // A page that mutes itself through the Media Session API is left
       // muted: Copper only ever resumes what WebKit paused (CaptureCalls).
       // Only the mute is told; an unmute shows in the capture itself.
@@ -138,13 +130,9 @@ enum CaptureHook {
             var devices: CaptureDevices = []
             if body["audio"] as? Bool == true { devices.insert(.microphone) }
             if body["video"] as? Bool == true { devices.insert(.camera) }
-            // Any frame can post here, and say anything. A new page is only
-            // the main frame's to announce (it drops the view's requests and
-            // refusals); a mute only ever makes Copper hold back more.
-            let main = message.frameInfo.isMainFrame
+            // A mute only ever makes Copper hold back more.
             MainActor.assumeIsolated {
                 switch op {
-                case "page" where main: CaptureDesk.reset(web)
                 case "session" where !devices.isEmpty && body["active"] as? Bool == false:
                     CaptureCalls.shared.page(web, muted: devices)
                 case "ask" where !devices.isEmpty: CaptureDesk.began(devices, in: web)

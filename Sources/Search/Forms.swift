@@ -26,7 +26,7 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
             Tools.Frames.heard(message) // Fork (agent-frames): which frames this page has (Fork/MCP/Frames.swift)
             switch kind {
             case "form":
-                tab?.foundSignIn()
+                break
             case "submit":
                 tab?.sentSignIn(
                     user: body["user"] as? String ?? "",
@@ -53,9 +53,8 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
             case "fullscreen":
                 tab?.immersed = body["on"] as? Bool ?? false
             case "forms":
-                // Fork (frame-stub): an embedded frame with a field in it
-                // gets the whole script now (`frameStub`).
-                guard !frame.isMainFrame else { return }
+                // Upgrade any frame (main or embedded) from `frameStub` to the
+                // full forms script the first time a fillable field or caret appears.
                 message.webView?.evaluateJavaScript(FormRelay.script, in: frame, in: .copper)
             default:
                 break
@@ -1211,12 +1210,12 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
       // password step of a sign-in that asks for the name first.
       setTimeout(tell, 700);
       setTimeout(tell, 2200);
-      // The boxes going away without a new page — a sign-in done in place —
+            // The boxes going away without a new page — a sign-in done in place —
       // is the other way a sign-in shows it took.
       var settling = null;
       // The code page arriving: once when its box appears, at most a few
       // times a second however busy the page is.
-      var coded = false, codeLook = null;
+      var coded = false, codeLook = null, mutLook = null;
       function lookForCode() {
         if (codeLook) return;
         codeLook = setTimeout(function () {
@@ -1228,7 +1227,8 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
       }
       if (document.readyState === 'complete') { lookForCode(); }
       else { window.addEventListener('load', lookForCode); }
-      new MutationObserver(function () {
+      function onMutations() {
+        mutLook = null;
         lookForCode();
         // Fork (uib): the box the list hangs from taken out of the page (a
         // sign-in done in place) fires no focusout; say the caret left it.
@@ -1249,6 +1249,9 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
           if (pair()) return;
           say({ kind: 'settled' });
         }, 400);
+      }
+      new MutationObserver(function () {
+        if (!mutLook) mutLook = setTimeout(onMutations, 150);
       }).observe(document.documentElement, { childList: true, subtree: true });
 
       // Whether the caret is somewhere on the page that takes typing.
@@ -1359,14 +1362,16 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
       }
 
       // The box moves when the page scrolls or the window changes size, and
-      // whatever hangs from it has to move too. Once a frame at most.
+      // whatever hangs from it has to move too. Once a frame at most — and
+      // only while a field actually has the caret, so scrolling a page with
+      // nothing focused posts zero IPC messages.
       var moving = false;
       function moved() {
-        if (moving) return;
+        if (moving || !anchored) return;
         moving = true;
         requestAnimationFrame(function () { moving = false; caret(); });
       }
-      window.addEventListener('scroll', moved, true);
+      window.addEventListener('scroll', moved, { passive: true, capture: true });
       window.addEventListener('resize', moved);
 
       // Going full screen, announced before it happens rather than after.
@@ -1382,7 +1387,8 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
         });
       }
       // The page itself hears an embedded video's full screen too.
-      if (topFrame) {
+      if (topFrame && !window.__officeFormsFullscreen) {
+      window.__officeFormsFullscreen = true;
       document.addEventListener('fullscreenchange', immersed, true);
       document.addEventListener('webkitfullscreenchange', immersed, true);
 
@@ -1398,35 +1404,40 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
       document.addEventListener('focusin', caret, true);
       document.addEventListener('focusout', function () { setTimeout(caret, 0); }, true);
       document.addEventListener('mouseup', function () { setTimeout(caret, 0); }, true);
-      caret();
+      // Announce caret if a field is already focused (autofocus or upgrading from stub).
+      if (document.activeElement && document.activeElement !== document.body && document.activeElement !== document.documentElement) {
+        caret();
+      }
     })();
     """
 
-    /// Fork (frame-stub): what an embedded frame gets instead of `script`.
-    /// The full script, compiled and kept in Copper's world in every ad,
-    /// embed and widget frame of every page, was most of the memory loaded
-    /// pages gained with it; most frames never hold a field. This names
-    /// the document and says hello as the full script's first word does
-    /// (so agents still see the frame, Fork/MCP/Frames.swift), then asks
-    /// for the full script the moment the frame has a field to fill or the
-    /// caret goes into it — the full one reports the caret where it finds
-    /// it, so nothing typed or offered is lost on the way.
+    /// Lightweight stub injected at document end in every frame instead of the
+    /// full 55 KB `script`. Avoids parsing, compiling, and keeping the full
+    /// forms classifier + password/OTP/card tables in memory on pages with no
+    /// fillable fields. Upgrades on demand the first time a fillable field
+    /// exists or receives focus, while keeping fullscreen detection, iframe
+    /// frame registration, and trusted-input tracking active in the main frame.
     static let frameStub = """
     (function () {
-      if (window === window.top || window.__officeForms || window.__officeFormsStub) return;
+      if (window.__officeForms || window.__officeFormsStub) return;
+      var topFrame = window === window.top;
       var doc = Math.random().toString(36).slice(2) + Date.now().toString(36);
       window.__officeFormsStub = { doc: doc };
       function say(message) {
         message.doc = doc;
         window.webkit.messageHandlers.officeForms.postMessage(message);
       }
-      function branch() {
-        try {
-          var w = window;
-          while (w.parent !== window.top) w = w.parent;
-          for (var i = 0; i < window.top.length; i++) if (window.top[i] === w) return i;
-        } catch (ignored) {}
-        return -1;
+      if (topFrame) {
+        window.__officeFormsFullscreen = true;
+        function immersed() {
+          say({ kind: 'fullscreen', on: !!(document.fullscreenElement || document.webkitFullscreenElement) });
+        }
+        document.addEventListener('fullscreenchange', immersed, true);
+        document.addEventListener('webkitfullscreenchange', immersed, true);
+        document.addEventListener('copper-fullscreen-soon', function () {
+          say({ kind: 'fullscreen', on: true });
+          setTimeout(immersed, 3000);
+        }, true);
       }
       var fields = 'input:not([type=hidden]):not([type=button]):not([type=submit]):not([type=reset])' +
         ':not([type=image]):not([type=checkbox]):not([type=radio]),select,textarea,[contenteditable]';
@@ -1443,9 +1454,10 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
         if (document.querySelector(fields)) want();
       }
       document.addEventListener('focusin', want, true);
-      say({ kind: 'focus', at: branch(), typing: false, rect: null, field: null, hint: '' });
-      check();
-      if (!asked) {
+      if (document.querySelector(fields)) {
+        want();
+      } else {
+        if (!topFrame) say({ kind: 'hello' });
         watch = new MutationObserver(function () { if (!look) look = setTimeout(check, 400); });
         watch.observe(document.documentElement, { childList: true, subtree: true });
       }

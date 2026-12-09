@@ -93,19 +93,20 @@ enum PageMicScript {
     if (!on && ready) { closeSound(ready); ready = null; forget(); }
   };
 
-  // Whether another page is capturing, as Copper last said.
+  // Whether another page is capturing, pushed by Copper when capture state
+  // changes (no per-page idle long-poll IPC on every load). A test harness
+  // that mocks `watch` without calling `__copperMicBusy` can still push via
+  // `__copperMicBusy(true/false)`.
   let busy = false;
-  const watch = () => {
-    let asked;
-    try { asked = Promise.resolve(post({ op: 'watch', busy })); } catch (e) { return; }
-    asked.then((answer) => {
-      if (!answer || typeof answer.busy !== 'boolean') return;
-      busy = answer.busy;
+  Object.defineProperty(window, '__copperMicBusy', {
+    value: (on) => {
+      const next = !!on;
+      if (next === busy) return;
+      busy = next;
       readyOnClicks(busy);
-      watch();
-    }, () => {});
-  };
-  watch();
+    },
+    configurable: true,
+  });
 
   const live = new Set();
   let listening = false;

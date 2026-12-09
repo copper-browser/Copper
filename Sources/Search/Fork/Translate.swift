@@ -355,22 +355,31 @@ final class PageTranslate {
         let from: String
     }
     private(set) var offer: Offer?
-    /// Hosts offered once already (`translate.offered`).
+    /// Hosts offered once already (`translate.offered`), plus hosts already
+    /// checked this session and found to be in a language the Mac reads (avoids
+    /// re-running `document.body.innerText` layout + NLLanguageRecognizer on
+    /// every navigation across the same English site).
     @ObservationIgnored private(set) var offered = Set(Store.settings.stringArray(forKey: "translate.offered") ?? [])
+    @ObservationIgnored private var checkedReadable = Set<String>()
 
     /// A page done loading in the tab in front (Browser's didFinish): offered
     /// when it is in a language none of the Mac's are, this Mac can translate
     /// it, and its site was never offered. Reads only a site not offered yet.
     func consider(_ tab: Tab, in browser: Browser) {
         guard #available(macOS 15, *), tab.id == browser.activeID, !translated(tab), !isNever(tab),
-              let host = tab.address?.host?.lowercased(), !offered.contains(host), let web = tab.built else { return }
+              let host = tab.address?.host?.lowercased(), !offered.contains(host), !checkedReadable.contains(host),
+              let web = tab.built else { return }
         if offer?.tab == tab.id { offer = nil }
         Task {
             let js = "return {lang: document.documentElement.lang || '', text: document.body ? document.body.innerText.slice(0, 4000) : ''}"
             let page = try? await web.callAsyncJavaScript(js, arguments: [:], in: nil, contentWorld: .copper) as? [String: Any]
             // Too little text to tell (a sign-in box, a player) says nothing.
             guard let text = page?["text"] as? String, text.filter(\.isLetter).count >= 80,
-                  let source = Self.language(of: [text], declared: page?["lang"] as? String ?? ""), !Self.reads(source) else { return }
+                  let source = Self.language(of: [text], declared: page?["lang"] as? String ?? "") else { return }
+            if Self.reads(source) {
+                checkedReadable.insert(host)
+                return
+            }
             let target = Locale.Language(identifier: Locale.preferredLanguages.first ?? "en")
             guard await LanguageAvailability().status(from: source, to: target) != .unsupported,
                   !offered.contains(host), browser.activeID == tab.id, tab.address?.host?.lowercased() == host, !translated(tab) else { return }
@@ -401,6 +410,7 @@ final class PageTranslate {
     /// Forget the sites offered (the bench's `page offer reset`).
     func forgetOffers() {
         offered = []
+        checkedReadable = []
         offer = nil
         Store.settings.removeObject(forKey: "translate.offered")
     }

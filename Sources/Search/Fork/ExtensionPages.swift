@@ -18,12 +18,19 @@ import WebKit
 
 @MainActor
 enum ExtensionPages {
+    /// Cached `_requiredWebExtensionBaseURL` per web view (never changes after
+    /// view creation). Avoids copying `web.configuration` on every navigation
+    /// policy decision.
+    private static let boundBases = NSMapTable<WKWebView, AnyObject>.weakToStrongObjects()
+
     /// The extension a view's configuration is bound to, if any.
     static func boundBase(of web: WKWebView) -> URL? {
+        if let cached = boundBases.object(forKey: web) { return cached as? URL }
         let configuration = web.configuration
         let key = "_requiredWebExtensionBaseURL"
-        guard configuration.responds(to: NSSelectorFromString(key)) else { return nil }
-        return configuration.value(forKey: key) as? URL
+        let base = configuration.responds(to: NSSelectorFromString(key)) ? configuration.value(forKey: key) as? URL : nil
+        boundBases.setObject((base as AnyObject?) ?? NSNull(), forKey: web)
+        return base
     }
 
     /// A main-frame load WebKit would drop in this view: a web address (or

@@ -48,25 +48,19 @@ extension CanvasHost {
         web.allowsMagnification = false
         guard lean else { return }
         web.board = true
-        let controller = web.configuration.userContentController
-        for name in Tab.copperRelays { controller.removeScriptMessageHandler(forName: name, contentWorld: .copper) }
-        controller.removeScriptMessageHandler(forName: Passkeys.name, contentWorld: .page)
-        // Nothing third-party loads on the board itself, and the blocker's
-        // cosmetic rules are a stylesheet matched on every style pass. (A
-        // live web frame is a site's own page, shown unblocked: CanvasFrames.)
-        controller.removeAllContentRuleLists()
-        Shield.shared.forget(controller) // Fork (navperf)
     }
+
+    private static let typingScript = WKUserScript(source: typing, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .copper)
 
     /// Tab.arm(hiding:): true when this is a board, armed here instead.
     static func arm(_ web: PageView) -> Bool {
         guard web.board else { return false }
-        let controller = web.configuration.userContentController
+        let controller = web.contentController ?? web.configuration.userContentController
         controller.removeAllUserScripts()
         controller.removeAllContentRuleLists()
         Shield.shared.forget(controller) // Fork (navperf): its next tune puts the list back as before
         // In Copper's own world: the forms handler it tells is heard from there only (Fork/MCP/Frames.swift).
-        controller.addUserScript(WKUserScript(source: typing, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .copper))
+        controller.addUserScript(typingScript)
         // Live web frames say where they are (CanvasFrames), from their own world.
         controller.addUserScript(frameScript)
         return true
