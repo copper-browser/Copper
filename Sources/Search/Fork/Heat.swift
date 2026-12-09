@@ -65,18 +65,16 @@ final class Heat: ObservableObject {
         self.browser = browser
         guard timer == nil else { return }
         sample()
-        timer = Timer.scheduledTimer(withTimeInterval: period, repeats: true) { [weak self] _ in
-            Task { @MainActor [weak self] in self?.sample() }
+        let timer = Timer(timeInterval: period, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.sample() }
         }
+        timer.tolerance = period * 0.25
+        RunLoop.main.add(timer, forMode: .common)
+        self.timer = timer
     }
 
-    func reading(for tab: Tab) -> Reading? {
-        readings[tab.id]
-    }
-
-    func isHot(_ tab: Tab) -> Bool {
-        hot.contains(tab.id)
-    }
+    func reading(for tab: Tab) -> Reading? { readings[tab.id] }
+    func isHot(_ tab: Tab) -> Bool { hot.contains(tab.id) }
 
     /// Fork (tab-memory): what a tab's page weighs — its web process and
     /// that process's physical footprint. Nil with no page built; read when
@@ -86,19 +84,33 @@ final class Heat: ObservableObject {
         return (pid, bytes)
     }
 
+    /// Total unique web-process bytes across loaded tabs, caching per-PID
+    /// footprints so shared processes are weighed once.
+    func looseFootprint(_ tabs: [Tab]) -> (total: UInt64, byTab: [Tab.ID: UInt64]) {
+        var byPID: [pid_t: UInt64] = [:]
+        var byTab: [Tab.ID: UInt64] = [:]
+        for tab in tabs where tab.built != nil && !tab.asleep {
+            guard let web = tab.built, let pid = webProcessID(web) else { continue }
+            let bytes = byPID[pid] ?? { let v = Breadcrumbs.footprint(of: pid) ?? 0; byPID[pid] = v; return v }()
+            byTab[tab.id] = bytes
+        }
+        return (byPID.values.reduce(0, +), byTab)
+    }
+
     /// Bench's `heat` verb: only already-built tabs are reported, preserving
     /// the same no-side-effects rule as the sampler. Every window's and every
     /// space's, with what each weighs (Fork: tab-memory); CPU is sampled for
     /// the front window's row only.
     func bench(_ request: [String: Any] = [:], in browser: Browser) -> [String: Any] {
+        var byPID: [pid_t: UInt64] = [:]
         let tabs = AgentTabs.all.filter { $0.built != nil }.map { tab -> [String: Any] in
             let reading = readings[tab.id]
-            let weight = weight(of: tab)
-            let pid = reading?.pid ?? weight?.pid
+            let pid = reading?.pid ?? tab.built.flatMap(webProcessID)
+            let bytes = pid.flatMap { p in byPID[p] ?? Breadcrumbs.footprint(of: p).map { byPID[p] = $0; return $0 } }
             return [
                 "id": tab.id.uuidString,
                 "title": tab.label,
-                "mb": weight.map { Int($0.bytes / 1_048_576) } ?? NSNull(),
+                "mb": bytes.map { Int($0 / 1_048_576) } ?? NSNull(),
                 "pid": pid.map { $0 } ?? NSNull(),
                 "cpu": reading?.cpu ?? 0,
                 "sustained": reading?.sustained ?? 0,
@@ -115,6 +127,8 @@ final class Heat: ObservableObject {
             return
         }
 
+        // Only built pages can have a web process; checking `built != nil` first
+        // avoids KVC lookups on asleep tabs.
         let built = browser.tabs.compactMap { tab -> (Tab, PageView, pid_t)? in
             guard let web = tab.built,
                   let pid = webProcessID(web), pid > 0 else { return nil }
@@ -152,7 +166,7 @@ final class Heat: ObservableObject {
             let current = max((cpu - previous.cpu) / elapsed * 100, 0)
             var history = histories[tab.id, default: []]
             history.append(Tick(time: now, cpu: current))
-            history.removeAll { now - $0.time > window }
+            history.removeAll { now - $0.time > window * 1_000_000_000 }
             histories[tab.id] = history
             let sustained = history.map { $0.cpu }.reduce(0, +) / Double(max(history.count, 1))
             let reading = Reading(pid: pid, cpu: current, sustained: sustained, shared: (counts[pid] ?? 0) > 1)
@@ -184,7 +198,7 @@ final class Heat: ObservableObject {
 
     private func sampleGPU(now: Double, built: [(Tab, PageView, pid_t)], usage: inout [pid_t: Double]) {
         let privateGPU = built.lazy.compactMap { self.gpuProcessID($0.1) }.first
-        let candidate = privateGPU ?? gpuPID ?? scanGPUProcess(parent: getpid())
+        let candidate = privateGPU ?? gpuPID
         guard let pid = candidate, let cpu = usage[pid] ?? processCPU(pid) else {
             gpuPID = nil
             gpuSample = nil
@@ -202,7 +216,8 @@ final class Heat: ObservableObject {
         gpuSample = ProcessSample(cpu: cpu, time: now)
     }
 
-    private func webProcessID(_ web: PageView) -> pid_t? {
+    /// Shared WebKit process-id lookup (used by Heat, Sleep, PinsAwake, TaskManager).
+    func webProcessID(_ web: WKWebView) -> pid_t? {
         privateProcessID(web, selector: "_webProcessIdentifier")
     }
 
@@ -236,29 +251,5 @@ final class Heat: ObservableObject {
 
     private func nanoseconds(_ absolute: UInt64) -> Double {
         Double(absolute) * Double(timebase.numer) / Double(timebase.denom)
-    }
-
-    /// Last-resort GPU lookup for WebKit releases that do not expose the
-    /// private GPU selector. Restricting the match to a child of Copper avoids
-    /// attributing another app's WebKit GPU helper to this window.
-    private func scanGPUProcess(parent: pid_t) -> pid_t? {
-        let size = proc_listpids(UInt32(PROC_ALL_PIDS), 0, nil, 0)
-        guard size > 0 else { return nil }
-        var pids = [pid_t](repeating: 0, count: Int(size) / MemoryLayout<pid_t>.size + 1)
-        let bytes = pids.withUnsafeMutableBytes {
-            proc_listpids(UInt32(PROC_ALL_PIDS), 0, $0.baseAddress, Int32($0.count))
-        }
-        guard bytes > 0 else { return nil }
-        let count = min(Int(bytes) / MemoryLayout<pid_t>.size, pids.count)
-        for pid in pids.prefix(count) where pid > 0 {
-            var path = [CChar](repeating: 0, count: Int(MAXPATHLEN))
-            guard proc_pidpath(pid, &path, UInt32(path.count)) > 0,
-                  String(cString: path).hasSuffix("com.apple.WebKit.GPU") else { continue }
-            var info = proc_bsdinfo()
-            let infoBytes = proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, Int32(MemoryLayout<proc_bsdinfo>.size))
-            guard infoBytes > 0, info.pbi_ppid == parent else { continue }
-            return pid
-        }
-        return nil
     }
 }

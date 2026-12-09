@@ -296,9 +296,6 @@ struct ContentView: View {
     /// Fork (perf): the field up, ⌘K or not (`fieldShowing`, the transition
     /// below) — see `Browser.Bar`.
     @ObservedObject private var bar: Browser.Bar
-    @ObservedObject private var recent = Recent.shared
-    @ObservedObject private var canvases = Canvases.shared
-    @ObservedObject private var clearTabs = ClearTabs.shared
     @ObservedObject private var launch = Launch.shared // Fork (launch): the column waits for the page (Fork/Launch.swift)
 
     @State private var keys: Any?
@@ -339,12 +336,7 @@ struct ContentView: View {
                     // One stage, always.
                     if let tab = browser.active {
                         SplitStage(browser: browser, active: tab, inset: sidebar, right: right, framed: band > 0) // Fork (page-frame; uitype: the top-tab page is a card too)
-                            .overlay {
-                                if recent.showing {
-                                    RecentStrip(browser: browser)
-                                        .allowsHitTesting(false)
-                                }
-                            }
+                            .overlay { RecentStrip(browser: browser) }
                             .overlay(alignment: .topTrailing) {
                                 if browser.finding {
                                     FindBar(browser: browser)
@@ -407,8 +399,6 @@ struct ContentView: View {
         }
         .padding(.bottom, 30)
         .animation(Motion.settle, value: browser.veiling)
-        .animation(Motion.settle, value: clearTabs.generation)
-        .animation(Motion.settle, value: canvases.newInvite)
     }
 
     /// Fork (uichrome): the password offer hangs off the chrome — beside the

@@ -14,6 +14,13 @@ struct RecentStrip: View {
     }
 
     var body: some View {
+        if recent.showing {
+            strip
+                .allowsHitTesting(false)
+        }
+    }
+
+    private var strip: some View {
         HStack(spacing: 2) {
             ForEach(tabs, id: \.id) { tab in
                 item(tab)

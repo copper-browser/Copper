@@ -932,7 +932,6 @@ final class Browser: NSObject {
         // space at the head of its loose tabs.
         Spaces.shared.unpin(tab, in: self)
         writeSession(now: true)
-        rememberSession()
     }
 
     // MARK: - the address, in the tab itself
@@ -1027,7 +1026,6 @@ final class Browser: NSObject {
     @ObservationIgnored var storeWatch: AnyCancellable?
     @ObservationIgnored private var hush: DispatchWorkItem?
     @ObservationIgnored private var zoomShown = 100
-    @ObservationIgnored private var remembering = false
     /// The untouched blank tab created only for a reopened/new window. It is
     /// removed on close without affecting the shared real rows.
     @ObservationIgnored private var windowBlankID: Tab.ID?
@@ -1219,18 +1217,14 @@ final class Browser: NSObject {
     private func writeSession(now: Bool = false) {
         // Spaces owns the rows for every window; session.json is still the
         // single canonical tab store. windows.json records view state only.
+        Spaces.shared.cancelKeep()
         Session.write(now: now, Spaces.shared.shape(visible: tabs, active: activeID))
         if !primary { Windows.keep(self, now: now) }
     }
 
     private func rememberSession() {
-        guard !remembering else { return }
-        remembering = true
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in
-            guard let self else { return }
-            remembering = false
-            writeSession()
-        }
+        Spaces.shared.keep(pins: false)
+        if !primary { Windows.keep(self) }
     }
 
     /// The app is quitting. Whatever the debounce above was waiting out, it
@@ -1453,9 +1447,9 @@ final class Browser: NSObject {
 
     func select(_ tab: Tab) {
         cancelTabEdit()
-        summoning = false
-        launching = false
-        suggesting = nil
+        if summoning { summoning = false }
+        if launching { launching = false }
+        if suggesting != nil { suggesting = nil }
         if !tabs.contains(where: { $0.id == tab.id }), let space = Spaces.shared.spaceID(of: tab) {
             // Straight to this tab, not by way of the one the space last showed.
             Spaces.shared.select(space, in: self, landing: tab.id)
@@ -1485,8 +1479,8 @@ final class Browser: NSObject {
         if !tab.wake() { tab.revive() }
         Pace.step("select.woke")
         rememberSession()
-        editing = false
-        typed = ""
+        if editing { editing = false }
+        if !typed.isEmpty { typed = "" }
         Pace.step("select.done")
     }
 
@@ -1929,11 +1923,15 @@ final class Browser: NSObject {
         // A tab just put down with ⌘W has no page to lift a video out of, and
         // asking it would only build an empty view to ask.
         guard let tab, !tab.isBlank, !tab.asleep, !floater.showing else { return }
+        // On a quiet leave, non-player sites only float audible video (`strict`),
+        // so skip the JS round-trip entirely when WebKit reports no audio.
+        let strict = quietly && !Players.knows(tab.address)
+        if strict && !tab.noisy { return }
         // On its own, from a site whose video is the point of the site — or,
         // elsewhere, only a video you can hear (Fork (ardia polish)): a hero
         // background on a studio's home page is a video too, muted, and it
         // followed people around the desktop. ⌘⇧P still lifts from anywhere.
-        tab.web.evaluateJavaScript(Isolate.on(strict: quietly && !Players.knows(tab.address))) { [weak self] answer, _ in
+        tab.web.evaluateJavaScript(Isolate.on(strict: strict)) { [weak self] answer, _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
                 guard (answer as? String) == "floating" else {

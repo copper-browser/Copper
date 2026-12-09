@@ -136,18 +136,19 @@ extension Browser {
         guard prefs.sleepsTabs else { return [] }
         let wait = given ?? after ?? Browser.sleepAfter
         let now = Date()
-        var seen = Set<Tab.ID>()
-        let candidates = (Windows.all.flatMap(\.tabs) + Spaces.shared.parkedTabs).filter { seen.insert($0.id).inserted }
+        let candidates = AgentTabs.all
         let bench = given != nil || Store.settings.double(forKey: "sleep.after") > 0
         // Fork (over-budget): the budgets may take a tab sooner (SleepPlan.after).
         let soonest = bench ? wait : min(wait, Browser.overBudgetAfter)
         let rested = candidates.filter { now.timeIntervalSince($0.touched) >= soonest && awake(because: $0) == nil }
-        // Fork (tab-memory): weighed once, and only the ones that could go.
-        // A tab an agent opened and is done with goes the same way: nobody
-        // chose to keep it loaded.
+        guard !rested.isEmpty else { return [] }
+        // Fork (tab-memory): weigh every loaded process once per sweep rather
+        // than re-running proc_pid_rusage per candidate tab.
+        let loaded = candidates.filter { $0.built != nil && !$0.asleep }
+        let footprint = Heat.shared.looseFootprint(loaded.filter { $0.pin == nil })
         let heavy = Set(rested.filter {
             // Fork (covers): a pin here may doze (awake(because:)): it goes whatever the budget says.
-            $0.pin != nil || AgentTabs.opened.contains($0.id) || (Heat.shared.weight(of: $0)?.bytes ?? 0) >= Browser.heavy
+            $0.pin != nil || AgentTabs.opened.contains($0.id) || (footprint.byTab[$0.id] ?? 0) >= Browser.heavy
         }.map(\.id))
         guard !bench else {
             let idle = rested
@@ -164,17 +165,11 @@ extension Browser {
         // kept the fans going for twelve hours — and any heavy one.
         // Fork (idle-memory): and as many as it takes to bring the pages that
         // may sleep inside their footprint budget (`SleepPlan`).
-        let loaded = candidates.filter { $0.built != nil && !$0.asleep }
-        var pids = Set<pid_t>()
-        let bytes = loaded.filter { $0.pin == nil }.reduce(UInt64(0)) { sum, tab in
-            guard let weight = Heat.shared.weight(of: tab), pids.insert(weight.pid).inserted else { return sum }
-            return sum + weight.bytes
-        }
         let plan = SleepPlan(overCount: loaded.count - Browser.awakeBudget,
-                             overBytes: Int64(bytes) - Int64(Browser.footprintBudget), ceiling: Browser.sleepCeiling, after: wait)
+                             overBytes: Int64(footprint.total) - Int64(Browser.footprintBudget), ceiling: Browser.sleepCeiling, after: wait)
         let resting = rested.map { tab in
             SleepPlan.Resting(id: tab.id, left: now.timeIntervalSince(tab.touched),
-                              bytes: heavy.contains(tab.id) || plan.overBytes > 0 ? Heat.shared.weight(of: tab)?.bytes ?? 0 : 0,
+                              bytes: footprint.byTab[tab.id] ?? 0,
                               remembered: Spaces.shared.remembered(tab.id), heavy: heavy.contains(tab.id), hot: Heat.shared.isHot(tab))
         }
         let ids = Set(plan.choose(resting))
@@ -192,9 +187,9 @@ extension Browser {
     /// then loads the page again, from the cache, where it left off.
     func dropBackForward() {
         let now = Date()
-        var seen = Set<Tab.ID>()
-        for tab in Windows.all.flatMap(\.tabs) + Spaces.shared.parkedTabs where seen.insert(tab.id).inserted {
-            guard let web = tab.built, web.responds(to: BackForward.clear) else { continue }
+        for tab in AgentTabs.all {
+            guard let web = tab.built, !web.backForwardList.backList.isEmpty || !web.backForwardList.forwardList.isEmpty,
+                  web.responds(to: BackForward.clear) else { continue }
             let onScreen = Windows.all.contains { $0.activeID == tab.id } || Split.shared.has(tab.id)
             guard BackForward.mayDrop(onScreen: onScreen, left: now.timeIntervalSince(tab.touched)) else { continue }
             web.perform(BackForward.clear)

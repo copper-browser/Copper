@@ -1123,7 +1123,7 @@ final class Tab: ObservableObject, Identifiable {
         guard Covers.keeps(self), let jar, let url = address, let built else { return done() }
         let size = built.bounds.size
         built.takeSnapshot(with: nil) { image, _ in
-            if let cg = image?.cgImage(forProposedRect: nil, context: nil, hints: nil) { Covers.save(cg, size: size, for: url, jar: jar) }
+            if let cg = image?.cgImage(forProposedRect: nil, context: nil, hints: nil) { Covers.save(cg, size: size, for: url, jar: jar, evict: false) }
             done()
         }
     }
@@ -1141,22 +1141,19 @@ final class Tab: ObservableObject, Identifiable {
         }
     }
 
-    /// The page as it looks right now, compressed. Drawn by the page's own
-    /// process, so a view that is off screen — every tab but the one you are
-    /// on — can still be pictured. Nil when there is nothing to draw.
+    /// The page as it looks right now, compressed and tagged once with its
+    /// size in points and ground colour so `Covers.save` writes it straight
+    /// to disk without decoding and re-encoding.
     func snapshot(_ done: @escaping (Data?) -> Void) {
         guard let built else { return done(nil) }
-        // Fork (wake-cover): the size the picture is of, in points. The JPEG
-        // it becomes carries only pixels, and a Retina picture read back is
-        // twice the size it was taken at.
         let size = built.bounds.size
         built.takeSnapshot(with: nil) { [weak self] image, _ in
             guard let image, let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
                 return done(nil)
             }
             DispatchQueue.global(qos: .utility).async {
-                let data = Tab.jpeg(cg)
                 let ground = Tab.ground(of: cg) // Fork (wake-cover)
+                let data = CoverStore.fit(cg, size: size, ground: ground, most: Covers.store.most)
                 DispatchQueue.main.async {
                     MainActor.assumeIsolated {
                         self?.pictureSize = size
@@ -1207,13 +1204,6 @@ final class Tab: ObservableObject, Identifiable {
         let g = CGFloat(best.reduce(0) { $0 + $1.g }) / n / 255
         let b = CGFloat(best.reduce(0) { $0 + $1.b }) / n / 255
         return NSColor(srgbRed: r, green: g, blue: b, alpha: 1)
-    }
-
-    nonisolated private static func jpeg(_ image: CGImage) -> Data? {
-        let data = NSMutableData()
-        guard let out = CGImageDestinationCreateWithData(data, "public.jpeg" as CFString, 1, nil) else { return nil }
-        CGImageDestinationAddImage(out, image, [kCGImageDestinationLossyCompressionQuality: 0.55] as CFDictionary)
-        return CGImageDestinationFinalize(out) ? data as Data : nil
     }
 
     /// What the store page's own button should say: added, on its way, or
@@ -1359,6 +1349,13 @@ final class Tab: ObservableObject, Identifiable {
             web.load(URLRequest(url: address))
             return
         }
+        // Check the web process liveness without waking the JS runtime when
+        // the tab already has a live WebContent process (kill(pid, 0) == 0).
+        // Falls back to the JS probe if the private PID selector isn't exposed.
+        if let pid = Heat.shared.webProcessID(web) {
+            if kill(pid, 0) != 0 && errno == ESRCH { recoverFromCrash() }
+            return
+        }
         web.evaluateJavaScript("document.readyState") { [weak self] _, error in
             MainActor.assumeIsolated {
                 guard let self, let error = error as NSError? else { return }
@@ -1379,11 +1376,11 @@ final class Tab: ObservableObject, Identifiable {
     func wake() -> Bool {
         guard let url = pending else { return false }
         pending = nil
-        failure = nil
-        reading = 0
-        reader = false
-        typing = false
-        immersed = false
+        if failure != nil { failure = nil }
+        if reading != 0 { reading = 0 }
+        if reader { reader = false }
+        if typing { typing = false }
+        if immersed { immersed = false }
         let state = memory
         memory = nil
         dozed = false // Fork (covers)
@@ -1532,6 +1529,7 @@ final class Tab: ObservableObject, Identifiable {
         for name in Tab.copperRelays { controller.removeScriptMessageHandler(forName: name, contentWorld: .copper) } // Fork (agent-world)
         controller.removeScriptMessageHandler(forName: FormRelay.name, contentWorld: .copper)
         controller.removeScriptMessageHandler(forName: Passkeys.name, contentWorld: .page)
+        controller.removeScriptMessageHandler(forName: PageVoiceRelay.name, contentWorld: .page)
         Passkeys.drop(self) // Fork (passkey-picker): the page waiting on a passkey is gone
         controller.removeAllUserScripts()
         Tab.armed.removeObject(forKey: controller) // Fork (navperf)

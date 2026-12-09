@@ -310,8 +310,8 @@ final class Spaces: ObservableObject {
     func frontChanged(_ browser: Browser) {
         PageHandoff.shared.soon() // Fork (ardia: automation): Handoff follows the window in front
         guard currentByBrowser[ObjectIdentifier(browser)] != nil else { return }
-        current = current(in: browser)
-        objectWillChange.send()
+        let next = current(in: browser)
+        if current != next { current = next }
     }
 
     func activeChanged(_ browser: Browser) {
@@ -433,16 +433,24 @@ final class Spaces: ObservableObject {
     private var keeping: DispatchWorkItem?
 
     /// Write the session soon. A rename arrives a keystroke at a time, so
-    /// this waits for the typing to stop.
-    private func keep() {
-        PinsAwake.shared.changed() // Fork (pins-awake): a pin that turned up without its page loads in the background
+    /// this waits for the typing to stop. Also cancels any pending write when
+    /// `Session.write` is invoked directly by `Browser.writeSession`.
+    /// `pins`: only structural edits need to check whether a pin lacks a page.
+    func keep(pins: Bool = true) {
+        if pins { PinsAwake.shared.changed() } // Fork (pins-awake): a pin that turned up without its page loads in the background
         keeping?.cancel()
         let work = DispatchWorkItem { [weak self] in
             guard let self, let browser = browser ?? mainBrowser else { return }
+            self.keeping = nil
             Session.write(now: false, shape(visible: browser.tabs, active: browser.activeID))
         }
         keeping = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8, execute: work)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0, execute: work)
+    }
+
+    func cancelKeep() {
+        keeping?.cancel()
+        keeping = nil
     }
 
     // MARK: - switching
@@ -487,9 +495,13 @@ final class Spaces: ObservableObject {
         // when it was picked, and a tab read for half an hour slept a minute
         // after you switched away, then reloaded when you came back.
         browser.active?.touch()
-        objectWillChange.send() // `current(in:)` is read by views, and is not @Published
         currentByBrowser[key] = id
-        if browser.primary { current = id; SpaceWarm.left(old) } // Fork (idle-memory): the space warmed at the next launch
+        if browser.primary {
+            current = id // @Published sends objectWillChange once
+            SpaceWarm.left(old) // Fork (idle-memory): the space warmed at the next launch
+        } else {
+            objectWillChange.send() // `current(in:)` is read by views, and is not @Published
+        }
         browser.taken = nil
         let next = projection(id)
         setProjection(next, in: browser)
@@ -506,8 +518,15 @@ final class Spaces: ObservableObject {
         // touched last.
         let pool = remembered == nil && row(id).isEmpty ? [] : next
         if let active = asked ?? pick(from: pool, remembered: remembered, for: browser, steal: false) {
-            browser.activeID = nil
-            browser.select(active)
+            // Avoid a redundant `activeID = nil` state hop (extra SwiftUI/Handoff
+            // notifications) when switching to a different tab; when landing on
+            // the same pin, touch & ensure it is awake without tearing it down.
+            if browser.activeID != active.id {
+                browser.select(active)
+            } else {
+                active.touch()
+                if !active.wake() { active.revive() }
+            }
         } else {
             browser.activeID = nil
             browser.newTab()
