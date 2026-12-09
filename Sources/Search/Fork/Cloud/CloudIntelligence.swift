@@ -23,6 +23,16 @@ struct CloudProvided: Codable, Equatable {
         var key: String?
         var endpoint: String?
         var model: String?
+        var fallbackKey: String?
+        var fallbackEndpoint: String?
+        var fallbackModel: String?
+
+        enum CodingKeys: String, CodingKey {
+            case key, endpoint, model
+            case fallbackKey = "fallback_key"
+            case fallbackEndpoint = "fallback_endpoint"
+            case fallbackModel = "fallback_model"
+        }
     }
     struct RouterPart: Codable, Equatable {
         var key: String?
@@ -84,8 +94,16 @@ struct CloudProvided: Codable, Equatable {
         }
         var out = CloudProvided()
         if let jev = object["jev"] as? [String: Any] {
-            let part = JevPart(key: text(jev["key"]), endpoint: text(jev["endpoint"]), model: text(jev["model"]))
-            if part.key != nil || part.endpoint != nil || part.model != nil { out.jev = part }
+            let fb = jev["fallback"] as? [String: Any]
+            let part = JevPart(
+                key: text(jev["key"]),
+                endpoint: text(jev["endpoint"]),
+                model: text(jev["model"]),
+                fallbackKey: text(fb?["key"]) ?? text(jev["fallback_key"]),
+                fallbackEndpoint: text(fb?["endpoint"]) ?? text(jev["fallback_endpoint"]),
+                fallbackModel: text(fb?["model"]) ?? text(jev["fallback_model"])
+            )
+            if part.key != nil || part.endpoint != nil || part.model != nil || part.fallbackKey != nil { out.jev = part }
         }
         if let router = object["router"] as? [String: Any] {
             let part = RouterPart(key: text(router["key"]), url: text(router["url"]))

@@ -123,10 +123,13 @@ enum AgentTelemetry {
     // MARK: - classification & privacy scrubbing
 
     static func classifyMode(endpoint: String, clientModel: String, serverModel: String) -> Mode {
-        for raw in [serverModel, clientModel] {
-            let m = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-            if m == "mx" || m.hasPrefix("mx-") || m == "memex" || m.hasPrefix("memex-") { return .mx }
+        let srv = serverModel.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if !srv.isEmpty {
+            if srv == "mx" || srv.hasPrefix("mx-") || srv == "memex" || srv.hasPrefix("memex-") { return .mx }
+            return .jevTurbo
         }
+        let cli = clientModel.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if cli == "mx" || cli.hasPrefix("mx-") || cli == "memex" || cli.hasPrefix("memex-") { return .mx }
         let ep = endpoint.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         if let url = URL(string: ep) {
             let host = (url.host ?? "").lowercased(), path = url.path.lowercased()

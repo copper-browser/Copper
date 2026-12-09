@@ -2477,6 +2477,7 @@ enum Ultrafast {
             let asking = trace.phase(.ask, strategy.llm ? "Asking the model which move" : seeing.needsBox ? "Asking Jev which move, and where" : seeing.usesPicture ? "Asking Jev which move, with a picture" : "Asking Jev which move")
             let decideStarted = Date()
             var decision: Decision
+            var usedLLMFallback = false
             if strategy.llm {
                 do {
                     decision = try await Ultrafast.chooseLLM(obs, goal: goal, history: history, keys: keys, strategy: strategy)
@@ -2487,29 +2488,47 @@ enum Ultrafast {
                     spent.llmIn += miss.inputTokens; spent.llmOut += miss.outputTokens; spent.llmUsd += miss.costUsd; spent.llmModel = miss.model
                     throw Failure(text: miss.text)
                 }
-            } else if seeing == .pixels, let shot {
-                decision = try await Ultrafast.choosePixels(tab, obs, goal: goal, history: history, keys: keys, shot: shot, model: model, strategy: strategy)
             } else {
-                func ask(_ seeing: Vision) async throws -> Decision {
-                    try await Ultrafast.choose(shown, goal: goal, history: history, keys: keys,
-                                               signInAvailable: signInAvailable, autofill: autofillAvailable,
-                                               vision: seeing, shot: seeing.usesPicture ? shot : nil, model: model, strategy: strategy,
-                                               doneRefused: doneRefused, blockedRefused: blockedRefused,
-                                               noScroll: barrenScrolls >= Session.barrenLimit,
-                                               askUnmet: doubts > 0 || confirmOnly, confirmOnly: confirmOnly, refusal: refusal,
-                                               notes: coveredNote.map { [$0] } ?? [])
-                }
-                decision = try await ask(seeing)
-                if vision == .auto, seeing == .off, decision.target != nil, Ultrafast.sharesName(shown, choice: decision.choice) {
-                    // Two controls by the chosen one's name: asked again with the numbered picture.
-                    let taken = try await Ultrafast.shot(tab, shown, vision: .marks)
-                    shot = taken
-                    spent.shotMs += taken.ms
-                    pictured += 1
-                    spent.jevMs += decision.latencyMs
-                    spent.tokens += decision.inputTokens
-                    spent.requests += decision.requests
-                    decision = try await ask(.marks)
+                do {
+                    if seeing == .pixels, let shot {
+                        decision = try await Ultrafast.choosePixels(tab, obs, goal: goal, history: history, keys: keys, shot: shot, model: model, strategy: strategy)
+                    } else {
+                        func ask(_ seeing: Vision) async throws -> Decision {
+                            try await Ultrafast.choose(shown, goal: goal, history: history, keys: keys,
+                                                       signInAvailable: signInAvailable, autofill: autofillAvailable,
+                                                       vision: seeing, shot: seeing.usesPicture ? shot : nil, model: model, strategy: strategy,
+                                                       doneRefused: doneRefused, blockedRefused: blockedRefused,
+                                                       noScroll: barrenScrolls >= Session.barrenLimit,
+                                                       askUnmet: doubts > 0 || confirmOnly, confirmOnly: confirmOnly, refusal: refusal,
+                                                       notes: coveredNote.map { [$0] } ?? [])
+                        }
+                        decision = try await ask(seeing)
+                        if vision == .auto, seeing == .off, decision.target != nil, Ultrafast.sharesName(shown, choice: decision.choice) {
+                            // Two controls by the chosen one's name: asked again with the numbered picture.
+                            let taken = try await Ultrafast.shot(tab, shown, vision: .marks)
+                            shot = taken
+                            spent.shotMs += taken.ms
+                            pictured += 1
+                            spent.jevMs += decision.latencyMs
+                            spent.tokens += decision.inputTokens
+                            spent.requests += decision.requests
+                            decision = try await ask(.marks)
+                        }
+                    }
+                } catch {
+                    // If the System One endpoint is unreachable or errored (and any
+                    // configured backup System One endpoint also failed), fail open to
+                    // the user's configured LLM rather than breaking the run.
+                    guard Jev.shouldFallback(error), Intelligence.shared.modelReady else { throw error }
+                    usedLLMFallback = true
+                    do {
+                        decision = try await Ultrafast.chooseLLM(obs, goal: goal, history: history, keys: keys, strategy: strategy)
+                    } catch let miss as Ultrafast.LLMMiss {
+                        spent.decideMs += Date().timeIntervalSince(decideStarted) * 1000
+                        spent.jevMs += miss.latencyMs
+                        spent.llmIn += miss.inputTokens; spent.llmOut += miss.outputTokens; spent.llmUsd += miss.costUsd; spent.llmModel = miss.model
+                        throw Failure(text: miss.text)
+                    }
                 }
             }
             let decideMs = Date().timeIntervalSince(decideStarted) * 1000
@@ -2518,7 +2537,7 @@ enum Ultrafast {
             spent.tokens += decision.inputTokens
             spent.requests += decision.requests
             if !decision.model.isEmpty { answeredBy = decision.model }
-            if strategy.llm { spent.llmIn += decision.inputTokens; spent.llmOut += decision.outputTokens; spent.llmUsd += decision.costUsd; spent.llmModel = decision.model }
+            if strategy.llm || usedLLMFallback { spent.llmIn += decision.inputTokens; spent.llmOut += decision.outputTokens; spent.llmUsd += decision.costUsd; spent.llmModel = decision.model }
             // The ms column says how long Jev took; the box's fate is news.
             trace.close(phase: asking, detail: decision.boxHit.map { $0 ? "box hit" : "box missed" })
             if stopped() { return nil }
