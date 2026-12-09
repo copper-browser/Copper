@@ -1706,6 +1706,7 @@ final class PageView: WKWebView {
     override func willOpenMenu(_ menu: NSMenu, with event: NSEvent) {
         super.willOpenMenu(menu, with: event)
         ImageRelay.clean(menu) // Fork (page-tools): Copy Link without its trackers (ImageMenu.swift)
+        ImageRelay.searchHere(menu, from: self) // Fork: Search with Google in Copper, not the default browser
         defer { ContextActions.add(to: menu, from: self) } // Fork (ctx-actions): your own, last (Fork/ContextActions.swift)
         guard #available(macOS 15.4, *),
               let tab = Windows.all.flatMap(\.tabs).first(where: { $0.built === self }) // Fork: windows

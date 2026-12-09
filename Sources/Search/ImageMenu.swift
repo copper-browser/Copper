@@ -78,6 +78,31 @@ final class ImageRelay: NSObject, WKScriptMessageHandler {
         menu.insertItem(ours, at: at)
     }
 
+    /// WebKit's own Search with Google goes through the system's web-search
+    /// service, which opens the default browser; this one searches the
+    /// selection with Copper's engine, in a new tab next to the page.
+    @MainActor static func searchHere(_ menu: NSMenu, from view: WKWebView) {
+        guard let at = menu.items.firstIndex(where: { $0.identifier?.rawValue == "WKMenuItemIdentifierSearchWeb" }),
+              let browser = Windows.all.first(where: { $0.tabs.contains { $0.built === view } })
+        else { return }
+        let noted = ContextActions.clicked
+        let sel = noted.view.view === view && ProcessInfo.processInfo.systemUptime - noted.at < 2 ? noted.info["sel"] : nil
+        let engine = SearchEngines.current
+        let ours = ImageMenuItem("Search with \(engine.name)") { [weak browser, weak view] in
+            func go(_ text: String?) {
+                let words = (text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !words.isEmpty, let url = engine.url(for: words) else { return }
+                browser?.open(url, foreground: true)
+            }
+            if let sel, !sel.isEmpty { return go(sel) }
+            // The listener missed it (a page that stops the event): ask the page now.
+            view?.evaluateJavaScript("String(window.getSelection())") { value, _ in go(value as? String) }
+        }
+        ours.identifier = menu.items[at].identifier
+        menu.removeItem(at: at)
+        menu.insertItem(ours, at: at)
+    }
+
     func userContentController(
         _ controller: WKUserContentController,
         didReceive message: WKScriptMessage
