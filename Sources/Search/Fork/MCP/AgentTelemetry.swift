@@ -140,13 +140,21 @@ enum AgentTelemetry {
         return .jevTurbo
     }
 
+    /// Returns the remote collector URL ONLY when explicitly configured (via
+    /// local `telemetryEndpoint` or Copper Cloud `telemetry.endpoint`). Never
+    /// derives a collector URL from `jevEndpoint` so telemetry can never be
+    /// posted to a third-party System One vendor host.
     static func resolvedEndpoint(keys: Intelligence.Keys) -> URL? {
-        if let explicit = keys.telemetryEndpoint?.trimmingCharacters(in: .whitespacesAndNewlines),
-           !explicit.isEmpty, let url = validWebURL(explicit) { return url }
-        let raw = keys.jevEndpoint.trimmingCharacters(in: .whitespacesAndNewlines)
-        let trimmed = raw.hasSuffix("/") ? String(raw.dropLast()) : raw
-        guard trimmed.lowercased().hasSuffix("/v1/systemone") else { return nil }
-        return validWebURL(String(trimmed.dropLast("/v1/systemone".count)) + "/v1/telemetry")
+        guard let explicit = keys.telemetryEndpoint?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !explicit.isEmpty else { return nil }
+        return validWebURL(explicit)
+    }
+
+    static func resolvedBearerKey(keys: Intelligence.Keys) -> String {
+        if let explicit = keys.telemetryKey?.trimmingCharacters(in: .whitespacesAndNewlines), !explicit.isEmpty {
+            return explicit
+        }
+        return keys.jevKey.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     private static func validWebURL(_ raw: String) -> URL? {
@@ -650,7 +658,7 @@ enum AgentTelemetry {
             AgentTelemetry.appendLocal(event, to: fileURL)
             let keys = keysProvider()
             if let endpoint = AgentTelemetry.resolvedEndpoint(keys: keys), let sender {
-                sender(event, endpoint, keys.jevKey)
+                sender(event, endpoint, AgentTelemetry.resolvedBearerKey(keys: keys))
             }
         }
     }
