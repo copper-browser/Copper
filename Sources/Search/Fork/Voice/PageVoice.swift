@@ -97,11 +97,23 @@ final class PageVoice {
         return scheme == "http" && ["localhost", "127.0.0.1", "::1"].contains(host.lowercased())
     }
 
-    /// The page's half, injected into every main frame at document start; it
-    /// defines nothing unless the host is listed.
+    /// The page's half, injected into listed hosts at document start.
+    private static var cachedScript: (sites: [String], script: WKUserScript)?
+
     static var script: String {
-        let sites = (try? JSONSerialization.data(withJSONObject: sites)).flatMap { String(data: $0, encoding: .utf8) } ?? "[]"
-        return pageScript.replacingOccurrences(of: "__SITES__", with: sites)
+        let current = sites
+        let json = (try? JSONSerialization.data(withJSONObject: current)).flatMap { String(data: $0, encoding: .utf8) } ?? "[]"
+        return pageScript.replacingOccurrences(of: "__SITES__", with: json)
+    }
+
+    static func userScript(for host: String?) -> WKUserScript? {
+        let current = sites
+        guard let host, allows(host: host, sites: current) else { return nil }
+        if let cached = cachedScript, cached.sites == current { return cached.script }
+        let json = (try? JSONSerialization.data(withJSONObject: current)).flatMap { String(data: $0, encoding: .utf8) } ?? "[]"
+        let built = WKUserScript(source: pageScript.replacingOccurrences(of: "__SITES__", with: json), injectionTime: .atDocumentStart, forMainFrameOnly: true)
+        cachedScript = (current, built)
+        return built
     }
 
     // MARK: - sessions

@@ -1130,7 +1130,7 @@ final class Browser: NSObject {
             .sink { [weak self] on in
                 guard let self else { return }
                 Shield.shared.enabled = on
-                Shield.shared.apply(to: Windows.all.flatMap(\.tabs).compactMap { $0.built?.configuration.userContentController }) // Fork: windows
+                Shield.shared.apply(to: Windows.all.flatMap(\.tabs).compactMap { $0.built?.contentController ?? $0.built?.configuration.userContentController }) // Fork: windows
                 announce(on ? "Ads and trackers blocked" : "Blocking off — reload to see the difference")
             }
             .store(in: &bag)
@@ -1170,7 +1170,8 @@ final class Browser: NSObject {
                 // re-arming with nothing would quietly restore every element
                 // this person had taken off, everywhere.
                 for tab in Windows.all.flatMap(\.tabs) { // Fork: windows
-                    tab.arm(hiding: curtain.css(on: curtain.host(of: tab.address)))
+                    let host = curtain.host(of: tab.address)
+                    tab.arm(hiding: curtain.css(on: host), host: host)
                 }
                 announce(on ? "Passkeys offered again — reload the page" : "Sites will ask for a password instead")
             }
@@ -2626,8 +2627,9 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
                 return
             }
             if action.targetFrame?.isMainFrame ?? true, let url {
-                tab.arm(hiding: curtain.css(on: curtain.host(of: url)))
-                Shield.shared.tune(webView.configuration.userContentController, for: curtain.host(of: url))
+                let host = curtain.host(of: url)
+                tab.arm(hiding: curtain.css(on: host), host: host)
+                Shield.shared.tune((webView as? PageView)?.contentController ?? webView.configuration.userContentController, for: host)
             }
             decisionHandler(.allow)
             return
@@ -2697,9 +2699,9 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         if action.targetFrame?.isMainFrame ?? true, let tab = tab(for: webView) {
             Pace.page("ask", bench: tab.bench) // Fork (pace)
             let host = curtain.host(of: url)
-            tab.arm(hiding: curtain.css(on: host))
+            tab.arm(hiding: curtain.css(on: host), host: host)
             // And the blocker, on or off for where it is going.
-            Shield.shared.tune(webView.configuration.userContentController, for: host)
+            Shield.shared.tune((webView as? PageView)?.contentController ?? webView.configuration.userContentController, for: host)
         }
 
         // chrome-extension: an extension's own pages — options, a side
@@ -2863,6 +2865,7 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
 
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
         TabShare.shared.committed(webView) // Fork (tab-share): a new document ends what the old one shared or asked (Fork/TabShare/TabShare.swift)
+        CaptureDesk.reset(webView) // Fork (page-capture): drop the old document's capture state natively without a per-page JS IPC message
         Tools.landed(webView) // Fork (ready-pages): an agent's navigation has its document (Fork/MCP/Arrival.swift)
         guard let tab = tab(for: webView) else { return }
         Pace.page("commit", bench: tab.bench) // Fork (pace)
@@ -2962,7 +2965,10 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
     }
 
     func tab(for webView: WKWebView) -> Tab? {
-        tabs.first { $0.built === webView }
+        if let page = webView as? PageView, let owner = page.owner, owner.delegate === self {
+            return owner
+        }
+        return tabs.first { $0.built === webView }
     }
 }
 

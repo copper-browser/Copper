@@ -143,10 +143,6 @@ final class Tab: ObservableObject, Identifiable {
 
     @Published private(set) var title = ""
     @Published private(set) var address: URL?
-    /// Fork (perf): not published. Nothing draws it, and as a published
-    /// value every tick of a load redrew every view watching the tab — its
-    /// row, the stage, the address — a dozen times a page.
-    private(set) var progress: Double = 0
     @Published private(set) var loading = false
     @Published private(set) var canGoBack = false
     @Published private(set) var canGoForward = false
@@ -256,9 +252,6 @@ final class Tab: ObservableObject, Identifiable {
     /// stays as sharp at 200% as it was at 100%.
     @Published private(set) var zoom: CGFloat = 1
 
-    /// Where the page is and which way it just went, for anything that wants
-    /// to follow along.
-    var onScroll: ((Tab, Double, Double) -> Void)?
     var onZoom: ((Tab, CGFloat) -> Void)?
 
     /// True while something on the page is making noise, so the row can say
@@ -267,8 +260,6 @@ final class Tab: ObservableObject, Identifiable {
 
     /// What the page hands back when you point at something and click it.
     var onPick: ((Tab, String, String, String) -> Void)?
-    /// The page has a sign-in on it; the page has just sent one.
-    var onSignIn: ((Tab) -> Void)?
     /// The caret has entered or left one of the sign-in boxes; where the box
     /// is, in the web view's points, or nil when it has left.
     var onField: ((Tab, CGRect?) -> Void)?
@@ -304,7 +295,6 @@ final class Tab: ObservableObject, Identifiable {
     private let images = ImageRelay()
     private let shop = StoreRelay()
     private let ears = AudioWatch()
-    private var lastY: Double = 0
 
     /// A tab that keeps nothing: its own cookies, no history, no place in the
     /// session. Signed in as nobody, and forgotten when it goes.
@@ -401,57 +391,65 @@ final class Tab: ObservableObject, Identifiable {
     }
 
     private func build() -> PageView {
-        let web = PageView(frame: .zero, configuration: configuration)
-        // The trackpad pinch is WebKit's own: it magnifies what is on screen
-        // and lets you move around inside it, the way pinching does everywhere
-        // else on a Mac. ⌘+ and ⌘- are the other thing — they lay the page out
-        // again at a bigger size — and both are worth having.
+        // Attach message handlers, shield rule lists, and user scripts to the
+        // configuration's controller BEFORE instantiating PageView so WebKit
+        // ships them in the single initial WebPageCreationParameters IPC rather
+        // than sending ~25 separate post-init IPC messages per new tab.
+        let config = configuration
+        let controller = config.userContentController
+        let isBoard = CanvasHost.lean && CanvasHost.isBoardController(controller)
+        if !isBoard {
+            if given != nil {
+                // A tab opened by a link inherits its opener's configuration,
+                // handlers included, so each name is cleared before being
+                // claimed — registering one twice is a hard crash.
+                for name in Tab.copperRelays { controller.removeScriptMessageHandler(forName: name, contentWorld: .copper) }
+                controller.removeScriptMessageHandler(forName: FormRelay.name, contentWorld: .copper)
+                controller.removeScriptMessageHandler(forName: Passkeys.name, contentWorld: .page)
+                controller.removeScriptMessageHandler(forName: PageVoiceRelay.name, contentWorld: .page)
+            }
+            controller.addScriptMessageHandler(PageVoiceRelay.shared, contentWorld: .page, name: PageVoiceRelay.name)
+            controller.add(relay, contentWorld: .copper, name: ScrollRelay.name)
+            controller.add(veils_, contentWorld: .copper, name: VeilRelay.name)
+            controller.add(images, contentWorld: .copper, name: ImageRelay.name)
+            controller.add(shop, contentWorld: .copper, name: StoreRelay.name)
+            controller.add(forms, contentWorld: .copper, name: FormRelay.name)
+            CaptureHook.listen(controller) // Fork (page-capture): what the page asks for and hears back (Fork/Capture/CaptureHook.swift)
+            passkeysListening = false
+            listenForPasskeys(controller) // Fork (passkeys-hooks): only while Copper is the authenticator
+            Shield.shared.protect(controller)
+            armController(controller, hiding: veils, host: address?.host())
+        } else {
+            // Board tabs only use FormRelay for typing detection.
+            controller.removeScriptMessageHandler(forName: FormRelay.name, contentWorld: .copper)
+            controller.add(forms, contentWorld: .copper, name: FormRelay.name)
+        }
+
+        let web = PageView(frame: .zero, configuration: config)
+        // Store the controller reference directly on the PageView so `arm`,
+        // `Shield.tune`, and `discard` never trigger `web.configuration`
+        // (which returns a deep NSCopy of WKWebViewConfiguration).
+        web.contentController = controller
         web.allowsMagnification = true
-        // WebKit's own two-finger swipe stays off. It drags the page across
-        // the window with a picture of the last one behind it; ours is in
-        // PageView, and it moves nothing but a disc.
         web.allowsBackForwardNavigationGestures = false
         web.onPull = { [weak self] pull in self?.pull = pull }
         web.onTouch = { [weak self] in self?.uncover(); if let self { Tab.touched?(self) } }
         web.holdForFirstFrame()
-        // Pages follow the appearance of the window they are drawn in, and the
-        // window follows Settings › Appearance — so a site that honours
-        // prefers-color-scheme goes dark with the frame, and not otherwise.
-        // Right-click, Inspect Element. The public way to say so since 13.3.
         if #available(macOS 13.3, *) { web.isInspectable = true }
         web.navigationDelegate = delegate
         web.uiDelegate = delegate
-
-        // A tab opened by a link inherits its opener's configuration, handlers
-        // included, so each name is cleared before being claimed — registering
-        // one twice is a hard crash rather than an error.
-        let controller = web.configuration.userContentController
-        // Fork (agent-world): the scroll, veil, image and store relays are
-        // heard from Copper's own content world only, where their scripts
-        // run — a page's script has nothing of them to post to or call.
-        // Page voice stays in the page's: it is an API the page calls.
-        for name in Tab.copperRelays { controller.removeScriptMessageHandler(forName: name, contentWorld: .copper) }
-        controller.removeScriptMessageHandler(forName: FormRelay.name, contentWorld: .copper)
-        controller.removeScriptMessageHandler(forName: Passkeys.name, contentWorld: .page)
-        controller.removeScriptMessageHandler(forName: PageVoiceRelay.name, contentWorld: .page) // Fork (page-voice)
-        controller.addScriptMessageHandler(PageVoiceRelay.shared, contentWorld: .page, name: PageVoiceRelay.name)
-        controller.add(relay, contentWorld: .copper, name: ScrollRelay.name)
-        controller.add(veils_, contentWorld: .copper, name: VeilRelay.name)
-        controller.add(images, contentWorld: .copper, name: ImageRelay.name)
-        controller.add(shop, contentWorld: .copper, name: StoreRelay.name)
-        // Fork (agent-world): heard from Copper's own content world only — a page's script has no such handler to post to.
-        controller.add(forms, contentWorld: .copper, name: FormRelay.name)
-        CaptureHook.listen(controller) // Fork (page-capture): what the page asks for and hears back (Fork/Capture/CaptureHook.swift)
-        passkeysListening = false
-        listenForPasskeys(controller) // Fork (passkeys-hooks): only while Copper is the authenticator
-        Shield.shared.protect(controller)
-        CanvasHost.dress(web) // Fork (canvas-hooks): a board keeps only what it uses — no pinch, no swipe, no web-page handlers (Fork/Canvas/CanvasLean)
+        CanvasHost.dress(web) // Fork (canvas-hooks): a board keeps only what it uses (Fork/Canvas/CanvasLean)
+        web.owner = self
         built = web
-        arm(hiding: veils)
+        if isBoard { _ = CanvasHost.arm(web) }
 
         watch = [
             web.observe(\.title, options: [.new]) { [weak self] _, _ in
-                MainActor.assumeIsolated { self?.title = self?.built?.title ?? "" }
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    let next = self.built?.title ?? ""
+                    if next != self.title { self.title = next }
+                }
             },
             web.observe(\.url, options: [.new]) { [weak self] _, _ in
                 MainActor.assumeIsolated {
@@ -466,21 +464,30 @@ final class Tab: ObservableObject, Identifiable {
                     // copper://canvas/<id> address (Fork/Canvas/CanvasHost.swift).
                     guard !CanvasPage.isPage(fresh) else { return }
                     let moved = fresh.host() != self.address?.host()
-                    self.address = fresh
+                    if fresh != self.address { self.address = fresh }
                     if moved { self.adoptIcon() }
                 }
             },
-            web.observe(\.estimatedProgress, options: [.new]) { [weak self] _, _ in
-                MainActor.assumeIsolated { self?.progress = self?.built?.estimatedProgress ?? 0 }
-            },
             web.observe(\.isLoading, options: [.new]) { [weak self] _, _ in
-                MainActor.assumeIsolated { self?.loading = self?.built?.isLoading ?? false }
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    let next = self.built?.isLoading ?? false
+                    if next != self.loading { self.loading = next }
+                }
             },
             web.observe(\.canGoBack, options: [.new]) { [weak self] _, _ in
-                MainActor.assumeIsolated { self?.canGoBack = self?.built?.canGoBack ?? false }
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    let next = self.built?.canGoBack ?? false
+                    if next != self.canGoBack { self.canGoBack = next }
+                }
             },
             web.observe(\.canGoForward, options: [.new]) { [weak self] _, _ in
-                MainActor.assumeIsolated { self?.canGoForward = self?.built?.canGoForward ?? false }
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    let next = self.built?.canGoForward ?? false
+                    if next != self.canGoForward { self.canGoForward = next }
+                }
             },
         ]
 
@@ -520,79 +527,83 @@ final class Tab: ObservableObject, Identifiable {
 
     // MARK: - taking things off the page
 
+    /// Cached user scripts — built once and reused across every tab and every
+    /// re-arm instead of allocating fresh WKUserScript objects on every tab build.
+    /// Scripts sharing the same world, injection time, and frame scope are
+    /// combined into one WKUserScript to reduce WebKit per-frame compilation
+    /// and IPC overhead.
+    private static let docEndCopperMainScript = WKUserScript(
+        source: ScrollRelay.script,
+        injectionTime: .atDocumentEnd, forMainFrameOnly: true, in: .copper
+    )
+    private static let docEndCopperAllFramesScript = WKUserScript(
+        source: FormRelay.frameStub + "\n" + Swipe.watch + "\n" + ImageRelay.watch,
+        injectionTime: .atDocumentEnd, forMainFrameOnly: false, in: .copper
+    )
+    private static let docStartPageMainScript = WKUserScript(
+        source: Swipe.calm + "\n" + PageMicScript.source + "\n" + FormRelay.early,
+        injectionTime: .atDocumentStart, forMainFrameOnly: true
+    )
+    private static let docStartPageAllFramesPasskeys = WKUserScript(
+        source: TabShareScript.source + "\n" + CaptureHook.script + "\n" + Passkeys.script,
+        injectionTime: .atDocumentStart, forMainFrameOnly: false
+    )
+    private static let docStartPageAllFramesNoPasskeys = WKUserScript(
+        source: TabShareScript.source + "\n" + CaptureHook.script + "\n" + FormRelay.withoutPasskeys,
+        injectionTime: .atDocumentStart, forMainFrameOnly: false
+    )
+    private static let docStartPageAllFramesDefault = WKUserScript(
+        source: TabShareScript.source + "\n" + CaptureHook.script,
+        injectionTime: .atDocumentStart, forMainFrameOnly: false
+    )
+    private static let storeScript = WKUserScript(source: StoreRelay.script, injectionTime: .atDocumentEnd, forMainFrameOnly: true, in: .copper)
+
     /// What gets injected into the *next* document: the scroll reporter, the
-    /// pointing mode, and this site's stylesheet of things you have hidden. The
+    /// forms watcher, and this site's stylesheet of things you have hidden. The
     /// stylesheet goes in before the document has a body, so nothing is ever
     /// seen arriving and then leaving again.
-    func arm(hiding css: String) {
+    func arm(hiding css: String, host: String? = nil) {
         veils = css
         guard let built else { return }
-        let controller = built.configuration.userContentController
+        let controller = built.contentController ?? built.configuration.userContentController
         if CanvasHost.arm(built) { Tab.armed.removeObject(forKey: controller); return } // Fork (canvas-hooks): a board gets one small script, not every page's
+        armController(controller, hiding: css, host: host)
+    }
+
+    private func armController(_ controller: WKUserContentController, hiding css: String, host: String? = nil) {
+        let targetHost = (host ?? address?.host())?.lowercased()
+        let isStore = targetHost == "chromewebstore.google.com"
+        let voiceScript = PageVoice.userScript(for: targetHost)
         // Fork (navperf): every main-frame navigation asks, and laying the
-        // same dozen scripts down again is IPC to the page's process for
-        // nothing; only a change in what goes in re-arms. Kept per controller,
-        // which a tab shares with the tabs its page opened.
-        let inputs = [css, "\(Passkeys.active)", "\(FormRelay.passkeysOffered)", PageVoice.script, "\(Tools.Page.armsConsole(id))"].joined(separator: "\u{1}")
+        // same scripts down again is IPC to the page's process for nothing;
+        // only a change in what goes in re-arms. Kept per controller, which a
+        // tab shares with the tabs its page opened.
+        let inputs = "\(css)\u{1}\(Passkeys.active)\u{1}\(FormRelay.passkeysOffered)\u{1}\(isStore)\u{1}\(voiceScript != nil ? ObjectIdentifier(voiceScript!).hashValue : 0)\u{1}\(Tools.Page.armsConsole(id))"
         guard Tab.armed.object(forKey: controller) as String? != inputs else { return }
         Tab.armed.setObject(inputs as NSString, forKey: controller)
         controller.removeAllUserScripts()
-        TabShare.arm(controller) // Fork (tab-share): getDisplayMedia offers a tab (Fork/TabShare/TabShareScript.swift)
         listenForPasskeys(controller) // Fork (passkeys-hooks): follows Settings › Passwords
-        controller.addUserScript(
-            WKUserScript(source: ScrollRelay.script, injectionTime: .atDocumentEnd, forMainFrameOnly: true, in: .copper) // Fork (agent-world)
-        )
-        controller.addUserScript(
-            WKUserScript(source: Veiling.picker, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .copper) // Fork (agent-world)
-        )
-        controller.addUserScript(
-            // Every frame: a sign-in can be served inside one (Fork: frame-autofill).
-            // In Copper's own world, out of the page's reach (Fork: agent-world).
-            WKUserScript(source: FormRelay.script, injectionTime: .atDocumentEnd, forMainFrameOnly: true, in: .copper)
-        )
-        controller.addUserScript(
-            // Fork (frame-stub): embedded frames get the whole script once they hold a field (Forms.swift).
-            WKUserScript(source: FormRelay.frameStub, injectionTime: .atDocumentEnd, forMainFrameOnly: false, in: .copper)
-        )
-        controller.addUserScript(
-            WKUserScript(source: FormRelay.early, injectionTime: .atDocumentEnd, forMainFrameOnly: true)
-        )
-        controller.addUserScript(
-            WKUserScript(source: Swipe.calm, injectionTime: .atDocumentStart, forMainFrameOnly: true)
-        )
-        // Every frame: a swipe over an embedded map is the map's, and only the
-        // map's own document can say so; an image in an ad is still an image.
-        // Fork (loadmem): one script, after the document has been read — two
-        // listeners need nothing earlier, and every frame's start is the page's.
-        controller.addUserScript(
-            WKUserScript(source: Swipe.watch + ImageRelay.watch, injectionTime: .atDocumentEnd, forMainFrameOnly: false, in: .copper) // Fork (agent-world)
-        )
-        controller.addUserScript(
-            WKUserScript(source: StoreRelay.script, injectionTime: .atDocumentEnd, forMainFrameOnly: true, in: .copper) // Fork (agent-world)
-        )
-        // Fork (page-voice): window.copper.voice on the sites that may ask (Fork/Voice/PageVoice.swift).
-        controller.addUserScript(
-            WKUserScript(source: PageVoice.script, injectionTime: .atDocumentStart, forMainFrameOnly: true)
-        )
-        CaptureHook.arm(controller) // Fork (page-capture): every frame
-        Tools.Page.arm(controller, tab: id) // Fork (agent-console): load-time console for agent-opened tabs (Fork/MCP/Page.swift)
+        // Combined document-start page-world all-frames script (TabShare + CaptureHook + Passkeys).
         if Passkeys.active {
-            controller.addUserScript(
-                WKUserScript(source: Passkeys.script, injectionTime: .atDocumentStart, forMainFrameOnly: false)
-            )
+            controller.addUserScript(Tab.docStartPageAllFramesPasskeys)
         } else if !FormRelay.passkeysOffered {
+            controller.addUserScript(Tab.docStartPageAllFramesNoPasskeys)
+        } else {
+            controller.addUserScript(Tab.docStartPageAllFramesDefault)
+        }
+        // PageMic wraps CaptureHook's getUserMedia in main frames only (follows CaptureHook above).
+        controller.addUserScript(Tab.docStartPageMainScript)
+        if let voiceScript { controller.addUserScript(voiceScript) }
+        Tools.Page.arm(controller, tab: id) // Fork (agent-console): load-time console for agent-opened tabs (Fork/MCP/Page.swift)
+        if !css.isEmpty {
             controller.addUserScript(
-                WKUserScript(
-                    source: FormRelay.withoutPasskeys,
-                    injectionTime: .atDocumentStart,
-                    forMainFrameOnly: false
-                )
+                WKUserScript(source: Veiling.style(css), injectionTime: .atDocumentStart, forMainFrameOnly: true)
             )
         }
-        guard !css.isEmpty else { return }
-        controller.addUserScript(
-            WKUserScript(source: Veiling.style(css), injectionTime: .atDocumentStart, forMainFrameOnly: true)
-        )
+        // Veiling.picker is injected lazily on startPicking() / peek() instead of every page load.
+        controller.addUserScript(Tab.docEndCopperMainScript)
+        controller.addUserScript(Tab.docEndCopperAllFramesScript)
+        if isStore { controller.addUserScript(Tab.storeScript) }
     }
 
     /// Fork (navperf): what each controller was last armed with (`arm(hiding:)`).
@@ -614,13 +625,15 @@ final class Tab: ObservableObject, Identifiable {
         built?.evaluateJavaScript(Veiling.style(css))
     }
 
-    func startPicking() { web.evaluateJavaScript("window.__officeVeil && window.__officeVeil.on()", in: nil, in: .copper) }
-    func stopPicking() { web.evaluateJavaScript("window.__officeVeil && window.__officeVeil.off()", in: nil, in: .copper) }
+    private func runVeil(_ call: String) {
+        web.evaluateJavaScript(Veiling.picker + ";window.__officeVeil && " + call, in: nil, in: .copper)
+    }
+
+    func startPicking() { runVeil("window.__officeVeil.on()") }
+    func stopPicking() { built?.evaluateJavaScript("window.__officeVeil && window.__officeVeil.off()", in: nil, in: .copper) }
 
     /// Fork (agent-world): the handlers whose scripts run in Copper's own world.
     static let copperRelays = [ScrollRelay.name, VeilRelay.name, ImageRelay.name, StoreRelay.name]
-
-    func foundSignIn() { onSignIn?(self) }
 
     func foundCodeBox() { onCodeBox?(self) } // Fork (auto-codes)
 
@@ -694,7 +707,10 @@ final class Tab: ObservableObject, Identifiable {
             guard let at, at >= 0, at == frameAt else {
                 claim = at.flatMap { $0 >= 0 ? (frame, $0, body) : nil }
                 // The page hears nothing when the caret goes into a frame; asked, it says which (`frameMoved`).
-                if claim != nil { page("window.__officeForms && window.__officeForms.caret()") }
+                if claim != nil {
+                    guard let built else { return false }
+                    built.evaluateJavaScript("if (!window.__officeForms) { \(FormRelay.script) }\nwindow.__officeForms.caret()", in: nil, in: .copper)
+                }
                 return false
             }
             if let held = formFrame, Self.same(held, frame) { formFrame = frame; return true }
@@ -814,225 +830,109 @@ final class Tab: ObservableObject, Identifiable {
     /// The forms script, run where the sign-in is: in `frame`, else the
     /// embedded frame the caret is in, else the page. Always in Copper's own
     /// content world, where the script lives (Fork: agent-world).
-    /// With `target` (form-target): in exactly that frame, and only if the
-    /// document there is still of the target's origin — else it answers false.
+    /// Runs `js` in Copper's world on the target frame, loading `FormRelay.script`
+    /// on demand if the frame hasn't upgraded from `frameStub` yet.
     private func forms(_ js: String, in frame: WKFrameInfo? = nil, at target: FormTarget? = nil, done: ((Any?) -> Void)? = nil) {
+        let ensure = "if (!window.__officeForms) { \(FormRelay.script) }\n"
+        let chosenFrame = target?.frame ?? frame ?? formFrame
+        let body: String
         if let target {
             guard let origin = jsonLiteral(target.origin) else { done?(false); return }
-            // Copper's world has its own `location`; nothing the page defines reaches it.
-            let guarded = "(location.origin === \(origin) ? (\(js)) : false)"
-            web.evaluateJavaScript(guarded, in: target.frame, in: .copper) { done?((try? $0.get()) as? NSObject) }
-            return
+            body = "(location.origin === \(origin) ? (function(){\(ensure)return (\(js));})() : false)"
+        } else {
+            body = "(function(){\(ensure)return (\(js));})()"
         }
-        web.evaluateJavaScript(js, in: frame ?? formFrame, in: .copper) { done?((try? $0.get()) as? NSObject) }
+        web.evaluateJavaScript(body, in: chosenFrame, in: .copper) { done?((try? $0.get()) as? NSObject) }
     }
 
-    /// The forms script in the page itself, whatever frame has the caret.
-    private func page(_ js: String) {
-        guard let built else { return }
-        built.evaluateJavaScript(js, in: nil, in: .copper)
+    private func formsAsync<T>(_ js: String, at target: FormTarget? = nil, parse: @escaping (Any?) -> T) async -> T {
+        await withCheckedContinuation { continuation in
+            forms(js, at: target) { continuation.resume(returning: parse($0)) }
+        }
     }
 
-    /// Puts a remembered name and password where a person would have typed
-    /// them. Nothing is echoed back and nothing is written down here.
-    /// `done`, when given, hears back `false` for the one case worth saying
-    /// something about: the sign-in fields that were there a moment ago,
-    /// when this was offered, are gone by the time it actually runs.
     func fill(user: String, password: String, at target: FormTarget? = nil, done: ((Bool) -> Void)? = nil) {
-        AgentSecrets.remember(password, tab: id) // Fork (secret-redact): never read back out to an agent
-        forms(
-            "window.__officeForms && window.__officeForms.fill(`\(escape(user))`, `\(escape(password))`)",
-            at: target
-        ) { result in
-            done?((result as? Bool) ?? false)
-        }
+        AgentSecrets.remember(password, tab: id)
+        forms("window.__officeForms.fill(`\(escape(user))`, `\(escape(password))`)", at: target) { done?($0 as? Bool ?? false) }
     }
 
-    /// Fork (secret-redact): an agent's sign-in (SignIn.swift). The password
-    /// goes only into a real password box beside the account it belongs to,
-    /// and is taken out again if the page copies it anywhere else. Answers
-    /// the forms script's word: "ok", "no-fields", "not-password",
-    /// "other-account" or "echoed" (nothing left on the page).
     func signIn(user: String, password: String, at target: FormTarget? = nil) async -> String {
         AgentSecrets.remember(password, tab: id)
         guard let user = jsonLiteral(user), let password = jsonLiteral(password) else { return "no-fields" }
-        return await withCheckedContinuation { (continuation: CheckedContinuation<String, Never>) in
-            forms(
-                "(window.__officeForms && window.__officeForms.signIn && window.__officeForms.signIn(\(user), \(password))) || 'no-fields'",
-                at: target
-            ) { result in
-                continuation.resume(returning: (result as? String) ?? "no-fields")
-            }
+        return await formsAsync("(window.__officeForms.signIn && window.__officeForms.signIn(\(user), \(password))) || 'no-fields'", at: target) {
+            ($0 as? String) ?? "no-fields"
         }
     }
 
     func submitSignIn(at target: FormTarget? = nil, done: ((Bool) -> Void)? = nil) {
-        forms(
-            "window.__officeForms && window.__officeForms.submit()",
-            at: target
-        ) { result in
-            done?((result as? Bool) ?? false)
-        }
+        forms("window.__officeForms.submit()", at: target) { done?($0 as? Bool ?? false) }
     }
 
-    /// Fork (passkey-picker): the page says again where the caret is, so a
-    /// list already hanging from a box can be redrawn.
     func recheckField() {
         guard built != nil else { return }
-        forms("window.__officeForms && window.__officeForms.caret()")
+        forms("window.__officeForms.caret()")
     }
 
-    /// Fork (otp-submit): sends the form the code box is in — a code page
-    /// has no password box for `submitSignIn` to send from.
     func submitOTP(at target: FormTarget? = nil, done: ((Bool) -> Void)? = nil) {
-        forms(
-            "!!(window.__officeForms && window.__officeForms.submitOTP && window.__officeForms.submitOTP())",
-            at: target
-        ) { result in
-            done?((result as? Bool) ?? false)
-        }
+        forms("!!(window.__officeForms.submitOTP && window.__officeForms.submitOTP())", at: target) { done?($0 as? Bool ?? false) }
     }
 
     func fillOTP(_ code: String, at target: FormTarget? = nil, done: ((Bool) -> Void)? = nil) {
-        AgentSecrets.remember(code, tab: id, isOTP: true) // Fork (secret-redact)
-        forms(
-            "window.__officeForms && window.__officeForms.fillOTP(`\(escape(code))`)",
-            at: target
-        ) { result in
-            done?((result as? Bool) ?? false)
-        }
+        AgentSecrets.remember(code, tab: id, isOTP: true)
+        forms("window.__officeForms.fillOTP(`\(escape(code))`)", at: target) { done?($0 as? Bool ?? false) }
     }
 
-    /// Fills every recognised box in the focused form without putting values
-    /// into the JavaScript source itself.
     func fillValues(_ values: [FieldKind: String], at target: FormTarget? = nil, done: ((Int) -> Void)? = nil) {
-        // Fork (secret-redact): a card's number and code, a password, a code,
-        // a social security number never come back out to an agent.
         for (kind, value) in values where Tab.secretKinds.contains(kind) { AgentSecrets.remember(value, tab: id) }
         let object = Dictionary(uniqueKeysWithValues: values.map { ($0.key.rawValue, $0.value) })
         guard let data = try? JSONSerialization.data(withJSONObject: object),
-              let json = String(data: data, encoding: .utf8)
-        else {
-            done?(0)
-            return
-        }
-        forms(
-            "window.__officeForms && window.__officeForms.fillValues(\(json))",
-            at: target
-        ) { result in
-            done?((result as? NSNumber)?.intValue ?? (result as? Int) ?? 0)
-        }
+              let json = String(data: data, encoding: .utf8) else { done?(0); return }
+        forms("window.__officeForms.fillValues(\(json))", at: target) { done?(($0 as? NSNumber)?.intValue ?? ($0 as? Int) ?? 0) }
     }
 
-    /// Fills the page's active input, including a custom field that has no
-    /// recognised kind.
     func fillFocused(_ value: String, secret: Bool = false, at target: FormTarget? = nil, done: ((Bool) -> Void)? = nil) {
-        guard let json = jsonLiteral(value) else {
-            done?(false)
-            return
-        }
-        if secret { AgentSecrets.remember(value, tab: id) } // Fork (secret-redact): a hidden vault field
-        forms(
-            "window.__officeForms && window.__officeForms.fillFocused(\(json), \(secret))",
-            at: target
-        ) { result in
-            done?((result as? Bool) ?? false)
-        }
+        guard let json = jsonLiteral(value) else { done?(false); return }
+        if secret { AgentSecrets.remember(value, tab: id) }
+        forms("window.__officeForms.fillFocused(\(json), \(secret))", at: target) { done?($0 as? Bool ?? false) }
     }
 
-    /// Fills the first visible field whose label names the requested custom
-    /// field.
     func fillField(label: String, value: String, secret: Bool = false, at target: FormTarget? = nil, done: ((Bool) -> Void)? = nil) {
-        if secret { AgentSecrets.remember(value, tab: id) } // Fork (secret-redact): a hidden vault field
-        guard let label = jsonLiteral(label), let value = jsonLiteral(value) else {
-            done?(false)
-            return
-        }
-        forms(
-            "window.__officeForms && window.__officeForms.fillField(\(label), \(value), \(secret))",
-            at: target
-        ) { result in
-            done?((result as? Bool) ?? false)
-        }
+        if secret { AgentSecrets.remember(value, tab: id) }
+        guard let label = jsonLiteral(label), let value = jsonLiteral(value) else { done?(false); return }
+        forms("window.__officeForms.fillField(\(label), \(value), \(secret))", at: target) { done?($0 as? Bool ?? false) }
     }
 
-    /// Fork (new-password): the page's new-password form — whose it is and
-    /// its rules — or nil when there is none.
     func newPasswordPage(at target: FormTarget? = nil) async -> NewPasswordPage? {
-        await withCheckedContinuation { (continuation: CheckedContinuation<NewPasswordPage?, Never>) in
-            forms(
-                "(window.__officeForms && window.__officeForms.newPasswordInfo()) || null",
-                at: target
-            ) { result in
-                continuation.resume(returning: NewPasswordPage(result))
-            }
-        }
+        await formsAsync("window.__officeForms.newPasswordInfo() || null", at: target) { NewPasswordPage($0) }
     }
 
-    /// Fork (new-password): the new password into the new and confirm boxes,
-    /// `current` into an empty current-password box. Passed as JSON
-    /// arguments, never spliced into the source; answers how many new boxes
-    /// took it.
     func fillNewPassword(_ password: String, current: String?, at target: FormTarget? = nil) async -> Int {
-        // Fork (secret-redact): the new password and the one it replaces.
         AgentSecrets.remember(password, tab: id)
         if let current { AgentSecrets.remember(current, tab: id) }
         guard let password = jsonLiteral(password) else { return 0 }
         let old = current.flatMap(jsonLiteral) ?? "null"
-        return await withCheckedContinuation { (continuation: CheckedContinuation<Int, Never>) in
-            forms(
-                "(window.__officeForms && window.__officeForms.fillNewPassword(\(password), \(old))) || 0",
-                at: target
-            ) { result in
-                continuation.resume(returning: (result as? NSNumber)?.intValue ?? 0)
-            }
+        return await formsAsync("window.__officeForms.fillNewPassword(\(password), \(old)) || 0", at: target) {
+            ($0 as? NSNumber)?.intValue ?? 0
         }
     }
 
     func hasFields(_ group: FieldKind.Group, at target: FormTarget? = nil) async -> Bool {
         guard let group = jsonLiteral(group.rawValue) else { return false }
-        return await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
-            forms(
-                "!!(window.__officeForms && window.__officeForms.hasFields(\(group)))",
-                at: target
-            ) { result in
-                continuation.resume(returning: (result as? Bool) ?? false)
-            }
-        }
+        return await formsAsync("!!window.__officeForms.hasFields(\(group))", at: target) { ($0 as? Bool) ?? false }
     }
 
     func fieldsPresent(at target: FormTarget? = nil) async -> [FieldKind] {
-        await withCheckedContinuation { (continuation: CheckedContinuation<[FieldKind], Never>) in
-            forms(
-                "(window.__officeForms && window.__officeForms.fieldsPresent()) || []",
-                at: target
-            ) { result in
-                let raw = result as? [String] ?? []
-                continuation.resume(returning: raw.compactMap(FieldKind.init(rawValue:)))
-            }
+        await formsAsync("window.__officeForms.fieldsPresent() || []", at: target) {
+            ($0 as? [String] ?? []).compactMap(FieldKind.init(rawValue:))
         }
     }
 
     func hasOTPField(at target: FormTarget? = nil) async -> Bool {
-        await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
-            forms(
-                "!!(window.__officeForms && window.__officeForms.hasOTP())",
-                at: target
-            ) { result in
-                continuation.resume(returning: (result as? Bool) ?? false)
-            }
-        }
+        await formsAsync("!!window.__officeForms.hasOTP()", at: target) { ($0 as? Bool) ?? false }
     }
 
     func hasPasswordField(at target: FormTarget? = nil) async -> Bool {
-        await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
-            forms(
-                "!!(window.__officeForms && window.__officeForms.hasPassword())",
-                at: target
-            ) { result in
-                continuation.resume(returning: (result as? Bool) ?? false)
-            }
-        }
+        await formsAsync("!!window.__officeForms.hasPassword()", at: target) { ($0 as? Bool) ?? false }
     }
 
     func picked(selector: String, label: String, note: String) {
@@ -1041,13 +941,11 @@ final class Tab: ObservableObject, Identifiable {
 
     /// Show one hidden thing while the pointer rests on its row in the list.
     func peek(_ selector: String, keeping css: String) {
-        web.evaluateJavaScript(
-            "window.__officeVeil && window.__officeVeil.peek(`\(escape(css))`, `\(escape(selector))`)", in: nil, in: .copper
-        )
+        runVeil("window.__officeVeil.peek(`\(escape(css))`, `\(escape(selector))`)")
     }
 
     func unpeek(_ css: String) {
-        web.evaluateJavaScript("window.__officeVeil && window.__officeVeil.unpeek(`\(escape(css))`)", in: nil, in: .copper)
+        built?.evaluateJavaScript("window.__officeVeil && window.__officeVeil.unpeek(`\(escape(css))`)", in: nil, in: .copper)
     }
 
     private func jsonLiteral(_ text: String) -> String? {
@@ -1057,11 +955,7 @@ final class Tab: ObservableObject, Identifiable {
         return String(data: data, encoding: .utf8)
     }
 
-    private func escape(_ text: String) -> String {
-        text.replacingOccurrences(of: "\\", with: "\\\\")
-            .replacingOccurrences(of: "`", with: "\\`")
-            .replacingOccurrences(of: "$", with: "\\$")
-    }
+    private func escape(_ text: String) -> String { Veiling.escapeJS(text) }
     func pickingEnded() { onPickEnd?(self) }
     func pickingFailed(_ reason: String) { onPickTrouble?(self, reason) }
 
@@ -1074,9 +968,6 @@ final class Tab: ObservableObject, Identifiable {
         // the live row's bar, and the ends always land.
         let fraction = ceiling > 0 ? min(1, max(0, y / ceiling)) : 0
         if abs(fraction - reading) >= 0.01 || (fraction != reading && (fraction == 0 || fraction == 1)) { reading = fraction }
-        let delta = y - lastY
-        lastY = y
-        onScroll?(self, y, delta)
     }
 
     func go(to url: URL) {
@@ -1090,7 +981,6 @@ final class Tab: ObservableObject, Identifiable {
         failure = nil
         fromCache = false
         reading = 0
-        lastY = 0
         reader = false
         typing = false
         fieldFocus = nil
@@ -1123,7 +1013,6 @@ final class Tab: ObservableObject, Identifiable {
         pending = nil
         failure = nil
         loading = false
-        progress = 0
     }
 
     /// Brought back from the last session: everything the row needs to draw it,
@@ -1163,7 +1052,6 @@ final class Tab: ObservableObject, Identifiable {
         memory = nil
         picture = nil
         reading = 0
-        lastY = 0
         noisy = false
         stale = false
         pull = nil
@@ -1493,7 +1381,6 @@ final class Tab: ObservableObject, Identifiable {
         pending = nil
         failure = nil
         reading = 0
-        lastY = 0
         reader = false
         typing = false
         immersed = false
@@ -1621,11 +1508,9 @@ final class Tab: ObservableObject, Identifiable {
     /// whatever the page left behind — timers, video, sockets.
     func close() {
         AgentSecrets.forget(tab: id) // Fork (secret-redact): what it was given goes with it
-        onScroll = nil
         onZoom = nil
         onPick = nil
         onPickEnd = nil
-        onSignIn = nil
         onField = nil
         onCredentials = nil
         onCodeBox = nil // Fork (auto-codes)
@@ -1643,7 +1528,7 @@ final class Tab: ObservableObject, Identifiable {
         ears.stop()
         guard let web = built else { return }
         built = nil
-        let controller = web.configuration.userContentController
+        let controller = web.contentController ?? web.configuration.userContentController
         for name in Tab.copperRelays { controller.removeScriptMessageHandler(forName: name, contentWorld: .copper) } // Fork (agent-world)
         controller.removeScriptMessageHandler(forName: FormRelay.name, contentWorld: .copper)
         controller.removeScriptMessageHandler(forName: Passkeys.name, contentWorld: .page)
@@ -1651,6 +1536,7 @@ final class Tab: ObservableObject, Identifiable {
         controller.removeAllUserScripts()
         Tab.armed.removeObject(forKey: controller) // Fork (navperf)
         passkeysListening = false
+        web.owner = nil
         web.onPull = nil
         web.onTouch = nil
         web.stopLoading()
@@ -1702,6 +1588,14 @@ final class AudioWatch: NSObject {
 
 /// A web view that reads the two-finger swipe for itself.
 final class PageView: WKWebView {
+    /// O(1) back-reference to the owning Tab so navigation delegates don't
+    /// linearly scan `browser.tabs` on every navigation callback.
+    weak var owner: Tab?
+    /// Direct reference to the view's WKUserContentController so hot paths
+    /// (`Tab.arm`, `Shield.tune`) avoid `webView.configuration`, which returns
+    /// an NSCopy of WKWebViewConfiguration on every access.
+    var contentController: WKUserContentController?
+
     /// What extensions added to the right-click menu, at the end of it.
     override func willOpenMenu(_ menu: NSMenu, with event: NSEvent) {
         super.willOpenMenu(menu, with: event)
@@ -1709,7 +1603,7 @@ final class PageView: WKWebView {
         ImageRelay.searchHere(menu, from: self) // Fork: Search with Google in Copper, not the default browser
         defer { ContextActions.add(to: menu, from: self) } // Fork (ctx-actions): your own, last (Fork/ContextActions.swift)
         guard #available(macOS 15.4, *),
-              let tab = Windows.all.flatMap(\.tabs).first(where: { $0.built === self }) // Fork: windows
+              let tab = owner // Fork: windows
         else { return }
         let items = Extensions.shared.menuItems(for: tab)
         guard !items.isEmpty else { return }
@@ -2103,7 +1997,8 @@ final class ScrollRelay: NSObject, WKScriptMessageHandler {
     }
 
     /// Reports at most once a frame, and passively, so a page that scrolls
-    /// smoothly without us keeps scrolling smoothly with us.
+    /// smoothly without us keeps scrolling smoothly with us. Only reports when
+    /// scrolled (fresh pages start at y=0, which Tab already resets to 0).
     static let script = """
     (function () {
       var waiting = false;
@@ -2118,7 +2013,7 @@ final class ScrollRelay: NSObject, WKScriptMessageHandler {
         waiting = true;
         requestAnimationFrame(function () { waiting = false; tell(); });
       }, { passive: true });
-      tell();
+      if ((window.scrollY || document.documentElement.scrollTop || 0) > 0) tell();
     })();
     """
 }

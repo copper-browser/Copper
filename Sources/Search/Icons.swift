@@ -20,6 +20,10 @@ final class Favicons {
     private var memory: [String: NSImage] = [:]
     private var busy: Set<String> = []
     private var missing: Set<String> = []
+    /// Keys confirmed fresh this session, plus hosts confirmed to have no dark variant,
+    /// avoiding stat() and JS probe IPC on every same-host page finish.
+    private var freshKeys: Set<String> = []
+    private var noDarkVariant: Set<String> = []
     /// Fork (new-tab-launcher): keys with no file on disk; see `known`.
     private var absent: Set<String> = []
 
@@ -75,6 +79,7 @@ final class Favicons {
     /// asks again for one where the site may have a variant not yet seen.
     func relook(_ tabs: [Tab]) {
         missing = []
+        noDarkVariant = []
         for tab in tabs {
             if let mark = CanvasTabs.mark(for: tab.pending ?? tab.address) { tab.icon = mark; continue } // Fork (canvas-hooks): the Canvas mark, in either look
             guard let host = tab.address?.host()?.lowercased() else { continue }
@@ -101,11 +106,14 @@ final class Favicons {
         else { return }
 
         let dark = Favicons.dark
+        let wantedKey = Favicons.key(host, dark: dark)
+        let effectiveKey = (dark && noDarkVariant.contains(host)) ? host : wantedKey
         // Fresh and right for this look: nothing to do. In the dark, a fresh
         // light icon is not enough on its own — the site may offer a dark
-        // one that has never been asked for — so the page is asked.
-        if Favicons.fresh(Favicons.key(host, dark: dark)), let known = known(Favicons.key(host, dark: dark)) {
-            tab.icon = known
+        // one that has never been asked for — so the page is asked once.
+        if (freshKeys.contains(effectiveKey) || Favicons.fresh(effectiveKey)), let known = known(effectiveKey) {
+            freshKeys.insert(effectiveKey)
+            if tab.icon !== known { tab.icon = known }
             return
         }
         guard !busy.contains(host), !missing.contains(host) else { return }
@@ -117,11 +125,13 @@ final class Favicons {
                 let declared = (answer as? [[String: String]]) ?? []
                 let offersDark = declared.contains { Favicons.media($0["media"]) == .dark }
                 let wantDark = dark && offersDark
+                if dark && !offersDark { self.noDarkVariant.insert(host) }
                 let key = Favicons.key(host, dark: wantDark)
                 // No dark variant here after all, and the ordinary one is
                 // fresh: it is the one to wear.
-                if !wantDark, Favicons.fresh(key), let known = self.known(key) {
-                    tab?.icon = known
+                if !wantDark, (self.freshKeys.contains(key) || Favicons.fresh(key)), let known = self.known(key) {
+                    self.freshKeys.insert(key)
+                    if tab?.icon !== known { tab?.icon = known }
                     self.busy.remove(host)
                     return
                 }

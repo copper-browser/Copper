@@ -40,15 +40,6 @@ final class TabShare: NSObject, ObservableObject {
         }
     }
 
-    /// Tab.swift `arm(hiding:)`: the wrapper, in every frame, before the
-    /// page's own scripts — every time the controller's scripts are laid
-    /// down again.
-    static func arm(_ controller: WKUserContentController) {
-        controller.addUserScript(script)
-    }
-
-    private static let script = WKUserScript(source: TabShareScript.source, injectionTime: .atDocumentStart, forMainFrameOnly: false)
-
     // MARK: - the picker
 
     enum Choice: Equatable {

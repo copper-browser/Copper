@@ -261,8 +261,10 @@ final class CaptureDesk: ObservableObject {
         // A camera request the page never made through getUserMedia: on some
         // WebKit versions a screen share asks this way (Screen sharing has its
         // own question in newer ones). Asked about, never remembered.
+        // CaptureHook wraps getUserMedia on every non-canvas page, so an
+        // absence of a tracked `.camera` ask means the page did not call it.
         let page = CaptureDesk.wants[id]?.web === web ? CaptureDesk.wants[id] : nil
-        let unsaid = devices == .camera && page != nil && page?.wants.devices.contains(.camera) == false
+        let unsaid = devices == .camera && (page == nil || !page!.wants.devices.contains(.camera))
         if unsaid { CaptureDesk.log("a camera request from \(site) its page never made through getUserMedia — asked about, not remembered") }
         // A page with no host is asked about on its own, every time.
         let keep = !unsaid && !site.isEmpty
@@ -342,12 +344,15 @@ final class CaptureDesk: ObservableObject {
     /// refused, or muted itself, went with it (as WebKit forgets its own
     /// refusals then) — and what it asked and is still waiting on the bar,
     /// or held, is no longer waited on: WebKit refused it as the page went.
+    /// Called from Browser.didCommit — only mutates state if this view had
+    /// active capture/refusal/held state, so ordinary page loads stay O(1).
     static func reset(_ web: WKWebView) {
         let id = ObjectIdentifier(web)
-        wants = wants.filter { $0.value.web != nil }
-        wants[id] = PageWants(web: web)
+        if wants[id] != nil {
+            wants[id] = PageWants(web: web)
+        }
         refusals[id] = nil
-        unseenAsks.removeAll { $0.answer.web === web }
+        if !unseenAsks.isEmpty { unseenAsks.removeAll { $0.answer.web === web } }
         for desk in desks.allObjects { desk.gone(web) }
         CaptureCalls.shared.reset(web)
     }
@@ -765,7 +770,8 @@ final class CaptureDesk: ObservableObject {
 
     /// The tab showing this page, wherever it is: any window, any space.
     static func tab(for web: WKWebView) -> Tab? {
-        AgentTabs.all.first { $0.built === web }
+        if let page = web as? PageView, let owner = page.owner, owner.built === web { return owner }
+        return AgentTabs.all.first { $0.built === web }
     }
 
     static func tab(id: UUID) -> Tab? { AgentTabs.find(id) }

@@ -57,17 +57,11 @@ final class PageMic {
 
     private(set) var sessions: [Session] = []
     private var watchdog: Timer?
-    /// Pages waiting to hear whether another page is capturing — one per
-    /// web view, the newest (the page's script keeps one out) — and what
-    /// each was last told.
-    private var watchers: [ObjectIdentifier: (web: WeakView, reply: TabShareCapture.Reply, seen: Bool)] = [:]
+    /// Last broadcast capture state, so pages loaded while nothing is capturing
+    /// don't open an idle long-poll IPC on every navigation.
+    private var anyActive = false
     /// The last few ends and routes (the bench's).
     private var log: [[String: Any]] = []
-
-    final class WeakView {
-        weak var view: WKWebView?
-        init(_ view: WKWebView) { self.view = view }
-    }
 
     // MARK: - hooks
 
@@ -77,35 +71,33 @@ final class PageMic {
         controller.addScriptMessageHandler(Relay.shared, contentWorld: .page, name: handler)
     }
 
-    /// CaptureHook.arm: the wrapper, in main frames only.
-    static func arm(_ controller: WKUserContentController) {
-        controller.addUserScript(userScript)
-    }
-
-    private static let userScript = WKUserScript(source: PageMicScript.source, injectionTime: .atDocumentStart, forMainFrameOnly: true)
-
     /// A tab whose page is using Copper's microphone: Sleep.swift keeps it awake.
     func serves(_ tab: Tab.ID) -> Bool {
         sessions.contains { $0.tab == tab }
     }
 
     /// CaptureCalls.changed: a page's capture started, paused or ended.
-    /// Each page waiting hears whether another page is capturing, when that
-    /// is not what it was last told.
+    /// Pushes the new state to every live tab so pages don't have to open an
+    /// idle long-poll IPC message on every page load.
     func captureChanged() {
-        for (id, entry) in watchers {
-            guard let web = entry.web.view else { watchers[id] = nil; continue }
-            let now = Self.anyCapturing(besides: web)
-            guard now != entry.seen else { continue }
-            watchers[id] = nil
-            entry.reply(["busy": now])
+        let liveNow = Self.anyCapturing()
+        guard liveNow || anyActive else { return }
+        anyActive = liveNow
+        for tab in AgentTabs.all {
+            guard let web = tab.built else { continue }
+            let now = liveNow && Self.anyCapturing(besides: web)
+            web.evaluateJavaScript("window.__copperMicBusy && window.__copperMicBusy(\(now ? "true" : "false"))", completionHandler: nil)
         }
     }
 
     /// TabShare.committed (Browser `didCommit`): a new document's page has
-    /// nothing of the old one's.
+    /// nothing of the old one's. If another page is already capturing, tell
+    /// the newly committed page right away.
     func committed(_ view: WKWebView) {
         for session in sessions where session.web === view { stop(session.id, reason: "the page went away") }
+        if anyActive, Self.anyCapturing(besides: view) {
+            view.evaluateJavaScript("window.__copperMicBusy && window.__copperMicBusy(true)", completionHandler: nil)
+        }
     }
 
     // MARK: - who captures
@@ -142,20 +134,6 @@ final class PageMic {
                                           port: info.securityOrigin.port)
         let frame = TabShare.frame(of: info)
         switch op {
-        case "watch":
-            guard main else { return reply(nil) }
-            let now = Self.anyCapturing(besides: web)
-            let seen = body["busy"] as? Bool
-            if seen != now { return reply(["busy": now]) }
-            let id = ObjectIdentifier(web)
-            // One per page: an older one (a document since replaced) is let
-            // go with nil, which ends its loop (replacing it below drops its
-            // Reply, which says nil). Answering it with `busy` made it ask
-            // again at once, and two watches from one page (YouTube, claude.ai)
-            // then answered each other ~5,000 times a second for good:
-            // the main thread busy a quarter of the time at idle (scroll-smooth).
-            watchers = watchers.filter { $0.value.web.view != nil }
-            watchers[id] = (WeakView(web), reply, now)
         case "route":
             route(web, info: info, origin: origin, frame: frame, main: main, body: body, reply: reply)
         case "audio", "stop":
@@ -305,7 +283,7 @@ final class PageMic {
     }
 
     var report: [String: Any] {
-        ["anyCapturing": Self.anyCapturing(), "watchers": watchers.values.filter { $0.web.view != nil }.count,
+        ["anyCapturing": Self.anyCapturing(), "watchers": 0,
          "sessions": sessions.map { session -> [String: Any] in
              var row = session.feed.report
              row["id"] = String(session.id.prefix(8))

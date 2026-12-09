@@ -129,11 +129,14 @@ final class VeilRelay: NSObject, WKScriptMessageHandler {
 enum Veiling {
     /// A stylesheet put in before the document has a body, so nothing is ever
     /// seen arriving and then leaving.
-    static func style(_ css: String) -> String {
-        let escaped = css
-            .replacingOccurrences(of: "\\", with: "\\\\")
+    static func escapeJS(_ text: String) -> String {
+        text.replacingOccurrences(of: "\\", with: "\\\\")
             .replacingOccurrences(of: "`", with: "\\`")
             .replacingOccurrences(of: "$", with: "\\$")
+    }
+
+    static func style(_ css: String) -> String {
+        let escaped = escapeJS(css)
         return """
         (function () {
           var sheet = document.getElementById('office-veil');

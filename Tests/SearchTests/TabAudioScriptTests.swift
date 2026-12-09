@@ -280,7 +280,9 @@ window.webkit = { messageHandlers: { copperMic: { postMessage: function (m) {
 """#
 
 private func mic(busy: Bool = true, route: String = "copper", sound pieces: [String] = []) -> JSContext {
-    context(micPage, "busy = \(busy); route = '\(route)'; sound = [\(pieces.joined(separator: ","))];", PageMicScript.source)
+    let js = context(micPage, "busy = \(busy); route = '\(route)'; sound = [\(pieces.joined(separator: ","))];", PageMicScript.source)
+    if busy { js.evaluateScript("window.__copperMicBusy(true);") }
+    return js
 }
 
 @Test func withNoOtherPageCapturingWebKitsCallIsMadeAtOnce() {

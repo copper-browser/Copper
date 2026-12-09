@@ -324,7 +324,10 @@ final class CanvasHost {
     private static let made = NSHashTable<WKUserContentController>.weakObjects()
 
     /// Built from a canvas tab's configuration.
-    static func isBoard(_ web: WKWebView) -> Bool { made.contains(web.configuration.userContentController) }
+    static func isBoardController(_ controller: WKUserContentController) -> Bool { made.contains(controller) }
+    static func isBoard(_ web: WKWebView) -> Bool {
+        made.contains((web as? PageView)?.contentController ?? web.configuration.userContentController)
+    }
 
     private static func attach(_ web: WKWebView) {
         let controller = web.configuration.userContentController
