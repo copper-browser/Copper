@@ -232,8 +232,10 @@ final class Canvases: ObservableObject {
         if let data = try? Data(contentsOf: Canvases.listFile) {
             if let list = try? decoder.decode([Entry].self, from: data) { all = list } else { Store.quarantine(Canvases.listFile) }
         }
+        let before = all
+        let hadList = FileManager.default.fileExists(atPath: Canvases.listFile.path)
         ensurePersonal()
-        save()
+        if !hadList || all != before { save() }
         if made { saveMe() }
         observers.append(NotificationCenter.default.addObserver(forName: Cloud.didChange, object: nil, queue: .main) { _ in
             MainActor.assumeIsolated { Canvases.shared.cloudChanged() }
@@ -383,20 +385,17 @@ final class Canvases: ObservableObject {
     }
 
     private func save() {
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        guard let data = try? encoder.encode(all) else { return }
-        try? FileManager.default.createDirectory(at: Canvases.folder, withIntermediateDirectories: true)
-        try? data.write(to: Canvases.listFile, options: .atomic)
+        Store.writeJSON(all, to: Canvases.listFile) {
+            $0.dateEncodingStrategy = .iso8601
+            $0.outputFormatting = [.prettyPrinted, .sortedKeys]
+        }
         objectWillChange.send()
     }
 
     private func saveMe() {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        guard let data = try? encoder.encode(me) else { return }
-        try? data.write(to: Canvases.meFile, options: .atomic)
+        Store.writeJSON(me, to: Canvases.meFile) {
+            $0.outputFormatting = [.prettyPrinted, .sortedKeys]
+        }
     }
 
     // MARK: the cloud

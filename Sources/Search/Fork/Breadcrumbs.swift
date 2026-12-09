@@ -43,8 +43,8 @@ enum Breadcrumbs {
         let info = ProcessInfo.processInfo
         let os = info.operatingSystemVersion
         let fields: [(String, String)] = [
-            ("version", Updater.version),
-            ("build", String(Updater.build)),
+            ("version", Fork.version),
+            ("build", String(Fork.build)),
             ("macos", "\(os.majorVersion).\(os.minorVersion).\(os.patchVersion)"),
             ("headless", Headless.on ? "yes" : "no"),
             ("world", Store.world ?? "main"),
@@ -152,20 +152,8 @@ enum Breadcrumbs {
         log?.append(line)
     }
 
-    /// Formatters are not cheap to make; one is kept, behind a lock, since a
-    /// line is formatted on the caller's thread with the caller's time.
-    private static let stamps: ISO8601DateFormatter = {
-        let f = ISO8601DateFormatter()
-        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        f.timeZone = TimeZone(secondsFromGMT: 0)
-        return f
-    }()
-    private static let stampLock = NSLock()
-
     static func format(_ event: String, _ fields: [(String, String)], at date: Date, pid: Int32 = getpid()) -> String {
-        stampLock.lock()
-        let stamp = stamps.string(from: date)
-        stampLock.unlock()
+        let stamp = CloudSync.stamp(date)
         let rest = fields.map { "\($0.0)=\(clean($0.1))" }.joined(separator: " ")
         return "\(stamp) \(pid) \(event)" + (rest.isEmpty ? "" : " \(rest)")
     }
@@ -261,17 +249,8 @@ enum Breadcrumbs {
             self.line = line
         }
 
-        private static let parser: ISO8601DateFormatter = {
-            let f = ISO8601DateFormatter()
-            f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-            return f
-        }()
-        private static let lock = NSLock()
-
         static func date(_ text: String) -> Date? {
-            lock.lock()
-            defer { lock.unlock() }
-            return parser.date(from: text)
+            CloudSync.date(text)
         }
     }
 }

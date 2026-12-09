@@ -810,21 +810,6 @@ final class Browser: NSObject {
         }
     }
 
-    /// The other browser's history, into this one's. Off the main thread for
-    /// the reading; the merge itself is a moment.
-    func takePlaces(from source: Chromium.Source, then done: @escaping (Int) -> Void) {
-        DispatchQueue.global(qos: .userInitiated).async {
-            let places = Chromium.places(in: source)
-            DispatchQueue.main.async {
-                for place in places {
-                    self.history.take(place.url, title: place.title, count: place.count, last: place.last)
-                }
-                self.history.settle()
-                done(places.count)
-            }
-        }
-    }
-
     /// Takes in a CSV as Google Password Manager exports one. The file is read
     /// once and never copied.
     func importPasswords() {
@@ -1050,7 +1035,7 @@ final class Browser: NSObject {
         let first = window == nil ? nil : Windows.main
         prefs = first?.prefs ?? Preferences()
         bookmarks = first?.bookmarks ?? Bookmarks()
-        history = first?.history ?? History()
+        history = first?.history ?? History(deferLoad: true)
         curtain = first?.curtain ?? Curtain()
         loot = first?.loot ?? Loot()
         super.init()
@@ -1060,11 +1045,7 @@ final class Browser: NSObject {
         if #available(macOS 15.4, *) { Extensions.shared.start(for: self) }
         if prefs.bench { Bench.shared.start(for: self) }
         MCP.shared.start(for: self) // Fork: agents drive this window
-        Updates.shared.start(for: self) // Fork: Copper feed updates
-        Ping.start(for: self) // Fork (telemetry): the anonymous daily ping
         welcoming = !prefs.welcomed
-        // Once a day, quietly: is there a newer one?
-        Updater.shared.checkIfDue { [weak self] line in self?.announce(line) }
         FormRelay.passkeysOffered = prefs.passkeys
 
         // Fork (perf): the history's changes are not passed on. A page that
@@ -1075,7 +1056,6 @@ final class Browser: NSObject {
         bookmarks.objectWillChange
             .sink { [weak self] in self?.withMutation(keyPath: \.bookmarks) {} }
             .store(in: &bag)
-        watchVault()
         // An icon that arrives is put on every tab showing that site, not only
         // the one that happened to ask for it.
         Favicons.shared.arrived = { host, image in
@@ -1084,6 +1064,9 @@ final class Browser: NSObject {
             }
         }
         wireFloater()
+        // Fork (passkey-picker): a page that starts waiting on a passkey while
+        // the caret is already in its box gets its list redrawn with it.
+        Passkeys.onChange = { tab in tab.recheckField() }
 
         // Yesterday's tabs, or one empty one. Either way a web view is built
         // now, which starts a content process while the window is still being
@@ -1095,8 +1078,14 @@ final class Browser: NSObject {
             Tab.touched = { [weak self] tab in if let owner = Windows.owner(of: tab) ?? self { Split.shared.touched(tab, in: owner) } }
             SpaceSwipe.watch(self)
             MouseButtons.watch(self) // Fork: thumb buttons back/forward, wheel click on the column
-            Heat.shared.start(for: self)
             SpaceWarm.start(for: self) // Fork (space-warm): every space's page ready before you switch to it
+            Launch.shared.whenSettled { [weak self] in
+                guard let self else { return }
+                Updates.shared.start(for: self) // Fork: Copper feed updates
+                Ping.start(for: self) // Fork (telemetry): the anonymous daily ping
+                self.watchVault()
+                Heat.shared.start(for: self)
+            }
         }
 
         CanvasImport.prepare() // Fork (canvas-hooks): every easel has a canvas before the session names one
@@ -2007,7 +1996,15 @@ final class Browser: NSObject {
         return rows
     }
 
+    /// Wire a sleeping restored tab only when it wakes or loads, avoiding
+    /// thousands of closure and Combine allocations for tabs that stay asleep.
+    func prepareLater(_ tab: Tab) {
+        tab.delegate = self
+        tab.onBuild = { [weak self] tab in self?.prepare(tab) }
+    }
+
     func prepare(_ tab: Tab) {
+        tab.onBuild = nil
         tab.delegate = self
         tab.onPick = { [weak self] tab, selector, label, note in
             guard let self, let host = curtain.host(of: tab.address) else { return }
@@ -2019,9 +2016,6 @@ final class Browser: NSObject {
         }
         tab.onPickEnd = { [weak self] _ in self?.veiling = false }
         tab.onCodeBox = { [weak self] tab in self?.codeBoxAppeared(in: tab) } // Fork (auto-codes)
-        // Fork (passkey-picker): a page that starts waiting on a passkey while
-        // the caret is already in its box gets its list redrawn with it.
-        Passkeys.onChange = { tab in tab.recheckField() }
         tab.onImageMenu = { [weak self] tab, url in self?.showImageMenu(for: tab, at: url) }
         tab.onStoreAdd = { [weak self] tab in self?.addFromStore(tab) }
 
@@ -2337,36 +2331,6 @@ final class Browser: NSObject {
         let addresses = options.filter { ["http", "https", "file"].contains($0.url.scheme?.lowercased() ?? "") }
         let places = addresses.filter { $0.kind != .search && $0.kind != .command }
         return history.completion(for: typed, among: places.isEmpty ? addresses : places)
-    }
-
-    /// What is open, most recently looked at first, filtered by what has been
-    /// typed. On an empty field this is the whole point of the summon: it is
-    /// the tab strip, except you read it only when you ask for it.
-    private func openPages(matching typed: String) -> [OmniboxSuggestion] {
-        let needle = typed.trimmingCharacters(in: .whitespaces).lowercased()
-        return tabs
-            .filter { $0.id != activeID && !$0.isBlank }
-            .filter { tab in
-                guard !needle.isEmpty else { return true }
-                let address = tab.address.map { Address.pretty($0) } ?? ""
-                return tab.label.lowercased().contains(needle) || address.contains(needle)
-            }
-            .sorted {
-                let leftKept = $0.pin != nil || Sections.shared.isSaved($0)
-                let rightKept = $1.pin != nil || Sections.shared.isSaved($1)
-                return leftKept == rightKept ? $0.touched > $1.touched : leftKept
-            }
-            .prefix(needle.isEmpty ? 6 : 3)
-            .compactMap { tab in
-                guard let url = tab.address else { return nil }
-                return OmniboxSuggestion(
-                    key: tab.label,
-                    title: Address.pretty(url),
-                    url: url,
-                    kind: .open,
-                    tab: tab.id
-                )
-            }
     }
 
     /// A row clicked in the list, taken directly rather than through the

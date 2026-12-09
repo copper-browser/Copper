@@ -40,7 +40,7 @@ enum Feedback {
     @MainActor
     static func open(in window: Browser? = nil) {
         let browser = window ?? Windows.current
-        let page = url(version: Updater.version, build: String(Updater.build),
+        let page = url(version: Fork.version, build: String(Fork.build),
                        system: ProcessInfo.processInfo.operatingSystemVersion)
         lastOpened = page
         browser.tuning = false

@@ -25,8 +25,7 @@ enum Web {
     /// Fork (sites): the version of the Safari on this Mac, whose WebKit
     /// this is. A fixed "26.5" told sites on macOS 27 they had an older
     /// browser than the one running their scripts.
-    static let userAgentName = agentName(safari: Bundle(path: "/Applications/Safari.app")?
-        .object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String)
+    static let userAgentName = agentName(safari: (NSDictionary(contentsOfFile: "/Applications/Safari.app/Contents/Info.plist")?["CFBundleShortVersionString"] as? String))
 
     static func agentName(safari version: String?) -> String {
         let ok = version.map { $0.range(of: #"^\d+(\.\d+){0,2}$"#, options: .regularExpression) != nil } ?? false
@@ -211,7 +210,7 @@ final class Tab: ObservableObject, Identifiable {
         return host.first(where: { $0.isLetter || $0.isNumber }).map { String($0).uppercased() } ?? "•"
     }
 
-    private func adoptIcon() {
+    func adoptIcon() {
         if let mark = CanvasTabs.mark(for: pending ?? address) { icon = mark; return } // Fork (canvas-hooks): a board wears the Canvas mark
         guard let host = address?.host()?.lowercased() else { return }
         icon = Favicons.shared.cached(host)
@@ -285,16 +284,16 @@ final class Tab: ObservableObject, Identifiable {
     /// place — so the bar at the bottom of the window doesn't offer it twice.
     @Published var storePlaced: String?
 
-    private let relay = ScrollRelay()
-    private let veils_ = VeilRelay()
-    private let forms = FormRelay()
-    private let passkeys = PasskeyRelay()
+    private lazy var relay = ScrollRelay()
+    private lazy var veils_ = VeilRelay()
+    private lazy var forms = FormRelay()
+    private lazy var passkeys = PasskeyRelay()
     /// Whether `copperPasskeys` is registered: an extension's MAIN-world
     /// copy of the authenticator installs only when it is (Fork: passkeys-hooks).
     private var passkeysListening = false
-    private let images = ImageRelay()
-    private let shop = StoreRelay()
-    private let ears = AudioWatch()
+    private lazy var images = ImageRelay()
+    private lazy var shop = StoreRelay()
+    private lazy var ears = AudioWatch()
 
     /// A tab that keeps nothing: its own cookies, no history, no place in the
     /// session. Signed in as nobody, and forgotten when it goes.
@@ -390,7 +389,18 @@ final class Tab: ObservableObject, Identifiable {
         store = configuration == nil && !shy ? Store.websites : nil
     }
 
+    /// Fork (launch): wire a sleeping tab's closures and Combine observers on
+    /// first build/load rather than allocating thousands of them during restore.
+    var onBuild: ((Tab) -> Void)?
+
+    private func wireIfNeeded() {
+        guard let wire = onBuild else { return }
+        onBuild = nil
+        wire(self)
+    }
+
     private func build() -> PageView {
+        wireIfNeeded()
         // Attach message handlers, shield rule lists, and user scripts to the
         // configuration's controller BEFORE instantiating PageView so WebKit
         // ships them in the single initial WebPageCreationParameters IPC rather
@@ -973,6 +983,7 @@ final class Tab: ObservableObject, Identifiable {
     func go(to url: URL) {
         cancelRecovery()
         if CanvasTabs.reroute(self, to: url) { return } // Fork (canvas-hooks): a board opens in its own tab, and keeps it
+        wireIfNeeded()
         // Set straight away rather than waiting for the observer: the tab has to
         // stop being blank in the same frame the field disappears, or the empty
         // state flashes back for an instant on its way out.
@@ -1017,12 +1028,12 @@ final class Tab: ObservableObject, Identifiable {
 
     /// Brought back from the last session: everything the row needs to draw it,
     /// and nothing fetched.
-    func restore(url: URL, title: String) {
+    func restore(url: URL, title: String, adoptIcon now: Bool = true) {
         address = url
         self.title = title
         pending = url
         fromCache = true
-        adoptIcon()
+        if now { adoptIcon() }
     }
 
     /// Fork (perf): a tab brought back (a session, a move-in, the cloud) loads
@@ -1522,8 +1533,8 @@ final class Tab: ObservableObject, Identifiable {
     private func discard() {
         cancelRecovery()
         watch = []
-        ears.stop()
         guard let web = built else { return }
+        ears.stop()
         built = nil
         let controller = web.contentController ?? web.configuration.userContentController
         for name in Tab.copperRelays { controller.removeScriptMessageHandler(forName: name, contentWorld: .copper) } // Fork (agent-world)

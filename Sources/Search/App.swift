@@ -19,7 +19,7 @@ struct SearchApp: App {
         Fork.migratePasskeysPreference()
         CopperKeychain.sweepSoon() // Fork (exowatt signing): are any old login-keychain items left? (Fork/Credentials/CopperKeychain.swift)
         Bridge.runIfAsked()
-        Voice.shared.boot() // Fork (voice): the speech engine behind Settings › Voice, and ⌃⇧D (Fork/Voice/VoiceSession.swift)
+        Launch.shared.whenSettled { Voice.shared.boot() } // Fork (voice): deferred past first paint
     } // Fork: `--mcp-stdio` pipes to the running app and exits
 
     var body: some Scene {
@@ -384,18 +384,20 @@ struct ContentView: View {
     private var bars: some View {
         VStack(spacing: 8) {
             clearTabsToast
-            TidyToast(browser: browser) // Fork (tidy): Tidied N tabs · Undo (Fork/Tidy.swift)
-            GateSolverToast(browser: browser) // Fork (gate-solver): the check solver's one line (Fork/MCP/GateSolverUI.swift)
             announcement
-            HandoffSlot(browser: browser) // Fork (agent-handoff): an agent handing a step to you (Fork/MCP/Handoff.swift)
             CaptureSlot(browser: browser, desk: browser.capture) // Fork (page-capture): asks, a refusal to undo, macOS's own "no" (Fork/Capture/CaptureBar.swift)
-            StoreOffer(browser: browser)
             if browser.veiling {
                 hint("Click anything to hide it   ⌘Z undo   esc done")
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
-            ShareBar(browser: browser) // Fork (tab-share): Sharing <tab> · Stop (Fork/TabShare/TabShareBar.swift)
-            CanvasInviteSlot(browser: browser) // Fork (canvas): the invite pill's place; it is drawn over the panels
+            if launch.settled {
+                TidyToast(browser: browser) // Fork (tidy): Tidied N tabs · Undo (Fork/Tidy.swift)
+                GateSolverToast(browser: browser) // Fork (gate-solver): the check solver's one line (Fork/MCP/GateSolverUI.swift)
+                HandoffSlot(browser: browser) // Fork (agent-handoff): an agent handing a step to you (Fork/MCP/Handoff.swift)
+                StoreOffer(browser: browser)
+                ShareBar(browser: browser) // Fork (tab-share): Sharing <tab> · Stop (Fork/TabShare/TabShareBar.swift)
+                CanvasInviteSlot(browser: browser) // Fork (canvas): the invite pill's place; it is drawn over the panels
+            }
         }
         .padding(.bottom, 30)
         .animation(Motion.settle, value: browser.veiling)
@@ -471,7 +473,9 @@ struct ContentView: View {
         if browser.managing {
             sheet { PasswordsPanel(browser: browser) } close: { browser.managing = false }
         }
-        FlowBackdrop(browser: browser, column: sidebar ? browser.prefs.sideWidth : 0, right: right) // Fork (ui-flows r3): Move in's, the same backdrop
+        if launch.settled {
+            FlowBackdrop(browser: browser, column: sidebar ? browser.prefs.sideWidth : 0, right: right) // Fork (ui-flows r3): Move in's, the same backdrop
+        }
         if browser.reviewing {
             // No dimming for this one: the whole point is to keep looking at
             // the page while the list offers to put things back on it.
@@ -493,16 +497,16 @@ struct ContentView: View {
         window_
             // The column folded away, and out again at the edge (see Fold.swift).
             .overlay(alignment: right ? .trailing : .leading) { Fold(browser: browser, prefs: browser.prefs) }
-            // Fork (update-pill): the folded column's update badge.
-            .overlay(alignment: right ? .bottomTrailing : .bottomLeading) { UpdateCorner(browser: browser, prefs: browser.prefs) }
-            .overlay(alignment: right ? .bottomTrailing : .bottomLeading) { UpdateNewsCorner(browser: browser, prefs: browser.prefs) } // Fork (ardia polish): What's New off the column (Fork/UpdateNews.swift)
-            .overlay(alignment: right ? .bottomTrailing : .bottomLeading) { CloudHoldCorner(browser: browser, prefs: browser.prefs) } // Fork (cloud): the spaces brake's prompt with no column
+            // Fork (launch): secondary badges, prompts and pickers wait for settled so their singletons don't boot before first paint.
+            .overlay(alignment: right ? .bottomTrailing : .bottomLeading) { if launch.settled { UpdateCorner(browser: browser, prefs: browser.prefs) } }
+            .overlay(alignment: right ? .bottomTrailing : .bottomLeading) { if launch.settled { UpdateNewsCorner(browser: browser, prefs: browser.prefs) } }
+            .overlay(alignment: right ? .bottomTrailing : .bottomLeading) { if launch.settled { CloudHoldCorner(browser: browser, prefs: browser.prefs) } }
             .overlay(alignment: .bottom) { bars }
-            .overlay { offerSlot }
+            .overlay { if launch.settled { offerSlot } }
             .overlay { field }
             .overlay { panels }
-            .overlay { SharePickerSlot(browser: browser) } // Fork (tab-share): what to share (Fork/TabShare/TabSharePicker.swift)
-            .overlay(alignment: .bottom) { CanvasInviteBar(browser: browser) } // Fork (canvas): over the panels (Fork/Canvas/CanvasInvites.swift)
+            .overlay { if launch.settled { SharePickerSlot(browser: browser) } }
+            .overlay(alignment: .bottom) { if launch.settled { CanvasInviteBar(browser: browser) } }
             .animation(Motion.settle, value: browser.fieldShowing)
             .background(WindowSetup { window = $0; dress($0) })
             .onChange(of: browser.prefs.sidebar) { _, _ in

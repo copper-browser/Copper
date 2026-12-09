@@ -217,16 +217,21 @@ final class Extensions: NSObject, ObservableObject {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] pair in self?.activated(from: pair.0, to: pair.1) }
             .store(in: &bag)
-        Task {
-            // One after another, a moment apart: started all at once, WebKit
-            // fails some of their workers and never tries them again.
-            for item in installed where item.enabled && item.reaches(profile) {
-                await load(item)
-                if contexts[item.id]?.webExtension.hasBackgroundContent == true {
-                    try? await Task.sleep(for: .milliseconds(400))
+        let due = installed.filter { $0.enabled && $0.reaches(profile) }
+        guard !due.isEmpty || profile == nil else { return }
+        Launch.shared.whenSettled { [weak self] in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                // One after another, a moment apart: started all at once, WebKit
+                // fails some of their workers and never tries them again.
+                for item in self.installed where item.enabled && item.reaches(self.profile) {
+                    await self.load(item)
+                    if self.contexts[item.id]?.webExtension.hasBackgroundContent == true {
+                        try? await Task.sleep(for: .milliseconds(400))
+                    }
                 }
+                if self.profile == nil { self.checkForUpdates() }
             }
-            if profile == nil { checkForUpdates() }
         }
     }
 

@@ -24,8 +24,16 @@ final class Favicons {
     /// avoiding stat() and JS probe IPC on every same-host page finish.
     private var freshKeys: Set<String> = []
     private var noDarkVariant: Set<String> = []
-    /// Fork (new-tab-launcher): keys with no file on disk; see `known`.
-    private var absent: Set<String> = []
+    /// Fork (launch): directory listing of `icons/` read once on first lookup so
+    /// restoring hundreds of tabs does one readdir instead of 500–1000 stat()s.
+    private var diskFiles: Set<String>?
+
+    private func existsOnDisk(_ key: String) -> Bool {
+        if diskFiles == nil {
+            diskFiles = Set((try? FileManager.default.contentsOfDirectory(atPath: Favicons.folder.path)) ?? [])
+        }
+        return diskFiles!.contains(key + ".png")
+    }
 
     private static var folder: URL { Store.folder.appendingPathComponent("icons", isDirectory: true) }
     private static func file(_ key: String) -> URL { folder.appendingPathComponent(key + ".png") }
@@ -50,17 +58,11 @@ final class Favicons {
 
     private func known(_ key: String) -> NSImage? {
         if let hit = memory[key] { return IconInk.legible(hit, dark: Favicons.dark) } // Fork (icon-ink): a one-colour glyph in this look's ink
-        // Fork (new-tab-launcher): a file found missing once is not looked
-        // for again. ⌘T draws a mark for every row on every keystroke, and
-        // in the dark each one asks for an "@dark" file most sites never
-        // had — a failed disk read per row per redraw. An icon that arrives
-        // later goes into `memory`, which is read first.
-        guard !absent.contains(key) else { return nil }
+        guard existsOnDisk(key) else { return nil }
         // Fork (navperf): read when first drawn, not here — a session coming
         // back asks for every tab's icon in the launch's first pass (~25 ms
         // of disk and decoding for 250 tabs), and only one space is on screen.
         let file = Favicons.file(key)
-        guard FileManager.default.fileExists(atPath: file.path) else { absent.insert(key); return nil }
         let image = NSImage(byReferencing: file)
         memory[key] = image
         // Fork (icon-ink): whether it is a glyph to ink, from beside the file

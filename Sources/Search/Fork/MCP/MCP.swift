@@ -264,17 +264,15 @@ final class MCP: ObservableObject {
         Headless.adoptDefaults(self)
         self.browser = browser
         apply()
-        // An external daemon nudges new keys in with SIGHUP.
-        Intelligence.shared.watchForReload()
-        // Model keys the linked Copper Cloud provides (Fork/Cloud/CloudIntelligence.swift).
-        CloudIntelligence.shared.start()
-        AddonSync.shared.start() // Fork (addons): the cloud's addons, same lifecycle (Fork/Addons/AddonSync.swift)
         Headless.start(for: browser)
-        // Agent links dial out once there is a window to drive.
-        AgentLinks.shared.start()
-        // The agent in the window connects to your other servers now, so its
-        // first question already has their tools. Same hook, no second one.
-        Task { await Servers.shared.reload() }
+        // Background syncs, links and external MCP servers wait for first paint.
+        Launch.shared.whenSettled {
+            Intelligence.shared.watchForReload()
+            CloudIntelligence.shared.start()
+            AddonSync.shared.start() // Fork (addons): the cloud's addons, same lifecycle (Fork/Addons/AddonSync.swift)
+            AgentLinks.shared.start()
+            Task { await Servers.shared.reload() }
+        }
     }
 
     /// Windows: agents act in the browser window in front (Fork/Windows.swift).

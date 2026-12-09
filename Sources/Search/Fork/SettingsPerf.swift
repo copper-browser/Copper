@@ -120,7 +120,6 @@ enum SettingsPerf {
         "browser": { b in { b.redraw() } },
         "prefs": { b in { b.prefs.objectWillChange.send() } },
         "bitwarden": { _ in { Bitwarden.shared.objectWillChange.send() } },
-        "updater": { _ in { Updater.shared.objectWillChange.send() } },
         "shield": { _ in { Shield.shared.objectWillChange.send() } },
     ]
 

@@ -260,7 +260,7 @@ final class Cloud: ObservableObject {
     }
 
     private static func defaultDeviceName() -> String {
-        let name = Host.current().localizedName ?? "Mac"
+        let name = AgentLink.computerName
         // Two probe worlds on one Mac are two devices; say which is which.
         return Store.world.map { "\(name) (\($0))" } ?? name
     }
