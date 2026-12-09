@@ -107,12 +107,7 @@ enum SpaceWarm {
     /// Fork (space-perf → covers): the pages that may sleep (every loaded
     /// page but the pins) hold less than half their byte budget between them.
     static var roomy: Bool {
-        var pids = Set<pid_t>()
-        let bytes = Spaces.shared.everyTab.filter { $0.pin == nil && $0.built != nil && !$0.asleep }.reduce(UInt64(0)) { sum, tab in
-            guard let weight = Heat.shared.weight(of: tab), pids.insert(weight.pid).inserted else { return sum }
-            return sum + weight.bytes
-        }
-        return bytes < Browser.footprintBudget / 2
+        Heat.shared.looseFootprint(Spaces.shared.everyTab.filter { $0.pin == nil }).total < Browser.footprintBudget / 2
     }
 
     /// The spaces either side of the one `browser` is in.

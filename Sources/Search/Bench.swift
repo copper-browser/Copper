@@ -426,9 +426,7 @@ final class Bench {
             // Fork (perf): `sleep sweep` runs the idle sweep now and says what
             // it chose, against the budget.
             if request["id"] as? String == "sweep" {
-                var seen = Set<Tab.ID>()
-                let loaded = (Windows.all.flatMap(\.tabs) + Spaces.shared.parkedTabs)
-                    .filter { seen.insert($0.id).inserted && $0.built != nil && !$0.asleep }.count
+                let loaded = AgentTabs.all.filter { $0.built != nil && !$0.asleep }.count
                 // Fork (tab-memory): `sleep sweep SECONDS` — the same sweep,
                 // as if the half hour were SECONDS.
                 let chosen = browser.sleepIdle(after: request["seconds"] as? Double)

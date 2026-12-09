@@ -54,22 +54,29 @@ struct CoverStore {
         }
     }
 
-    /// `jpeg` (any size, any quality) kept for `url`: made to fit `most`,
-    /// written, and the oldest pictures let go past `cap`. Synchronous: the
-    /// shared store runs it on its own queue (`Covers.save`).
+    /// `jpeg` (any size, any quality) kept for `url`: if already encoded by
+    /// `CoverStore.fit` (has copper-cover Exif and fits `most`), writes straight
+    /// to disk without decoding/re-encoding; otherwise fits and evicts past `cap`.
     @discardableResult
-    func write(_ jpeg: Data, size: CGSize, ground: NSColor?, for url: URL, jar: String) -> Bool {
-        guard let source = CGImageSourceCreateWithData(jpeg as CFData, nil),
-              let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else { return false }
-        return write(image, size: size, ground: ground, for: url, jar: jar)
+    func write(_ jpeg: Data, size: CGSize, ground: NSColor?, for url: URL, jar: String, evict shouldEvict: Bool = true) -> Bool {
+        guard let source = CGImageSourceCreateWithData(jpeg as CFData, nil) else { return false }
+        if jpeg.count <= most, CoverStore.said(in: source).size != nil {
+            return persist(jpeg, for: url, jar: jar, evict: shouldEvict)
+        }
+        guard let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else { return false }
+        return write(image, size: size, ground: ground, for: url, jar: jar, evict: shouldEvict)
     }
 
     @discardableResult
-    func write(_ image: CGImage, size: CGSize, ground: NSColor?, for url: URL, jar: String) -> Bool {
+    func write(_ image: CGImage, size: CGSize, ground: NSColor?, for url: URL, jar: String, evict shouldEvict: Bool = true) -> Bool {
         guard let data = CoverStore.fit(image, size: size, ground: ground, most: most) else { return false }
+        return persist(data, for: url, jar: jar, evict: shouldEvict)
+    }
+
+    private func persist(_ data: Data, for url: URL, jar: String, evict shouldEvict: Bool) -> Bool {
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         guard (try? data.write(to: file(for: url, jar: jar), options: .atomic)) != nil else { return false }
-        evict()
+        if shouldEvict { evict() }
         return true
     }
 
@@ -122,15 +129,15 @@ struct CoverStore {
     // MARK: - the file
 
     /// A JPEG of at most `most` bytes, with the picture's size in points and
-    /// its ground written into its Exif comment. Full size first; then, on a
-    /// Retina picture, at one pixel a point; then plainer, until it fits.
+    /// its ground written into its Exif comment. Full size first; only scales
+    /// down to 1x points if the full-size encode exceeds `most`.
     static func fit(_ image: CGImage, size: CGSize, ground: NSColor?, most: Int) -> Data? {
         let points = size.width > 0 && size.height > 0 ? size : CGSize(width: image.width, height: image.height)
         let note = describe(size: points, ground: ground)
-        let small = scaled(image, to: points)
-        for (picture, quality) in [(image, 0.55), (small, 0.6), (small, 0.4), (small, 0.25)] {
-            guard let picture, let data = encode(picture, quality: quality, note: note) else { continue }
-            if data.count <= most { return data }
+        if let data = encode(image, quality: 0.55, note: note), data.count <= most { return data }
+        guard let small = scaled(image, to: points) else { return nil }
+        for quality in [0.6, 0.4, 0.25] {
+            if let data = encode(small, quality: quality, note: note), data.count <= most { return data }
         }
         return nil
     }
@@ -142,11 +149,6 @@ struct CoverStore {
             note += String(format: " #%02x%02x%02x", Int(rgb.redComponent * 255), Int(rgb.greenComponent * 255), Int(rgb.blueComponent * 255))
         }
         return note
-    }
-
-    static func said(in data: Data) -> (size: CGSize?, ground: NSColor?) {
-        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return (nil, nil) }
-        return said(in: source)
     }
 
     static func said(in source: CGImageSource) -> (size: CGSize?, ground: NSColor?) {
@@ -211,8 +213,8 @@ enum Covers {
 
     /// A picture straight from WebKit (the quit's pass): its ground is read
     /// and it is encoded here, on the covers queue.
-    nonisolated static func save(_ image: CGImage, size: CGSize, for url: URL, jar: String) {
-        queue.async { store.write(image, size: size, ground: Tab.ground(of: image), for: url, jar: jar) }
+    nonisolated static func save(_ image: CGImage, size: CGSize, for url: URL, jar: String, evict: Bool = true) {
+        queue.async { store.write(image, size: size, ground: Tab.ground(of: image), for: url, jar: jar, evict: evict) }
     }
 
     /// Reads (file, decode, the eviction clock) go on a queue of their own,
@@ -252,7 +254,7 @@ enum Covers {
         while left > 0, Date() < deadline {
             RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.01))
         }
-        queue.sync {}
+        queue.sync { store.evict() }
     }
 
     private static var watching: NSObjectProtocol?

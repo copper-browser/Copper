@@ -122,4 +122,16 @@ struct PinnedTabTests {
         tab.close()
         #expect(tab.built == nil)
     }
+
+    @Test("Sleeping and waking a tab rebuilds cleanly without duplicate handler crash")
+    func sleepAndWakeRebuilds() throws {
+        let tab = try loadedTab()
+        tab.sleep(picture: nil)
+        #expect(tab.built == nil)
+        #expect(tab.asleep)
+        #expect(tab.wake())
+        #expect(tab.built != nil)
+        #expect(!tab.asleep)
+        tab.close()
+    }
 }

@@ -6,8 +6,10 @@ import SwiftUI
 final class Recent: ObservableObject {
     static let shared = Recent()
 
-    @Published private(set) var order: [Tab.ID] = []
-    @Published private(set) var walking = false
+    /// Not @Published: `touched`/`prune`/`rebuild` mutate `order` on every tab
+    /// and space switch, and `RecentStrip` only reads it while `showing` is true.
+    private(set) var order: [Tab.ID] = []
+    private(set) var walking = false
     @Published private(set) var landing: Tab.ID?
     @Published private(set) var showing = false
 
@@ -40,14 +42,17 @@ final class Recent: ObservableObject {
     /// frozen snapshot, so the next press skips it.
     func prune(_ tabs: [Tab]) {
         // Every window's tabs stay in the order; a walk reads its own. (Fork: windows)
-        let others = Windows.all.flatMap(\.tabs).filter { tab in !tabs.contains { $0 === tab } }
-        let eligible = (tabs + others).filter { !$0.isBlank }
-        let ids = Set(eligible.map(\.id))
+        var ids = Set<Tab.ID>()
+        var eligible: [Tab.ID] = []
+        for tab in tabs + Windows.all.flatMap(\.tabs) where !tab.isBlank && ids.insert(tab.id).inserted {
+            eligible.append(tab.id)
+        }
         order.removeAll { !ids.contains($0) }
         snapshot.removeAll { !ids.contains($0) }
         if let landing, !ids.contains(landing) { self.landing = nil }
         if !walking {
-            order.append(contentsOf: eligible.map(\.id).filter { !order.contains($0) })
+            let present = Set(order)
+            order.append(contentsOf: eligible.filter { !present.contains($0) })
         }
     }
 
@@ -103,9 +108,9 @@ final class Recent: ObservableObject {
             order = valid
         }
         snapshot = []
-        landing = nil
+        if landing != nil { landing = nil }
         walking = false
-        showing = false
+        if showing { showing = false }
     }
 
     /// A space switch replaces the row wholesale. Its MRU is therefore rebuilt
@@ -120,8 +125,8 @@ final class Recent: ObservableObject {
             order = ids
         }
         snapshot = []
-        landing = nil
+        if landing != nil { landing = nil }
         walking = false
-        showing = false
+        if showing { showing = false }
     }
 }

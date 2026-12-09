@@ -325,7 +325,7 @@ final class PinsAwake {
                 guard let web = tab.built else { return ["error": "that tab has no page to end"] }
                 // SIGKILL, as jetsam does it; WebKit's own test hook only when
                 // the process can't be named.
-                if let pid = process(of: web) {
+                if let pid = Heat.shared.webProcessID(web) {
                     let ok = Darwin.kill(pid, SIGKILL) == 0
                     return ["killed": Int(pid), "how": ok ? "SIGKILL" : "SIGKILL failed: \(errno)", "tab": Bench.short(tab)]
                 }
@@ -350,7 +350,7 @@ final class PinsAwake {
                 "stale": tab.stale,
                 "loading": tab.loading,
                 "failure": tab.failure ?? "",
-                "pid": tab.built.flatMap { process(of: $0) }.map { Int($0) } ?? 0,
+                "pid": tab.built.flatMap { Heat.shared.webProcessID($0) }.map { Int($0) } ?? 0,
                 "front": Windows.all.contains { $0.activeID == tab.id },
                 "reloads": shared.reloads.count(tab.id, at: now),
             ]
@@ -365,12 +365,6 @@ final class PinsAwake {
             "waiting": shared.waiting.count + (shared.loading == nil ? 0 : 1),
             "bigPinsSleep": bigPinsSleep,
         ]
-    }
-
-    private static func process(of web: WKWebView) -> pid_t? {
-        let name = "_webProcessIdentifier"
-        guard web.responds(to: NSSelectorFromString(name)), let value = web.value(forKey: name) as? NSNumber else { return nil }
-        return value.int32Value > 0 ? value.int32Value : nil
     }
 }
 
