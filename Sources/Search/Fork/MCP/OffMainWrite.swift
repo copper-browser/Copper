@@ -68,7 +68,8 @@ enum OffMainWrite {
         try box.get()?.get()
     }
 
-    private final class Once: @unchecked Sendable {
+    /// One-shot claim gate shared across async timeout races (OffMainWrite, Page, Trail).
+    final class Once: @unchecked Sendable {
         private let lock = NSLock()
         private var taken = false
         func claim() -> Bool {

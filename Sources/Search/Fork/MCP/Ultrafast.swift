@@ -560,7 +560,6 @@ enum Ultrafast {
         /// Box mode: whether the box landed on an observed element (nil when
         /// no box was asked — DONE/BLOCKED, or a text-only run).
         var boxHit: Bool? = nil
-        var boxConfidence: Double? = nil
         /// Box mode: a second request went out because the box hit nothing.
         var requests = 1
         /// The value to type, when Jev matched a quoted one (literal) or the
@@ -792,14 +791,22 @@ enum Ultrafast {
       };
       const formState = () => [...document.querySelectorAll('input,textarea,select')].filter(safe)
         .map(e=>[identity(e),valueOf(e),e.checked,e.selectedIndex,e.disabled,e.readOnly]);
-      cache.pageKey=()=>JSON.stringify([performance.timeOrigin,location.href,scrollX,scrollY,innerWidth,innerHeight,formState()]);
-      cache.guard=e=>{
+      cache.pageKey=(fs)=>JSON.stringify([performance.timeOrigin,location.href,scrollX,scrollY,innerWidth,innerHeight,fs || formState()]);
+      cache.guard=(e,scopeCache)=>{
         if (!e?.isConnected || !shown(e,face(e))) return null;
         const scope=e.closest('form,dialog,[role="dialog"],article,li,tr,[role="row"]') || e.parentElement;
+        let scopeText='';
+        if (scope) {
+          if (scopeCache && scopeCache.has(scope)) scopeText=scopeCache.get(scope);
+          else {
+            scopeText=(scope.textContent||'').replace(/\s+/g,' ').trim().slice(0,6000);
+            if (scopeCache) scopeCache.set(scope,scopeText);
+          }
+        }
         return JSON.stringify([identity(e),role(e),name(e),valueOf(e)??null,e.checked??null,e.selectedIndex??null,
           e.readOnly??null,e.matches(':disabled'),e.getAttribute('aria-disabled'),
           e.getAttribute('aria-expanded'),e.getAttribute('aria-checked'),e.getAttribute('aria-selected'),
-          e.getAttribute('href'),scope?.innerText?.slice(0,6000)||'']);
+          e.getAttribute('href'),scopeText]);
       };
       // Lowercase, accents off, words split on anything else: "Gödel's" → "godel s".
       const fold=s=>' '+String(s||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'')
@@ -904,12 +911,16 @@ enum Ultrafast {
           }
         }
         const words=[]; let length=0;
+        const visCache=new WeakMap();
         for (const root of roots) {
           const doc=root.ownerDocument || root, o=root===document ? {x:0,y:0} : shift(root.host || root.documentElement);
           const walker=doc.createTreeWalker(root.body || root,NodeFilter.SHOW_TEXT), range=doc.createRange(); let node;
           while ((node=walker.nextNode()) && length<6000) {
             const value=node.textContent.trim(), parent=node.parentElement;
-            if (!value || !parent || parent.closest('script,style,noscript,template') || !visible(parent)) continue;
+            if (!value || !parent) continue;
+            let pv=visCache.get(parent);
+            if (pv===undefined) { pv=!parent.closest('script,style,noscript,template') && visible(parent); visCache.set(parent,pv); }
+            if (!pv) continue;
             range.selectNodeContents(node); const b=range.getBoundingClientRect(), r={top:b.top+o.y,bottom:b.bottom+o.y,left:b.left+o.x,right:b.right+o.x};
             if (b.width>0 && b.height>0 && r.bottom>0 && r.top<innerHeight && r.right>0 && r.left<innerWidth) {
               words.push(value); length+=value.length;
@@ -917,12 +928,13 @@ enum Ultrafast {
           }
         }
         const text=words.join('\n').slice(0,6000), height=document.documentElement.scrollHeight;
-        const page_key=cache.pageKey(), guards={};
-        for (const a of actions) if (!(a.node in guards)) guards[a.node]=cache.guard(cache.nodes.get(a.node));
+        const fs=formState();
+        const page_key=cache.pageKey(fs), guards={}, scopeCache=new WeakMap();
+        for (const a of actions) if (!(a.node in guards)) guards[a.node]=cache.guard(cache.nodes.get(a.node),scopeCache);
         // Compare meaning and identity. Geometry is resolved and hit-tested again just before input.
         const semantics=actions.map(({rect,href,...action})=>action);
         const marker=JSON.stringify([performance.timeOrigin,location.href,scrollX,scrollY,innerWidth,innerHeight,
-          document.title,text,semantics,formState()]);
+          document.title,text,semantics,fs]);
         const omitted_actions=Math.max(0,actions.length-250);
         actions.splice(250);
         // Controls by one name that do different things (a row of "Approve",
@@ -940,7 +952,9 @@ enum Ultrafast {
           for (const a of group) {
             const e=cache.nodes.get(a.node), row=e?.closest('tr,li,[role="row"],[role="listitem"],article,[role="article"]');
             if (!row || told>=24) continue;
-            const said=String(row.innerText||'').replace(/\s+/g,' ').replace(String(a.label).trim(),'').trim().slice(0,40);
+            let raw=scopeCache.get(row);
+            if (raw===undefined) { raw=(row.textContent||'').replace(/\s+/g,' ').trim(); scopeCache.set(row,raw); }
+            const said=raw.replace(String(a.label).trim(),'').trim().slice(0,40);
             if (said) { a.label=a.label+' · '+said; told++; }
           }
         }
@@ -1487,31 +1501,30 @@ enum Ultrafast {
             elements[position] = element
             targets[operation, default: [:]][target] = action
         }
-        if signInAvailable {
-            controls["SIGN_IN"] = [
-                "id": "SIGN_IN",
-                "label": "Sign in with the saved account for this site (fills and submits the password for you)",
-            ]
-        }
-        if autofill.contains("SIGN_IN_OTP") {
-            controls["SIGN_IN_OTP"] = [
-                "id": "SIGN_IN_OTP",
-                "label": "Fill the saved 2FA authenticator code for this site (fills and submits the one-time code for you)",
-            ]
-        }
-        if autofill.contains("AUTOFILL_CARD") {
-            controls["AUTOFILL_CARD"] = [
-                "id": "AUTOFILL_CARD",
-                "label": "Fill the saved card — number, expiry, code — for you",
-            ]
-        }
-        if autofill.contains("AUTOFILL_IDENTITY") {
-            controls["AUTOFILL_IDENTITY"] = [
-                "id": "AUTOFILL_IDENTITY",
-                "label": "Fill your saved name, address, email and phone for you",
-            ]
+        for control in agentControls where control.id == "SIGN_IN" ? signInAvailable : autofill.contains(control.id) {
+            controls[control.id] = ["id": control.id, "label": control.label]
         }
         return (elements, targets, controls)
+    }
+
+    static let agentControls: [(id: String, label: String)] = [
+        ("SIGN_IN", "Sign in with the saved account for this site (fills and submits the password for you)"),
+        ("SIGN_IN_OTP", "Fill the saved 2FA authenticator code for this site (fills and submits the one-time code for you)"),
+        ("AUTOFILL_CARD", "Fill the saved card — number, expiry, code — for you"),
+        ("AUTOFILL_IDENTITY", "Fill your saved name, address, email and phone for you"),
+    ]
+
+    /// Shared TypeSafe request with 3-attempt exponential backoff on 429/503/529.
+    static func askJev(state: [String: Any], questions: [String: Any], keys: Intelligence.Keys,
+                       timeout: TimeInterval, assets: [Jev.Asset], model: String?) async throws -> Jev.Answer {
+        for attempt in 0..<3 {
+            do {
+                return try await Jev.ask(state: state, questions: questions, keys: keys, timeout: timeout, assets: assets, model: model)
+            } catch let failure as Jev.Failure where attempt < 2 && ["http_429", "http_503", "http_529"].contains(failure.kind) {
+                try await Task.sleep(nanoseconds: UInt64(500_000_000 * (1 << attempt)))
+            }
+        }
+        throw Failure(text: "Model unavailable")
     }
 
     /// The table an agent reads: `[3] combobox  Where to? · London`.
@@ -1536,7 +1549,7 @@ enum Ultrafast {
         }
         if elements.count > limit { lines.append("… \(elements.count - limit) more") }
         if obs.omitted > 0 { lines.append("… \(obs.omitted) beyond the 250-candidate cap") }
-        for id in ["SIGN_IN", "SIGN_IN_OTP", "AUTOFILL_CARD", "AUTOFILL_IDENTITY"] {
+        for (id, _) in agentControls {
             if let label = controls[id]?["label"] as? String { lines.append("[\(id)] \(label)") }
         }
         return lines.isEmpty ? "(no interactive elements in view)" : lines.joined(separator: "\n")
@@ -1648,20 +1661,8 @@ enum Ultrafast {
                 + (confirmOnly ? [Ultrafast.sentNote] : []) + notes,
         ]
 
-        // Their retry: a 429/503/529 is tried twice more, backing off; anything
-        // else is the caller's. No action has happened yet, so this is safe.
         func ask(_ questions: [String: Any], assets: [Jev.Asset]) async throws -> Jev.Answer {
-            var answer: Jev.Answer?
-            for attempt in 0..<3 {
-                do {
-                    answer = try await Jev.ask(state: state, questions: questions, keys: keys, timeout: assets.isEmpty ? 25 : 40, assets: assets, model: model)
-                    break
-                } catch let failure as Jev.Failure where attempt < 2 && ["http_429", "http_503", "http_529"].contains(failure.kind) {
-                    try await Task.sleep(nanoseconds: UInt64(500_000_000 * (1 << attempt)))
-                }
-            }
-            guard let answer else { throw Failure(text: "Model unavailable") }
-            return answer
+            try await askJev(state: state, questions: questions, keys: keys, timeout: assets.isEmpty ? 25 : 40, assets: assets, model: model)
         }
         var answer = try await ask(questions, assets: assets)
         var tokens = answer.inputTokens
@@ -1708,7 +1709,6 @@ enum Ultrafast {
             decision.inputTokens = tokens
             decision.model = answer.model
             decision.boxHit = boxHit
-            decision.boxConfidence = boxConfidence
             decision.box = drawn
             decision.requests = requests
             decision.unmet = answer.nouls["unmet"]
@@ -2118,7 +2118,7 @@ enum Ultrafast {
             var px = x, py = y
             if glide {
                 // cosmetic, and the one wait: the pointer travels to the target.
-                await Trail.glide(web, x: x, y: y)
+                Trail.glide(web, x: x, y: y)
                 // The glide took time — where the target is now is what gets the
                 // click, and a target that left in the meantime is stale.
                 let again = try await js(web, "window.__jevFast.resolve(\(encode(action)))")
@@ -2642,25 +2642,14 @@ enum Ultrafast {
                 return nil
             }
             var action: [String: Any]
-            switch decision.operation {
-            case "SIGN_IN":
-                action = ["id": "SIGN_IN", "kind": "SIGN_IN",
-                          "label": "Sign in with the saved account for this site (fills and submits the password for you)"]
-            case "SIGN_IN_OTP":
-                action = ["id": "SIGN_IN_OTP", "kind": "SIGN_IN_OTP",
-                          "label": "Fill the saved 2FA authenticator code for this site (fills and submits the one-time code for you)"]
-            case "AUTOFILL_CARD":
-                action = ["id": "AUTOFILL_CARD", "kind": "AUTOFILL_CARD",
-                          "label": "Fill the saved card — number, expiry, code — for you"]
-            case "AUTOFILL_IDENTITY":
-                action = ["id": "AUTOFILL_IDENTITY", "kind": "AUTOFILL_IDENTITY",
-                          "label": "Fill your saved name, address, email and phone for you"]
-            case _ where decision.choice == "PIXEL":
+            if let control = Ultrafast.agentControls.first(where: { $0.id == decision.operation }) {
+                action = ["id": control.id, "kind": control.id, "label": control.label]
+            } else if decision.choice == "PIXEL" {
                 guard let point = decision.point else { observation = nil; shot = nil; return nil }
                 action = ["id": "pixel", "kind": decision.operation == "TYPE_TEXT" ? "fill" : "click", "pixel": true,
                           "x": Double(point.x), "y": Double(point.y),
                           "label": "\(decision.pointLabel ?? "") @\(Int(point.x)),\(Int(point.y))"]
-            default:
+            } else {
                 guard let observed = obs.action(decision.choice) else { observation = nil; shot = nil; return nil }
                 action = observed
             }

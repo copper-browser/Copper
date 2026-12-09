@@ -708,12 +708,11 @@ enum Read {
     static func capture(_ web: WKWebView, cap: Int, main: Bool, links: Int = 0, results: Bool = false) async -> Capture? {
         let body = """
         const fold = (s) => (s || '').replace(/[ \\t\\u00a0]+/g, ' ').replace(/ ?\\n[\\s]*/g, '\\n').trim();
-        const all = fold(document.body ? document.body.innerText : (document.documentElement || {}).textContent);
         // The page's main part: <main> or role=main; an <article> only when it is the only one (a list of them is the page).
         const articles = document.querySelectorAll('article');
         const m = document.querySelector('main, [role=main]') || (articles.length === 1 ? articles[0] : null);
         const part = m ? fold(m.innerText) : '';
-        let t = main && part.length >= 500 ? part : all;
+        let t = main && part.length >= 500 ? part : fold(document.body ? document.body.innerText : (document.documentElement || {}).textContent);
         if (t.length > cap) {
           // For values, the end too: key facts often sit after a long main text.
           t = main ? t.slice(0, cap) + ' …' : t.slice(0, Math.floor(cap * 2 / 3)) + '\\n…\\n' + t.slice(-Math.floor(cap / 3));
@@ -722,9 +721,11 @@ enum Read {
         for (const a of links > 0 ? (m || document.body || document).querySelectorAll('a[href]') : []) {
           if (found.length >= links) break;
           if (!m && a.closest('nav, header, footer, [role=navigation], [role=banner], [role=contentinfo]')) continue;
-          const url = a.href, words = fold(a.innerText || a.getAttribute('aria-label') || '').split('\\n')[0];
-          if (!/^https?:/.test(url) || url.length > 600 || !words || seen.has(url.split('#')[0]) || !a.getClientRects().length) continue;
-          seen.add(url.split('#')[0]);
+          const url = a.href, bare = url.split('#')[0];
+          if (!/^https?:/.test(url) || url.length > 600 || seen.has(bare)) continue;
+          const words = fold(a.innerText || a.getAttribute('aria-label') || '').split('\\n')[0];
+          if (!words || !a.getClientRects().length) continue;
+          seen.add(bare);
           found.push([words.slice(0, 80), url]);
         }
         // A results page's results (`results`): links titled by a heading, each

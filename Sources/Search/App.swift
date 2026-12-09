@@ -13,6 +13,7 @@ struct SearchApp: App {
     @NSApplicationDelegateAdaptor(Links.self) private var links
 
     init() {
+        CLI.runIfAsked() // Exit before Pace/Keychain/Voice/SwiftUI work for `copper --cli` invocations.
         Pace.start() // Fork (pace): the launch clock and the main-thread watch, first (Fork/Pace.swift)
         Instance.acquireIfNeeded() // Fork: one process per world, before anything is restored (Fork/Instance.swift)
         Fork.migratePasskeysPreference()

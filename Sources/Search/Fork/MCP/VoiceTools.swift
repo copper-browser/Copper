@@ -27,7 +27,6 @@ enum VoiceTools {
     /// one answer carries.
     nonisolated static let maxWaitMs = 20_000
     nonisolated static let maxLimit = 100
-    nonisolated static let defaultLimit = 50
     /// Text per answer, whichever comes first with `limit`; the rest follows
     /// on the next call (`next_seq`).
     nonisolated static let maxBytes = 256_000

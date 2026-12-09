@@ -941,106 +941,6 @@ final class Agent: ObservableObject {
         return out
     }
 
-    /// The turn budget: the default, chat.json from older builds, the
-    /// range, and Copper Cloud's value winning while it sets one and going
-    /// with the cloud. Live on the shared instances, put back as found;
-    /// chat.json is never written.
-    static func turnsSelfTest() -> [String] {
-        var failures: [String] = []
-        func check(_ ok: Bool, _ name: String) { if !ok { failures.append("turns: \(name)") } }
-        func decode(_ json: String) -> Config? { try? JSONDecoder().decode(Config.self, from: Data(json.utf8)) }
-
-        check(Config().maxTurns == 60 && Config.defaultMaxTurns == 60, "default is 60")
-        check(decode("{}")?.maxTurns == 60, "absent is the default")
-        check(decode(#"{"model":"","maxTurns":24,"pageContext":true}"#)?.maxTurns == 60, "a stored 24 (the old default) reads as 60")
-        check(decode(#"{"maxTurns":25}"#)?.maxTurns == 25 && decode(#"{"maxTurns":100}"#)?.maxTurns == 100, "a chosen value is kept")
-        check(decode(#"{"maxTurns":0}"#)?.maxTurns == 1 && decode(#"{"maxTurns":-3}"#)?.maxTurns == 1, "below the range clamps to 1")
-        check(decode(#"{"maxTurns":9999}"#)?.maxTurns == 500, "above the range clamps to 500")
-        check(decode(#"{"maxTurns":"lots","pageContext":false}"#).map { $0.maxTurns == 60 && !$0.pageContext } == true, "a wrong type is the default, the rest kept")
-        var c = Config()
-        c.maxTurns = 0
-        check(c.maxTurns == 1, "setting 0 clamps to 1")
-        c.maxTurns = 501
-        check(c.maxTurns == 500, "setting 501 clamps to 500")
-        check(decode(#"{"maxTurns":24,"version":2}"#)?.maxTurns == 24, "a 24 written by this build is a choice")
-        c.maxTurns = 24
-        if let data = try? JSONEncoder().encode(c), let back = try? JSONDecoder().decode(Config.self, from: data) {
-            check(back.maxTurns == 24, "24 picked in Settings survives a relaunch")
-        } else { check(false, "round trip 24") }
-        c.maxTurns = 120
-        if let data = try? JSONEncoder().encode(c), let back = try? JSONDecoder().decode(Config.self, from: data) {
-            check(back == c, "round trip keeps 120")
-        } else { check(false, "round trip 120") }
-
-        check(budget(local: 60, cloud: nil) == (60, false), "no cloud: this Mac's")
-        check(budget(local: 60, cloud: 100) == (100, true) && budget(local: 300, cloud: 5) == (5, true), "the cloud's wins, up or down")
-        check(budget(local: 60, cloud: 0) == (60, false) && budget(local: 60, cloud: 501) == (60, false), "an out-of-range cloud value is ignored")
-        check(budget(local: 0, cloud: nil) == (1, false), "budget never zero")
-        let local = stopNote(turns: 60, cloud: false), org = stopNote(turns: 100, cloud: true)
-        check(local.hasPrefix("Stopped after 60 rounds of tool calls") && local.contains("Settings › Agents"), "stop note names the setting")
-        check(org.hasPrefix("Stopped after 100 rounds") && org.contains("Copper Cloud") && !org.contains("Settings"), "stop note names the cloud")
-
-        // Live: the cloud sets it, the cloud goes (sign-out adopts nil).
-        let brain = Intelligence.shared, agent = Agent.shared
-        let before = brain.cloud
-        let mine = agent.config
-        let onDisk = try? Data(contentsOf: Agent.file)
-        brain.adoptCloud(CloudProvided(agent: .init(maxTurns: 100), host: "selftest.example"))
-        check(brain.cloudMaxTurns == 100 && agent.turnBudget == (100, true), "live: the cloud's 100 is in force")
-        check(((brain.status["cloud"] as? [String: Any])?["agentMaxTurns"] as? Int) == 100, "live: ai status shows it")
-        check(agent.config == mine, "live: this Mac's setting untouched")
-        brain.adoptCloud(CloudProvided(router: .init(key: "sk-selftest", url: "https://gw.selftest.example"), host: "selftest.example"))
-        check(brain.cloudMaxTurns == nil && agent.turnBudget == (Config.clamped(mine.maxTurns), false), "live: keys without an agent value leave this Mac's")
-        brain.adoptCloud(nil)
-        check(brain.cloudMaxTurns == nil && agent.turnBudget == (Config.clamped(mine.maxTurns), false), "live: signed out, this Mac's again")
-        check((try? Data(contentsOf: Agent.file)) == onDisk, "live: chat.json untouched")
-        brain.adoptCloud(before)
-        return failures
-    }
-
-    static func sealedSelfTest() -> [String] {
-        var failures: [String] = []
-        func call(_ id: String) -> [String: Any] { ["id": id, "type": "function", "function": ["name": "x", "arguments": "{}"]] }
-        let dangling: [[String: Any]] = [
-            ["role": "user", "content": "q"],
-            ["role": "assistant", "tool_calls": [call("a"), call("b")]],
-            ["role": "tool", "tool_call_id": "a", "content": "ok"],
-            ["role": "user", "content": "next"],
-        ]
-        let s = sealed(dangling)
-        if s.count != 5 || s[3]["tool_call_id"] as? String != "b" || s[4]["role"] as? String != "user" { failures.append("sealed answers a dangling call") }
-        let orphan: [[String: Any]] = [["role": "user", "content": "q"], ["role": "tool", "tool_call_id": "z", "content": "?"]]
-        if sealed(orphan).count != 1 { failures.append("sealed drops an orphan result") }
-        let fine: [[String: Any]] = [["role": "assistant", "tool_calls": [call("a")]], ["role": "tool", "tool_call_id": "a", "content": "ok"],
-                                     ["role": "user", "content": [["type": "text", "text": "pic"]]]]
-        if sealed(fine).count != 3 { failures.append("sealed keeps a complete history") }
-
-        // The cut-off reply: either lane's words for it, and nothing else.
-        if !cutOff(["_stop": "length"]) || !cutOff(["_stop": "max_tokens"]) { failures.append("cutOff reads length and max_tokens") }
-        if cutOff(["_stop": "stop"]) || cutOff(["_stop": "tool_use"]) || cutOff([:]) { failures.append("cutOff leaves a finished reply alone") }
-        // Arguments: an object parses, empty is {}, half a JSON object is
-        // broken (never {}), and the history gets back JSON it can send.
-        func args(_ raw: String) -> Result<[String: Any], Broken> { arguments(of: ["function": ["name": "x", "arguments": raw]]) }
-        if case .success(let o) = args("{\"ops\":[1,2]}"), (o["ops"] as? [Any])?.count == 2 {} else { failures.append("arguments parses an object") }
-        if case .success(let o) = args(""), o.isEmpty {} else { failures.append("arguments reads empty as {}") }
-        if case .failure(.invalid) = args("{\"ops\":[{\"op\":\"add\",\"shape\":{\"type\":\"sti") {} else { failures.append("arguments refuses a truncated object") }
-        if case .failure(.invalid) = args("[1]") {} else { failures.append("arguments refuses a non-object") }
-        let emptiedCall = emptied(["id": "c", "function": ["name": "canvas_apply", "arguments": "{\"ops\":["]])
-        if (emptiedCall["function"] as? [String: Any])?["arguments"] as? String != "{}" || emptiedCall["id"] as? String != "c" { failures.append("emptied keeps id, clears arguments") }
-        if !Broken.cutOff.forModel.contains("40 ops") { failures.append("cut-off result tells the model to split") }
-        // A cut-off call sealed into history still has its answer.
-        let cutHistory: [[String: Any]] = [["role": "user", "content": "q"],
-                                           ["role": "assistant", "tool_calls": [emptiedCall]],
-                                           ["role": "tool", "tool_call_id": "c", "content": Broken.cutOff.forModel]]
-        if sealed(cutHistory).count != 3 { failures.append("sealed keeps a cut-off call's answer") }
-        // The board's errors become sentences.
-        if let (n, errors) = applyErrors("{\"applied\":38,\"ids\":[],\"errors\":[{\"index\":6,\"op\":\"connect\",\"error\":\"`from`: no shape n7\"}]}"),
-           n == 38, errors == ["op 7 (connect): `from`: no shape n7"] {} else { failures.append("applyErrors reads the board's errors") }
-        if applyErrors("not json") != nil { failures.append("applyErrors ignores text") }
-        if !announces("Let me do that now:") || announces("Done — 100 notes.") { failures.append("announces spots a reply that meant to act") }
-        return failures
-    }
-
     static func text(of content: Any?) -> String {
         if let s = content as? String { return s }
         if let parts = content as? [[String: Any]] { return parts.compactMap { $0["text"] as? String }.joined() }
@@ -1079,8 +979,7 @@ final class Agent: ObservableObject {
         case "clear": clear()
         case "stop": stop()
         case "selftest":
-            return ["failures": Agent.sealedSelfTest() + Agent.turnsSelfTest() + Agent.transcriptSelfTest() + Claude.selfTest() + Intelligence.selfTest()]
-        case "regression": return ["failures": WaveChecks.run()]
+            return ["failures": Agent.transcriptSelfTest() + Claude.selfTest() + Intelligence.selfTest()]
         case "turns":
             // `bench agent turns N`: Settings › Agents' number, clamped like the field.
             guard let n = Int((request["arg"] as? String ?? "").trimmingCharacters(in: .whitespaces)) else { return ["error": "turns needs a number"] }

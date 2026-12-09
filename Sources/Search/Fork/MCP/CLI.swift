@@ -1,4 +1,5 @@
 import AppKit
+import Darwin
 import Foundation
 
 // `Copper --cli …`: a small, synchronous shell client for the MCP server in
@@ -7,7 +8,7 @@ import Foundation
 // command line and MCP without learning a second API.
 
 enum CLI {
-    private struct Config: Decodable {
+    struct Config: Decodable {
         var enabled: Bool
         var port: UInt16
         var token: String
@@ -21,7 +22,7 @@ enum CLI {
         }
     }
 
-    private struct HTTPResult {
+    struct HTTPResult {
         var data: Data
         var status: Int
         var error: String?
@@ -130,17 +131,12 @@ enum CLI {
             return dryRunDecision(spec, launchRequested: launchRequested)
         }
 
-        guard var config = readConfig() else {
+        guard var config = readConfig(), config.enabled, !config.token.isEmpty else {
             error(notRunningMessage)
             return 2
         }
-        guard config.enabled, !config.token.isEmpty else {
-            error(notRunningMessage)
-            return 2
-        }
-        guard ensureRunning(&config, launchRequested: launchRequested) else { return 2 }
-
         if spec.health {
+            guard ensureRunning(&config, launchRequested: launchRequested) else { return 2 }
             return doHealth(config, json: json)
         }
         guard let request = spec.request else {
@@ -151,7 +147,7 @@ enum CLI {
         // A delete by site pages through the whole cloud history.
         // A canvas tool waits up to a minute for a big board's page to come up (CanvasHost.readyBound).
         let timeout: TimeInterval = name == "jev_run" ? 240 : (name == "cloud_history_delete" ? 600 : name.hasPrefix("canvas_") ? 120 : 60)
-        guard let response = post(request, config: config, timeout: timeout) else { return 2 }
+        guard let response = postOrLaunch(request, config: &config, timeout: timeout, launchRequested: launchRequested) else { return 2 }
         return render(response, spec: spec, json: json)
     }
 
@@ -837,28 +833,11 @@ enum CLI {
             return 2
         }
         params["arg"] = params["arg"] ?? arg
-        let request: [String: Any] = ["jsonrpc": "2.0", "id": 1, "method": "copper/link", "params": params]
-        if dryRun {
-            var shown = request
-            if op == "token" {
-                var masked = params
-                masked["arg"] = "fxb_…"
-                shown["params"] = masked
-            }
-            if op == "add", params["token"] != nil {
-                var masked = params
-                masked["token"] = "fxb_…"
-                shown["params"] = masked
-            }
-            return dryRunDecision(RequestSpec(request: shown), launchRequested: launchRequested)
+        let result: [String: Any]
+        switch control("link", method: "copper/link", params: params, mask: op == "token" ? ["arg"] : ["token"], maskPlaceholder: "fxb_…", timeout: 60, dryRun: dryRun, launchRequested: launchRequested) {
+        case .exit(let code): return code
+        case .ok(let r): result = r
         }
-        guard var config = readConfig(), config.enabled, !config.token.isEmpty else {
-            error(notRunningMessage + " `copper link` reaches the app through that server.")
-            return 2
-        }
-        guard ensureRunning(&config, launchRequested: launchRequested) else { return 2 }
-        guard let response = post(request, config: config, timeout: 60),
-              let result = response["result"] as? [String: Any] else { return 2 }
         if let message = result["error"] as? String, !message.isEmpty {
             error(message)
             if message.hasPrefix("choose an app") || message.hasPrefix("no agent app") { return 2 }
@@ -1012,25 +991,7 @@ enum CLI {
             error("unknown intelligence command: \(op) (see copper intelligence --help)")
             return 2
         }
-        let request: [String: Any] = ["jsonrpc": "2.0", "id": 1, "method": "copper/intelligence", "params": params]
-        if dryRun {
-            var shown = params
-            for secret in ["jevKey", "routerKey"] where shown[secret] != nil { shown[secret] = "…" }
-            return dryRunDecision(RequestSpec(request: ["jsonrpc": "2.0", "id": 1, "method": "copper/intelligence", "params": shown]), launchRequested: launchRequested)
-        }
-        guard var config = readConfig(), config.enabled, !config.token.isEmpty else {
-            error(notRunningMessage + " `copper intelligence` reaches the app through that server.")
-            return 2
-        }
-        guard ensureRunning(&config, launchRequested: launchRequested) else { return 2 }
-        guard let response = post(request, config: config, timeout: 30),
-              let result = response["result"] as? [String: Any] else { return 2 }
-        if let message = result["error"] as? String, !message.isEmpty {
-            error(message)
-            return 1
-        }
-        printJSON(result)
-        return 0
+        return controlJSON("intelligence", method: "copper/intelligence", params: params, mask: ["jevKey", "routerKey"], timeout: 30, dryRun: dryRun, launchRequested: launchRequested)
     }
 
     private static let intelligenceUsage = """
@@ -1093,25 +1054,7 @@ enum CLI {
             error("unknown claude command: \(op) (see copper claude --help)")
             return 2
         }
-        let request: [String: Any] = ["jsonrpc": "2.0", "id": 1, "method": "copper/claude", "params": params]
-        if dryRun {
-            var shown = params
-            if shown["code"] != nil { shown["code"] = "…" }
-            return dryRunDecision(RequestSpec(request: ["jsonrpc": "2.0", "id": 1, "method": "copper/claude", "params": shown]), launchRequested: launchRequested)
-        }
-        guard var config = readConfig(), config.enabled, !config.token.isEmpty else {
-            error(notRunningMessage + " `copper claude` reaches the app through that server.")
-            return 2
-        }
-        guard ensureRunning(&config, launchRequested: launchRequested) else { return 2 }
-        guard let response = post(request, config: config, timeout: 30),
-              let result = response["result"] as? [String: Any] else { return 2 }
-        if let message = result["error"] as? String, !message.isEmpty {
-            error(message)
-            return 1
-        }
-        printJSON(result)
-        return 0
+        return controlJSON("claude", method: "copper/claude", params: params, mask: ["code"], timeout: 30, dryRun: dryRun, launchRequested: launchRequested)
     }
 
     private static let claudeUsage = """
@@ -1154,21 +1097,7 @@ enum CLI {
         switch op {
         case "status", "lock", "logout", "sync", "cancel":
             guard args.isEmpty else { error("bitwarden \(op) takes no arguments"); return 2 }
-        case "login":
-            guard args == ["-"] else {
-                error("bitwarden login reads its JSON from stdin: `copper bitwarden login -` (secrets are never accepted as arguments)")
-                return 2
-            }
-            let data = FileHandle.standardInput.readDataToEndOfFile()
-            guard data.count <= 64 * 1024,
-                  let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-                error("bitwarden login - : stdin must be one JSON object")
-                return 2
-            }
-            let fields = ["server", "email", "password", "clientId", "clientSecret", "otp", "otpMethod", "share", "stayUnlocked"]
-            for field in fields { if let value = object[field], !(value is NSNull) { params[field] = value } }
-            timeout = 120
-        case "save", "note":
+        case "login", "save", "note":
             guard args == ["-"] else {
                 error("bitwarden \(op) reads its JSON from stdin: `copper bitwarden \(op) -` (secrets are never accepted as arguments)")
                 return 2
@@ -1179,8 +1108,13 @@ enum CLI {
                 error("bitwarden \(op) - : stdin must be one JSON object")
                 return 2
             }
-            let fields = op == "save" ? ["name", "url", "host", "username", "password", "totp", "notes", "folder"] : ["name", "text", "folder"]
+            let fields = op == "login"
+                ? ["server", "email", "password", "clientId", "clientSecret", "otp", "otpMethod", "share", "stayUnlocked"]
+                : op == "save"
+                ? ["name", "url", "host", "username", "password", "totp", "notes", "folder"]
+                : ["name", "text", "folder"]
             for field in fields { if let value = object[field], !(value is NSNull) { params[field] = value } }
+            if op == "login" { timeout = 120 }
         case "extension":
             // Fork (bundled-bitwarden): `extension [on|off]` — the Bitwarden extension as the vault.
             guard args.count <= 1, args.allSatisfy({ ["on", "off"].contains($0) }) else { error("bitwarden extension takes on or off"); return 2 }
@@ -1206,21 +1140,43 @@ enum CLI {
             error("unknown bitwarden command: \(op) (see copper bitwarden --help)")
             return 2
         }
-        let request: [String: Any] = ["jsonrpc": "2.0", "id": 1, "method": "copper/bitwarden", "params": params]
+        switch control("bitwarden", method: "copper/bitwarden", params: params, mask: ["password", "clientId", "clientSecret", "otp", "totp", "notes", "text"], timeout: timeout, dryRun: dryRun, launchRequested: launchRequested) {
+        case .exit(let code): return code
+        case .ok(let result):
+            printJSON(result)
+            return result["ok"] as? Bool == false ? 1 : 0
+        }
+    }
+
+    private enum ControlResult { case ok([String: Any]), exit(Int) }
+
+    /// Shared dispatch for `copper link|intelligence|claude|bitwarden` loopback control RPCs.
+    private static func control(_ command: String, method: String, params: [String: Any], mask: [String],
+                                maskPlaceholder: String = "…", timeout: TimeInterval, dryRun: Bool, launchRequested: Bool) -> ControlResult {
         if dryRun {
             var shown = params
-            for secret in ["password", "clientId", "clientSecret", "otp", "totp", "notes", "text"] where shown[secret] != nil { shown[secret] = "…" }
-            return dryRunDecision(RequestSpec(request: ["jsonrpc": "2.0", "id": 1, "method": "copper/bitwarden", "params": shown]), launchRequested: launchRequested)
+            for secret in mask where shown[secret] != nil { shown[secret] = maskPlaceholder }
+            return .exit(dryRunDecision(RequestSpec(request: ["jsonrpc": "2.0", "id": 1, "method": method, "params": shown]), launchRequested: launchRequested))
         }
         guard var config = readConfig(), config.enabled, !config.token.isEmpty else {
-            error(notRunningMessage + " `copper bitwarden` reaches the app through that server.")
-            return 2
+            error(notRunningMessage + " `copper \(command)` reaches the app through that server.")
+            return .exit(2)
         }
-        guard ensureRunning(&config, launchRequested: launchRequested) else { return 2 }
-        guard let response = post(request, config: config, timeout: timeout),
-              let result = response["result"] as? [String: Any] else { return 2 }
-        printJSON(result)
-        return result["ok"] as? Bool == false ? 1 : 0
+        let request: [String: Any] = ["jsonrpc": "2.0", "id": 1, "method": method, "params": params]
+        guard let response = postOrLaunch(request, config: &config, timeout: timeout, launchRequested: launchRequested),
+              let result = response["result"] as? [String: Any] else { return .exit(2) }
+        return .ok(result)
+    }
+
+    private static func controlJSON(_ command: String, method: String, params: [String: Any], mask: [String],
+                                    timeout: TimeInterval, dryRun: Bool, launchRequested: Bool) -> Int {
+        switch control(command, method: method, params: params, mask: mask, timeout: timeout, dryRun: dryRun, launchRequested: launchRequested) {
+        case .exit(let code): return code
+        case .ok(let result):
+            if let message = result["error"] as? String, !message.isEmpty { error(message); return 1 }
+            printJSON(result)
+            return 0
+        }
     }
 
     private static let bitwardenUsage = """
@@ -1564,7 +1520,7 @@ enum CLI {
         return "Copper is out of file handles (\(open) of \(limit) open), so it can't answer. Restart it: quit Copper, then `open -a Copper`."
     }
 
-    private static func readConfig() -> Config? {
+    static func readConfig() -> Config? {
         guard let data = try? Data(contentsOf: Store.file("agent.json")),
               var config = try? JSONDecoder().decode(Config.self, from: data)
         else { return nil }
@@ -1622,14 +1578,14 @@ enum CLI {
         return true
     }
 
-    private static func copperProcessExists() -> Bool {
+    static func copperProcessExists() -> Bool {
         let current = ProcessInfo.processInfo.processIdentifier
         let bundle = ProcessInfo.processInfo.environment["COPPER_PROCESS_BUNDLE_ID"] ?? Bundle.main.bundleIdentifier ?? Fork.bundle
         return NSRunningApplication.runningApplications(withBundleIdentifier: bundle)
             .contains { $0.processIdentifier != current }
     }
 
-    private static func launch() {
+    static func launch() {
         // The CLI executable is inside Copper.app when invoked through bin/copper.
         let bundle = Bundle.main.bundleURL
         guard bundle.pathExtension == "app" else { return }
@@ -1638,59 +1594,137 @@ enum CLI {
         NSWorkspace.shared.openApplication(at: bundle, configuration: configuration) { _, _ in }
     }
 
+    private enum PostResult {
+        case ok([String: Any])
+        case unreachable
+        case failed
+    }
+
+    /// Optimistic single-trip POST: send the RPC directly without a prior /health
+    /// check; only fall back to ensureRunning (and retry once if --launch brought
+    /// Copper up) when the socket refuses or fails to connect.
+    private static func postOrLaunch(_ request: [String: Any], config: inout Config, timeout: TimeInterval, launchRequested: Bool) -> [String: Any]? {
+        switch sendPost(request, config: config, timeout: timeout) {
+        case .ok(let response): return response
+        case .failed: return nil
+        case .unreachable:
+            guard ensureRunning(&config, launchRequested: launchRequested) else { return nil }
+            if case .ok(let response) = sendPost(request, config: config, timeout: timeout) { return response }
+            error("could not reach Copper")
+            return nil
+        }
+    }
+
+    private static func post(_ request: [String: Any], config: Config, timeout: TimeInterval) -> [String: Any]? {
+        switch sendPost(request, config: config, timeout: timeout) {
+        case .ok(let response): return response
+        case .unreachable:
+            error("could not reach Copper")
+            return nil
+        case .failed: return nil
+        }
+    }
+
+    private static func sendPost(_ request: [String: Any], config: Config, timeout: TimeInterval) -> PostResult {
+        guard let data = try? JSONSerialization.data(withJSONObject: request),
+              let response = http(method: "POST", port: config.port, path: "/mcp", token: config.token, body: data, timeout: timeout)
+        else { return .unreachable }
+        guard (200..<300).contains(response.status),
+              let object = try? JSONSerialization.jsonObject(with: response.data) as? [String: Any]
+        else {
+            error("could not reach Copper")
+            return .failed
+        }
+        if let rpcError = object["error"] as? [String: Any], let message = rpcError["message"] as? String {
+            error(message)
+            return .failed
+        }
+        guard object["result"] is [String: Any] else {
+            error("Copper returned an invalid JSON-RPC response")
+            return .failed
+        }
+        return .ok(object)
+    }
+
     private static func health(_ port: UInt16) -> (object: [String: Any], running: Bool)? {
-        guard let response = http(method: "GET", url: URL(string: "http://127.0.0.1:\(port)/health")!, token: nil, timeout: 1), response.status == 200,
+        guard let response = http(method: "GET", port: port, path: "/health", token: nil, timeout: 1), response.status == 200,
               let object = try? JSONSerialization.jsonObject(with: response.data) as? [String: Any]
         else { return nil }
         return (object, (object["running"] as? Bool) ?? false)
     }
 
-    private static func post(_ request: [String: Any], config: Config, timeout: TimeInterval) -> [String: Any]? {
-        guard let data = try? JSONSerialization.data(withJSONObject: request),
-              let response = http(method: "POST", url: URL(string: "http://127.0.0.1:\(config.port)/mcp")!, token: config.token, body: data, timeout: timeout),
-              (200..<300).contains(response.status),
-              let object = try? JSONSerialization.jsonObject(with: response.data) as? [String: Any]
-        else {
-            error("could not reach Copper")
-            return nil
-        }
-        if let rpcError = object["error"] as? [String: Any], let message = rpcError["message"] as? String {
-            error(message)
-            return nil
-        }
-        guard object["result"] is [String: Any] else {
-            error("Copper returned an invalid JSON-RPC response")
-            return nil
-        }
-        return object
-    }
+    /// Synchronous loopback HTTP/1.1 over a raw BSD socket — avoids URLSession/CFNetwork
+    /// daemon spin-up (~20–40 ms) on every `copper` CLI / `--mcp-stdio` process.
+    static func http(method: String, port: UInt16, path: String, token: String?, body: Data? = nil,
+                     timeout: TimeInterval, agentHeader: String? = nil) -> HTTPResult? {
+        let fd = socket(AF_INET, SOCK_STREAM, 0)
+        guard fd >= 0 else { return nil }
+        defer { close(fd) }
 
-    private static func http(method: String, url: URL, token: String?, body: Data? = nil, timeout: TimeInterval) -> HTTPResult? {
-        var request = URLRequest(url: url, timeoutInterval: timeout)
-        request.httpMethod = method
-        if let token { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
-        if body != nil { request.setValue("application/json", forHTTPHeaderField: "Content-Type") }
-        // The agent this command runs under, so its calls — and a Jev run it
-        // starts — wear that agent's name and thread in Copper (Hands.swift).
-        if token != nil { request.setValue(AgentEnvironment.header(client: "copper-cli"), forHTTPHeaderField: "X-Copper-Agent") }
-        request.httpBody = body
+        var nosig: Int32 = 1
+        setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &nosig, socklen_t(MemoryLayout<Int32>.size))
+        var nodelay: Int32 = 1
+        setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &nodelay, socklen_t(MemoryLayout<Int32>.size))
+        let secs = max(1, Int(timeout.rounded(.up)))
+        var tv = timeval(tv_sec: secs, tv_usec: 0)
+        setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
+        setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
 
-        final class Box: @unchecked Sendable {
-            var data = Data()
-            var status = 0
-            var error: String?
+        var addr = sockaddr_in()
+        addr.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        addr.sin_family = sa_family_t(AF_INET)
+        addr.sin_port = port.bigEndian
+        addr.sin_addr = in_addr(s_addr: UInt32(0x7f000001).bigEndian)
+        let connected = withUnsafePointer(to: &addr) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                Darwin.connect(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+            }
         }
-        let box = Box()
-        let done = DispatchSemaphore(value: 0)
-        URLSession.shared.dataTask(with: request) { data, response, error in
-            box.data = data ?? Data()
-            box.status = (response as? HTTPURLResponse)?.statusCode ?? 0
-            box.error = error?.localizedDescription
-            done.signal()
-        }.resume()
-        done.wait()
-        guard box.error == nil else { return nil }
-        return HTTPResult(data: box.data, status: box.status, error: box.error)
+        guard connected == 0 else { return nil }
+
+        var head = "\(method) \(path) HTTP/1.1\r\nHost: 127.0.0.1:\(port)\r\nConnection: close\r\n"
+        if let token {
+            head += "Authorization: Bearer \(token)\r\n"
+            head += "X-Copper-Agent: \(agentHeader ?? AgentEnvironment.header(client: "copper-cli"))\r\n"
+        }
+        if let body {
+            head += "Content-Type: application/json\r\nContent-Length: \(body.count)\r\n"
+        }
+        head += "\r\n"
+        var wire = Data(head.utf8)
+        if let body { wire.append(body) }
+
+        let sent = wire.withUnsafeBytes { raw -> Bool in
+            guard let base = raw.baseAddress else { return true }
+            var offset = 0
+            while offset < raw.count {
+                let n = Darwin.send(fd, base.advanced(by: offset), raw.count - offset, 0)
+                if n <= 0 {
+                    if n < 0 && errno == EINTR { continue }
+                    return false
+                }
+                offset += n
+            }
+            return true
+        }
+        guard sent else { return nil }
+
+        var reply = Data()
+        var chunk = [UInt8](repeating: 0, count: 16384)
+        while true {
+            let n = Darwin.recv(fd, &chunk, chunk.count, 0)
+            if n > 0 { reply.append(chunk, count: n) }
+            else if n == 0 { break }
+            else if errno == EINTR { continue }
+            else { return nil }
+        }
+        let sep = Data("\r\n\r\n".utf8)
+        guard let split = reply.range(of: sep) else { return nil }
+        let headerText = String(decoding: reply[reply.startIndex..<split.lowerBound], as: UTF8.self)
+        let firstLine = headerText.components(separatedBy: "\r\n").first ?? ""
+        let parts = firstLine.split(separator: " ", omittingEmptySubsequences: true)
+        guard parts.count >= 2, let status = Int(parts[1]) else { return nil }
+        return HTTPResult(data: Data(reply[split.upperBound...]), status: status, error: nil)
     }
 
     // MARK: - response rendering

@@ -356,7 +356,6 @@ enum StateTools {
         ["type": "string", "description": description].merging(extra) { a, _ in a }
     }
     nonisolated private static func number(_ description: String) -> [String: Any] { ["type": "number", "description": description] }
-    nonisolated private static func bool(_ description: String) -> [String: Any] { ["type": "boolean", "description": description] }
 }
 
 /// Which cookies belong to a tab's site.

@@ -478,7 +478,7 @@ enum Tools {
             // cosmetic only: the target outlined and named, the pointer
             // brought to it, the press marked — what the user sees of the call.
             trail(web, rect, label: args["element"] as? String, operation: "CLICK")
-            if AgentTabs.onScreen(tab) { await Trail.glide(web, x: rect.midX / web.pageZoom, y: rect.midY / web.pageZoom) }
+            if AgentTabs.onScreen(tab) { Trail.glide(web, x: rect.midX / web.pageZoom, y: rect.midY / web.pageZoom) }
             Trail.click(web, x: rect.midX / web.pageZoom, y: rect.midY / web.pageZoom)
             let asked = before(web)
             if Input.canPost(to: web) {
@@ -502,7 +502,7 @@ enum Tools {
             let rect = try await Page.prepare(web, target)
             let named = args["element"] as? String ?? target.label
             trail(web, rect, label: args["element"] as? String, operation: "HOVER")
-            if AgentTabs.onScreen(tab) { await Trail.glide(web, x: rect.midX / web.pageZoom, y: rect.midY / web.pageZoom) }
+            if AgentTabs.onScreen(tab) { Trail.glide(web, x: rect.midX / web.pageZoom, y: rect.midY / web.pageZoom) }
             guard Input.canPost(to: web) else {
                 _ = try await Page.js(web, at: target, "window.__copper.hover(\(Page.quote(target.script)))")
                 return [.text("Hovering \(named) with script events only — this tab has no window, so CSS :hover menus stay shut.")]
@@ -524,17 +524,18 @@ enum Tools {
             let slowly = (args["slowly"] as? Bool) ?? false
             let rect = try await Page.prepare(web, target)
             trail(web, rect, label: args["element"] as? String, operation: "TYPE_TEXT")
-            if AgentTabs.onScreen(tab) { await Trail.glide(web, x: rect.midX / web.pageZoom, y: rect.midY / web.pageZoom) }
+            if AgentTabs.onScreen(tab) { Trail.glide(web, x: rect.midX / web.pageZoom, y: rect.midY / web.pageZoom) }
             Trail.click(web, x: rect.midX / web.pageZoom, y: rect.midY / web.pageZoom)
             if Input.canPost(to: web) {
                 Input.click(web, at: rect.center, button: "left", count: 1, modifiers: [])
                 // Fork (perf): until the page has taken the click (and with it
                 // the focus), not a fixed 60 ms; focus() below makes sure.
                 await Input.settled(web)
-                try await Page.act(web, at: target, "window.__copper.focus(\(Page.quote(target.script)))")
                 if slowly {
+                    try await Page.act(web, at: target, "window.__copper.focus(\(Page.quote(target.script)))")
                     Input.type(web, text)
                 } else {
+                    // setValue already focuses the element — skip the extra focus() JS round trip.
                     try await Page.act(web, at: target, "window.__copper.setValue(\(Page.quote(target.script)), \(Page.quote(text)))")
                 }
             } else {
@@ -602,7 +603,7 @@ enum Tools {
             let to = try await Page.prepare(web, end)
             trail(web, from, label: args["startElement"] as? String, operation: "DRAG")
             Trail.click(web, x: from.midX / web.pageZoom, y: from.midY / web.pageZoom)
-            if AgentTabs.onScreen(tab) { await Trail.glide(web, x: to.midX / web.pageZoom, y: to.midY / web.pageZoom) }
+            if AgentTabs.onScreen(tab) { Trail.glide(web, x: to.midX / web.pageZoom, y: to.midY / web.pageZoom) }
             Trail.click(web, x: to.midX / web.pageZoom, y: to.midY / web.pageZoom)
             // A draggable="true" source starts a system drag session under a
             // real press, which a page off screen can't have: its drag runs in
@@ -1024,7 +1025,7 @@ enum Tools {
         }
         let point = CGPoint(x: x * web.pageZoom, y: y * web.pageZoom)
         trail(web, CGRect(origin: point, size: .zero).insetBy(dx: -6, dy: -6), label: label, operation: "CLICK")
-        if AgentTabs.onScreen(tab) { await Trail.glide(web, x: x, y: y) }
+        if AgentTabs.onScreen(tab) { Trail.glide(web, x: x, y: y) }
         Trail.click(web, x: x, y: y)
         let asked = before(web)
         if Input.canPost(to: web) {
