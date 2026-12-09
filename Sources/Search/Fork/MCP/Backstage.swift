@@ -192,13 +192,6 @@ enum AgentTabs {
         lost.remove(caller)
     }
 
-    /// Back to working on whatever is on screen.
-    static func unbind(_ caller: String? = callerKey) {
-        guard let caller else { return }
-        bound[caller] = nil
-        lost.remove(caller)
-    }
-
     /// Showing in some window right now: a window's stage or the side pane.
     static func onScreen(_ tab: Tab?) -> Bool {
         guard let tab else { return true }

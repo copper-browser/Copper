@@ -40,21 +40,17 @@ enum Page {
 
     /// Run in the page, with the helper installed first if it isn't yet.
     /// `script` is an expression. One round trip when the helper is already
-    /// in this document, which is every call but the first.
-    ///
-    /// In Copper's own content world (Frames.swift): `window.__copper` there
-    /// is the helper and nothing else — whatever the page calls by that name
-    /// is in another world. `frame`: one of the page's frames instead of the
-    /// page itself (Frames).
+    /// in this document; two when installing (check + install-and-run in one go).
     @MainActor
     static func js(_ web: WKWebView, _ script: String, in frame: WKFrameInfo? = nil) async throws -> Any? {
         let missing = "__copper:missing"
         let result = try await raw(web, "typeof window.__copper === 'object' ? (\(script)) : \(quote(missing))", in: frame)
         guard result as? String == missing else { return result }
-        _ = try await raw(web, helper, in: frame)
-        // The console recorder wraps the page's own console, so it lives in the page's world.
-        if frame == nil { _ = try? await raw(web, consoleShim, world: .page) }
-        return try await raw(web, script, in: frame)
+        if frame == nil {
+            // The console recorder wraps the page's own console in the page's world; fire off main wait.
+            Task { @MainActor in _ = try? await raw(web, consoleShim, counted: false, world: .page) }
+        }
+        return try await raw(web, "(function(){ \(helper); return (\(script)); })()", in: frame)
     }
 
     @MainActor
@@ -101,15 +97,15 @@ enum Page {
             if counted { let left = (waiting[key] ?? 1) - 1; waiting[key] = left > 0 ? left : nil }
             Tools.phases?.add("js", since: began)
         }
-        let once = Once()
+        let once = OffMainWrite.Once()
         return try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Any?, Error>) in
             let timer = Task { @MainActor in
                 try? await Task.sleep(nanoseconds: UInt64(timeout * 1_000_000_000))
-                guard !Task.isCancelled, once.take() else { return }
+                guard !Task.isCancelled, once.claim() else { return }
                 continuation.resume(throwing: Failure(text: late))
             }
             web.callAsyncJavaScript(body, arguments: arguments, in: frame, in: world) { result in
-                guard once.take() else { return }
+                guard once.claim() else { return }
                 timer.cancel()
                 switch result {
                 case .success(let value): continuation.resume(returning: value)
@@ -123,16 +119,6 @@ enum Page {
     @MainActor
     static func frame(_ web: WKWebView) async {
         _ = try? await call(web, "return await new Promise(r => { requestAnimationFrame(() => r(true)); setTimeout(() => r(true), 50); });", timeout: 0.1, late: "", counted: false)
-    }
-
-    /// Whichever of an answer and a timeout comes first wins.
-    private final class Once: @unchecked Sendable {
-        private var used = false
-        func take() -> Bool {
-            if used { return false }
-            used = true
-            return true
-        }
     }
 
     private static func detail(_ error: Error) -> String {
@@ -174,12 +160,16 @@ enum Page {
             guard let text = result?["text"] as? String else { throw Failure(text: "snapshot gave nothing") }
             return text
         }
-        // The page and its frames at once; each frame's part goes under its iframe line (Frames.stitch).
-        // A frame gets a share of the nodes, so a page of embeds stays readable.
-        async let frames = Frames.parts(web, interactive: interactive, limit: min(limit, 200))
+        // Snapshot the main document first; only snapshot embedded frames when the
+        // main snapshot actually emitted visible iframe lines (skips 1x1 trackers and
+        // pages with no visible iframes).
         let result = try await js(web, "window.__copper.snapshot(\(quote(selector ?? "")), \(interactive), \(limit), '')") as? [String: Any]
-        guard let text = result?["text"] as? String else { _ = await frames; throw Failure(text: "snapshot gave nothing") }
-        return Frames.stitch(text, result?["frames"] as? [[String: Any]] ?? [], await frames)
+        guard let text = result?["text"] as? String else { throw Failure(text: "snapshot gave nothing") }
+        let marks = result?["frames"] as? [[String: Any]] ?? []
+        guard !marks.isEmpty else { return text }
+        let wantedTop = Set(marks.compactMap { ($0["at"] as? NSNumber)?.intValue })
+        let frames = await Frames.parts(web, interactive: interactive, limit: min(limit, 200), topIndices: wantedTop)
+        return Frames.stitch(text, marks, frames)
     }
 
     /// Scroll the target into view and answer its rectangle in viewport
@@ -640,9 +630,9 @@ enum Page {
         if (spec.indexOf('css:') === 0) spec = spec.slice(4);
         try { return document.querySelector(spec); } catch (e) { return null; }
       }
-      function visible(el) {
+      function visible(el, style) {
         if (!(el instanceof Element)) return false;
-        var s = getComputedStyle(el);
+        var s = style || getComputedStyle(el);
         if (s.display === 'none' || s.visibility === 'hidden' || s.opacity === '0') return false;
         var r = el.getBoundingClientRect();
         return r.width > 0 || r.height > 0 || el.tagName === 'OPTION';
@@ -689,13 +679,14 @@ enum Page {
           default: return 'generic';
         }
       }
-      function isInteractive(el) {
+      var interactiveRoleRe = /button|link|checkbox|radio|tab|menuitem|option|switch|slider|textbox|combobox|searchbox|treeitem/;
+      function isInteractive(el, r, style) {
         if (el.hasAttribute('contenteditable') && el.getAttribute('contenteditable') !== 'false') return true;
-        if (el.tagName in interactiveTags && role(el) !== '') return true;
-        var r = el.getAttribute('role');
-        if (r && /button|link|checkbox|radio|tab|menuitem|option|switch|slider|textbox|combobox|searchbox|treeitem/.test(r)) return true;
+        if (el.tagName in interactiveTags && (r !== undefined ? r : role(el)) !== '') return true;
+        var er = el.getAttribute('role');
+        if (er && interactiveRoleRe.test(er)) return true;
         if (el.hasAttribute('onclick') || (el.tabIndex >= 0 && el.tagName !== 'BODY' && el.tagName !== 'HTML')) return true;
-        return getComputedStyle(el).cursor === 'pointer' && el.children.length < 4;
+        return (style || getComputedStyle(el)).cursor === 'pointer' && el.children.length < 4;
       }
       function name(el) {
         var aria = el.getAttribute('aria-label'); if (aria) return aria.trim();
@@ -710,7 +701,8 @@ enum Page {
           return '';
         }
         if (el.tagName === 'IMG') return el.alt || el.title || '';
-        var text = (el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim();
+        // textContent avoids forced synchronous layout per element (innerText is O(n^2) across a DOM walk).
+        var text = (el.textContent || '').replace(/\s+/g, ' ').trim();
         if (!text && el.title) text = el.title;
         return text.length > 120 ? text.slice(0, 117) + '…' : text;
       }
@@ -730,9 +722,8 @@ enum Page {
         if (el.tagName === 'INPUT' && (String(el.type).toLowerCase() === 'password' || String(el.getAttribute('type') || '').toLowerCase() === 'password')) return true;
         return /(^|\s)(current-password|new-password|one-time-code|cc-number|cc-csc)(\s|$)/i.test(el.getAttribute('autocomplete') || '');
       }
-      function attrs(el) {
+      function attrs(el, r) {
         var out = [];
-        var r = role(el);
         if (el.tagName === 'A' && el.href) out.push('/url: ' + el.getAttribute('href'));
         if (r === 'heading') out.push('[level=' + (el.getAttribute('aria-level') || el.tagName.slice(1)) + ']');
         if (r === 'checkbox' || r === 'radio' || r === 'switch') out.push('[checked=' + (el.checked || el.getAttribute('aria-checked') === 'true') + ']');
@@ -744,6 +735,7 @@ enum Page {
         if (document.activeElement === el) out.push('[active]');
         return out.join(' ');
       }
+      var landmarkRe = /navigation|main|banner|contentinfo|complementary|form|dialog|region|article|list|table|heading/;
       // `prefix`: the frame's name on every ref (f2:e7), '' in the page itself.
       // Answers the text and which of its lines are frames (`at`: the place
       // among this document's frames), so each frame's own snapshot can go
@@ -758,39 +750,56 @@ enum Page {
           var tag = el.tagName;
           if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'NOSCRIPT' || tag === 'TEMPLATE' || tag === 'SVG' || tag === 'PATH') return;
           if (el.getAttribute('aria-hidden') === 'true') return;
-          var r = role(el);
-          var shown = visible(el);
-          var inter = shown && isInteractive(el);
-          var nm = shown ? name(el) : '';
-          var ownText = '';
-          for (var i = 0; i < el.childNodes.length; i++) { var n = el.childNodes[i]; if (n.nodeType === 3) ownText += n.textContent; }
-          ownText = ownText.replace(/\s+/g, ' ').trim();
-          var landmark = /navigation|main|banner|contentinfo|complementary|form|dialog|region|article|list|table|heading/.test(r);
-          var framed = shown && (tag === 'IFRAME' || tag === 'FRAME') ? frameIndex(el) : -1;
-          // A frame too small to show anything is a tracker or a bridge, not part of the page.
-          if (framed >= 0) { var box = el.getBoundingClientRect(); if (box.width < 8 || box.height < 8) return; }
-          if (framed >= 0) {
-            var title = el.getAttribute('title') || el.getAttribute('aria-label') || el.getAttribute('name') || '';
-            frames.push({ line: lines.length, at: framed });
-            lines.push('  '.repeat(Math.min(depth, 12)) + '- iframe' + (title ? ' ' + JSON.stringify(title.slice(0, 120)) : ''));
-            count++;
-            return;
+          var cs = getComputedStyle(el);
+          // Prune display:none subtrees immediately — no descendant can render.
+          if (cs.display === 'none') return;
+          var shown = cs.visibility !== 'hidden' && cs.opacity !== '0';
+          var box = null;
+          if (shown) {
+            if (tag === 'OPTION') { shown = true; }
+            else { box = el.getBoundingClientRect(); shown = box.width > 0 || box.height > 0; }
           }
+          var r = role(el);
+          var inter = shown && isInteractive(el, r, cs);
+          if (shown && (tag === 'IFRAME' || tag === 'FRAME')) {
+            var framed = frameIndex(el);
+            // A frame too small to show anything is a tracker or a bridge, not part of the page.
+            if (framed >= 0) {
+              if (!box) box = el.getBoundingClientRect();
+              if (box.width < 8 || box.height < 8) return;
+              var title = el.getAttribute('title') || el.getAttribute('aria-label') || el.getAttribute('name') || '';
+              frames.push({ line: lines.length, at: framed });
+              lines.push('  '.repeat(Math.min(depth, 12)) + '- iframe' + (title ? ' ' + JSON.stringify(title.slice(0, 120)) : ''));
+              count++;
+              return;
+            }
+          }
+          var landmark = !interactiveOnly && shown && landmarkRe.test(r);
+          var ownText = '';
+          if (!interactiveOnly && shown && !inter && !landmark && r === 'text') {
+            for (var i = 0; i < el.childNodes.length; i++) { var n = el.childNodes[i]; if (n.nodeType === 3) ownText += n.textContent; }
+            ownText = ownText.replace(/\s+/g, ' ').trim();
+          }
+          var needsName = shown && (inter || (!interactiveOnly && (r === 'heading' || r === 'img')));
+          var nm = needsName ? name(el) : '';
           var emit = inter || (!interactiveOnly && shown && (landmark || (ownText && r === 'text') || (r === 'img' && nm)));
           if (emit) {
             var line = '  '.repeat(Math.min(depth, 12)) + '- ' + (r || 'generic');
             var label = inter || r === 'heading' || r === 'img' ? nm : landmark ? (el.getAttribute('aria-label') || '') : ownText;
-            if (label) line += ' ' + JSON.stringify(label.length > 120 ? label.slice(0, 117) + '…' : label);
+            var quoted = label ? JSON.stringify(label.length > 120 ? label.slice(0, 117) + '…' : label) : '';
+            if (quoted) line += ' ' + quoted;
             if (inter) line += ' [ref=' + (prefix || '') + ref(el) + ']';
-            if (inter && interactiveOnly && label) named.push({ i: lines.length, el: el, r: r, nm: nm, quoted: JSON.stringify(label.length > 120 ? label.slice(0, 117) + '…' : label) });
-            var a = attrs(el); if (a) line += ' ' + a;
+            if (inter && interactiveOnly && quoted) named.push({ i: lines.length, el: el, r: r, nm: nm, quoted: quoted });
+            var a = attrs(el, r); if (a) line += ' ' + a;
             if (!inter && r === 'text' && !landmark && lines.length && lines[lines.length - 1].endsWith(line.trim())) { /* skip duplicate */ } else { lines.push(line); count++; }
           }
           // Fork (secret-redact): a box's own inner tree (WebKit shows it here) is its
           // value drawn as text; a secret box's is never walked.
-          var kids = el.shadowRoot && !secretField(el) ? Array.prototype.slice.call(el.shadowRoot.children) : [];
-          kids = kids.concat(Array.prototype.slice.call(el.children));
-          for (var k = 0; k < kids.length; k++) walk(kids[k], emit ? depth + 1 : depth);
+          var nextDepth = emit ? depth + 1 : depth;
+          if (el.shadowRoot && !secretField(el)) {
+            for (var s = el.shadowRoot.children, si = 0; si < s.length; si++) walk(s[si], nextDepth);
+          }
+          for (var c = el.children, ci = 0; ci < c.length; ci++) walk(c[ci], nextDepth);
         }
         walk(root, 0);
         if (interactiveOnly) rowNames(lines, named);
@@ -801,7 +810,7 @@ enum Page {
       // buttons read as eight alike. Controls by one name that go to
       // different places each say their row (Jev's table does the same).
       function rowNames(lines, named) {
-        var groups = {}, told = 0;
+        var groups = {}, told = 0, rowCache = new Map();
         named.forEach(function (n) { var k = n.r + '|' + n.nm.toLowerCase(); (groups[k] = groups[k] || []).push(n); });
         Object.keys(groups).forEach(function (k) {
           var g = groups[k], places = {};
@@ -810,7 +819,9 @@ enum Page {
           g.forEach(function (n) {
             var row = n.el.closest('tr,li,[role="row"],[role="listitem"],article,[role="article"]');
             if (!row || told >= 40) return;
-            var said = (row.innerText || '').replace(/\s+/g, ' ').replace(n.nm, '').trim().slice(0, 60);
+            var raw = rowCache.get(row);
+            if (raw === undefined) { raw = (row.textContent || '').replace(/\s+/g, ' ').trim(); rowCache.set(row, raw); }
+            var said = raw.replace(n.nm, '').trim().slice(0, 60);
             if (!said) return;
             lines[n.i] = lines[n.i].replace(n.quoted, JSON.stringify(n.nm.slice(0, 117) + ' · ' + said));
             told++;
@@ -836,10 +847,7 @@ enum Page {
         } catch (e) { return []; }
         return path;
       }
-      // Where frame `at`'s viewport starts in this one's, after bringing the
-      // point (x, y of the frame's viewport) into view; with `hitTest`, the
-      // frame must be what is at that point here.
-      function frameBox(at, x, y, hitTest) {
+      function findFrame(at) {
         var el = null;
         // Through open shadow roots too: a component can hold the frame.
         (function look(root) {
@@ -849,6 +857,13 @@ enum Page {
           var every = root.querySelectorAll('*');
           for (var j = 0; j < every.length && !el; j++) if (every[j].shadowRoot) look(every[j].shadowRoot);
         })(document);
+        return el;
+      }
+      // Where frame `at`'s viewport starts in this one's, after bringing the
+      // point (x, y of the frame's viewport) into view; with `hitTest`, the
+      // frame must be what is at that point here.
+      function frameBox(at, x, y, hitTest) {
+        var el = findFrame(at);
         if (!el) return { error: 'its frame is not on the page any more' };
         function box() {
           var r = el.getBoundingClientRect(), cs = getComputedStyle(el);
@@ -874,14 +889,7 @@ enum Page {
       // sr-only clip:rect(0,0,0,0), clip-path:inset(50%), and parked off-screen frames,
       // while allowing real below-the-fold checkout iframes at any scroll depth.
       function frameVisible(at) {
-        var el = null;
-        (function look(root) {
-          var all = root.querySelectorAll('iframe, frame');
-          for (var i = 0; i < all.length && !el; i++) if (frameIndex(all[i]) === at) el = all[i];
-          if (el) return;
-          var every = root.querySelectorAll('*');
-          for (var j = 0; j < every.length && !el; j++) if (every[j].shadowRoot) look(every[j].shadowRoot);
-        })(document);
+        var el = findFrame(at);
         if (!el) return false;
         if (typeof el.checkVisibility === 'function' && !el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) return false;
         var r = el.getBoundingClientRect();
@@ -1040,8 +1048,11 @@ enum Page {
       function rect(spec, hitTest) {
         var el = find(spec);
         if (!el) return { error: 'no element for ' + spec };
-        if (el.scrollIntoView) el.scrollIntoView({ block: 'center', inline: 'center' });
         var r = el.getBoundingClientRect();
+        if (el.scrollIntoView && (r.top < 0 || r.left < 0 || r.bottom > innerHeight || r.right > innerWidth)) {
+          el.scrollIntoView({ block: 'center', inline: 'center' });
+          r = el.getBoundingClientRect();
+        }
         // A tiny or offscreen box means a wrapper; the first sized child is the thing.
         if ((r.width < 2 || r.height < 2) && el.firstElementChild) r = el.firstElementChild.getBoundingClientRect();
         var out = { x: r.left, y: r.top, width: r.width, height: r.height, at: where() };
@@ -1262,10 +1273,9 @@ enum Page {
         var all = document.body.querySelectorAll('*');
         for (var i = 0; i < all.length && out.length < 40; i++) {
           var el = all[i];
-          if (!visible(el)) continue;
           var own = '';
           for (var j = 0; j < el.childNodes.length; j++) if (el.childNodes[j].nodeType === 3) own += el.childNodes[j].textContent;
-          if (own.toLowerCase().indexOf(n) < 0) continue;
+          if (!own || own.toLowerCase().indexOf(n) < 0 || !visible(el)) continue;
           var target = el.closest('a, button, [role=button], [role=link], input, label, [tabindex]') || el;
           out.push('- ' + role(target) + ' ' + JSON.stringify(own.replace(/\s+/g, ' ').trim().slice(0, 100)) + ' [ref=' + ref(target) + ']');
         }

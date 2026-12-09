@@ -218,22 +218,6 @@ final class MCP: ObservableObject {
         """
     }
 
-    /// The same, for a client that only speaks stdio.
-    var stdioConfig: String {
-        let binary = Bundle.main.executablePath ?? "/Applications/Copper.app/Contents/MacOS/Copper"
-        return """
-        {
-          "mcpServers": {
-            "copper": {
-              "type": "stdio",
-              "command": "\(binary)",
-              "args": ["--mcp-stdio"]
-            }
-          }
-        }
-        """
-    }
-
     /// One paragraph to paste into a chat with an agent: where Copper is,
     /// how to connect, what it can do. The Playwright-shaped tools.
     var agentPrompt: String {
@@ -308,6 +292,9 @@ final class MCP: ObservableObject {
         do {
             let parameters = NWParameters.tcp
             parameters.allowLocalEndpointReuse = true
+            if let tcp = parameters.defaultProtocolStack.transportProtocol as? NWProtocolTCP.Options {
+                tcp.noDelay = true
+            }
             // Loopback only. Nothing on the network can reach this, whatever
             // the firewall says.
             parameters.requiredLocalEndpoint = NWEndpoint.hostPort(host: .ipv4(.loopback), port: NWEndpoint.Port(rawValue: port) ?? 4123)
@@ -720,9 +707,8 @@ struct HTTPRequest {
 
     /// One request off the front of the buffer, if a whole one is there.
     static func take(from buffer: inout Data) -> HTTPRequest? {
-        let separator = Data("\r\n\r\n".utf8)
-        guard let end = buffer.range(of: separator) else { return nil }
-        let head = String(decoding: buffer[buffer.startIndex..<end.lowerBound], as: UTF8.self)
+        guard let separator = buffer.range(of: HTTPRequest.headerSeparator) else { return nil }
+        let head = String(decoding: buffer[buffer.startIndex..<separator.lowerBound], as: UTF8.self)
         var lines = head.components(separatedBy: "\r\n")
         guard let first = lines.first else { return nil }
         lines.removeFirst()
@@ -739,14 +725,16 @@ struct HTTPRequest {
             headers[name] = value
         }
         let length = max(0, Int(headers["content-length"] ?? "0") ?? 0)
-        let bodyStart = end.upperBound
+        let bodyStart = separator.upperBound
         let bodyEnd = bodyStart + length
         guard buffer.endIndex >= bodyEnd else { return nil }
         let body = Data(buffer[bodyStart..<bodyEnd])
         // A fresh Data, so indices start at zero again for the next request.
-        buffer = Data(buffer[bodyEnd...])
+        buffer = bodyEnd == buffer.endIndex ? Data() : Data(buffer[bodyEnd...])
         return HTTPRequest(method: words[0].uppercased(), path: words[1], headers: headers, body: body)
     }
+
+    private static let headerSeparator = Data("\r\n\r\n".utf8)
 }
 
 struct HTTPResponse {

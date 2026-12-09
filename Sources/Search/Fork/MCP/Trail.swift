@@ -27,8 +27,6 @@ import WebKit
 extension Tools {
 enum Trail {
     /// The accent, the only colour: a warm copper.
-    static let accent = "#c8743c"
-
     // MARK: - the calls
 
     /// Outline the element about to be acted on and name the move over it.
@@ -40,30 +38,12 @@ enum Trail {
         fire(web, "target", ["rect": rect, "label": label ?? "", "operation": operation ?? ""])
     }
 
-    /// Take the pointer to (x,y) — viewport CSS pixels — and come back when
-    /// it has arrived. Capped at 400 ms whatever the page does.
+    /// Cosmetic pointer glide: fire-and-forget so MCP clicks/types/hovers never
+    /// stall 140–400 ms waiting for a cosmetic SVG pointer animation, while
+    /// still drawing the glide when a human is watching the visible window.
     @MainActor
-    static func glide(_ web: WKWebView, x: Double, y: Double) async {
-        let arrived = Latch()
-        let deadline = Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 400_000_000)
-        }
-        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-            Task { @MainActor in
-                await install(web)
-                web.callAsyncJavaScript(
-                    "if (window.__jevTrail && window.__jevTrail.glide) { return await window.__jevTrail.glide(a); } return false;",
-                    arguments: ["a": ["x": x, "y": y]], in: nil, in: .copper
-                ) { _ in
-                    if arrived.take() { continuation.resume() }
-                }
-            }
-            Task { @MainActor in
-                await deadline.value
-                if arrived.take() { continuation.resume() }
-            }
-        }
-        deadline.cancel()
+    static func glide(_ web: WKWebView, x: Double, y: Double) {
+        fire(web, "glide", ["x": x, "y": y])
     }
 
     /// A numbered dot at the click point (viewport CSS pixels), the pointer's
@@ -109,35 +89,20 @@ enum Trail {
 
     // MARK: - getting there
 
-    /// Whichever of the two answers first wins, and the other is dropped.
-    final class Latch: @unchecked Sendable {
-        private var used = false
-        func take() -> Bool {
-            if used { return false }
-            used = true
-            return true
-        }
-    }
-
-    /// The layer, in this document, now. Errors are swallowed on purpose:
-    /// the overlay is decoration.
-    @MainActor
-    private static func install(_ web: WKWebView) async {
-        let installed = try? await Page.raw(web, "typeof window.__jevTrail === 'object' && window.__jevTrail !== null", counted: false) as? Bool
-        if installed != true { _ = try? await Page.raw(web, script, counted: false) }
-    }
-
     /// One call into the layer, installing it first if this document hasn't
-    /// got it.
+    /// got it. Skips headless/hidden windows where no human is watching the SVG overlay.
     @MainActor
     private static func fire(_ web: WKWebView, _ name: String, _ arguments: [String: Any]) {
-        guard JSONSerialization.isValidJSONObject(arguments),
+        guard !Headless.on, web.window?.isVisible == true,
+              JSONSerialization.isValidJSONObject(arguments),
               let data = try? JSONSerialization.data(withJSONObject: arguments)
         else { return }
         let json = String(decoding: data, as: UTF8.self)
         Task { @MainActor in
-            await install(web)
-            _ = try? await Page.raw(web, "window.__jevTrail && window.__jevTrail.\(name)(\(json))", counted: false)
+            let ran = try? await Page.raw(web, "window.__jevTrail ? (window.__jevTrail.\(name)(\(json)), true) : false", counted: false) as? Bool
+            if ran != true {
+                _ = try? await Page.raw(web, "(function(){ \(script); if (window.__jevTrail) window.__jevTrail.\(name)(\(json)); return true; })()", counted: false)
+            }
         }
     }
 

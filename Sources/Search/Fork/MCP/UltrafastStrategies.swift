@@ -538,16 +538,7 @@ extension Tools.Ultrafast {
             "page": ["url": obs.url, "title": obs.title, "screenshot": shot.reference],
             "recent_actions": history.suffix(strategy.lean ? 5 : 10).map(\.recent),
         ]
-        var answer: Jev.Answer?
-        for attempt in 0..<3 {
-            do {
-                answer = try await Jev.ask(state: state, questions: questions, keys: keys, timeout: 40, assets: [shot.asset], model: model ?? "jev-1.14.0")
-                break
-            } catch let failure as Jev.Failure where attempt < 2 && ["http_429", "http_503", "http_529"].contains(failure.kind) {
-                try await Task.sleep(nanoseconds: UInt64(500_000_000 * (1 << attempt)))
-            }
-        }
-        guard let answer else { throw Tools.Failure(text: "Model unavailable") }
+        let answer = try await askJev(state: state, questions: questions, keys: keys, timeout: 40, assets: [shot.asset], model: model ?? "jev-1.14.0")
         guard let op = answer.choices["operation"], valid(op, Set(operations.keys)) else {
             throw Tools.Failure(text: "Invalid TypeSafe answer for the operation; nothing executed.")
         }
@@ -729,7 +720,7 @@ extension Tools.Ultrafast {
         guard x >= 0, y >= 0, x < Double(web.bounds.width) / max(web.pageZoom, 0.01), y < Double(web.bounds.height) / max(web.pageZoom, 0.01) else {
             throw Tools.Failure(text: "The box is outside the page; nothing executed.")
         }
-        if glide { await Tools.Trail.glide(web, x: x, y: y) }
+        if glide { Tools.Trail.glide(web, x: x, y: y) }
         // A navigation that started or landed since the check: the point is on another document.
         guard Tools.still(web, gen) else { throw Stale(text: "The page began to change before the input. Observe again.") }
         Tools.Trail.click(web, x: x, y: y)

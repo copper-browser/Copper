@@ -138,22 +138,33 @@ enum Frames {
     /// Every frame's part, by its place on the page (`where()`: its index
     /// among its parent's frames, at each level from the top). A frame that
     /// no longer answers as the document it was heard from is forgotten.
-    static func parts(_ web: WKWebView, interactive: Bool, limit: Int) async -> [[Int]: Part] {
+    /// `topIndices`: when provided, skip snapshotting frames whose top-level index
+    /// is not in the set (e.g. hidden/1x1 tracker iframes filtered out by the main snapshot).
+    static func parts(_ web: WKWebView, interactive: Bool, limit: Int, topIndices: Set<Int>? = nil) async -> [[Int]: Part] {
         let book = book(web)
+        let entries = all(web)
+        guard !entries.isEmpty else { return [:] }
+        let wantedJS = topIndices.map { "[" + $0.sorted().map(String.init).joined(separator: ",") + "]" }
         var out: [[Int]: Part] = [:]
         await withTaskGroup(of: (String, Int, [String: Any]?).self) { group in
-            for (doc, entry) in all(web) {
+            for (doc, entry) in entries {
                 // On the main actor, said out loud: WebKit's calls assert it (see Probe.call).
                 group.addTask { @MainActor in
-                    let script = "({ doc: window.__copper.doc(), at: window.__copper.where(), shot: window.__copper.snapshot('', \(interactive), \(limit), 'f\(entry.number):') })"
+                    let script: String
+                    if let wantedJS {
+                        script = "(function(){ var at = window.__copper.where(); var d = window.__copper.doc(); if (!at.length || \(wantedJS).indexOf(at[0]) < 0) return { doc: d, at: at, skip: true }; return { doc: d, at: at, shot: window.__copper.snapshot('', \(interactive), \(limit), 'f\(entry.number):') }; })()"
+                    } else {
+                        script = "({ doc: window.__copper.doc(), at: window.__copper.where(), shot: window.__copper.snapshot('', \(interactive), \(limit), 'f\(entry.number):') })"
+                    }
                     return (doc, entry.number, try? await Page.js(web, script, in: entry.info) as? [String: Any])
                 }
             }
             for await (doc, number, said) in group {
                 guard let said, said["doc"] as? String == doc,
-                      let at = (said["at"] as? [NSNumber])?.map(\.intValue), !at.isEmpty,
-                      let shot = said["shot"] as? [String: Any], let text = shot["text"] as? String
+                      let at = (said["at"] as? [NSNumber])?.map(\.intValue), !at.isEmpty
                 else { book.known[doc] = nil; continue }
+                if said["skip"] as? Bool == true { continue }
+                guard let shot = said["shot"] as? [String: Any], let text = shot["text"] as? String else { continue }
                 out[at] = Part(number: number, text: text, marks: shot["frames"] as? [[String: Any]] ?? [])
             }
         }

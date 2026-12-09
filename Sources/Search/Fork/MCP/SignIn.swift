@@ -113,18 +113,7 @@ enum SignIn {
             guard await tab.hasPasswordField(at: target) else {
                 throw Failure(message: "sign-in fields not found on the page\(framed)\(await elsewhere(tab, target: target, otp: false))")
             }
-            let secret: String
-            do {
-                secret = try await Credentials.secret(credential.id)
-            } catch {
-                if credential.source == .bitwarden, case .locked = Bitwarden.shared.state {
-                    throw Failure(message: "bitwarden is locked — unlock it in Settings › Passwords")
-                }
-                if credential.source == .onePassword, !OnePassword.shared.isUnlocked {
-                    throw Failure(message: "1password is locked — unlock it in Settings › Passwords")
-                }
-                throw error
-            }
+            let secret = try await readVault(credential) { try await Credentials.secret(credential.id) }
             // Fork (secret-redact): only into a real password box, beside this
             // account, and only while it stays there (Tab.signIn, Forms.script).
             let word = await tab.signIn(user: credential.user, password: secret, at: target)
@@ -152,18 +141,7 @@ enum SignIn {
             guard await tab.hasOTPField(at: target) else {
                 throw Failure(message: "no one-time-code field on the page\(framed)\(await elsewhere(tab, target: target, otp: true))")
             }
-            let code: String
-            do {
-                code = try await Credentials.totp(credential.id)
-            } catch {
-                if credential.source == .bitwarden, case .locked = Bitwarden.shared.state {
-                    throw Failure(message: "bitwarden is locked — unlock it in Settings › Passwords")
-                }
-                if credential.source == .onePassword, !OnePassword.shared.isUnlocked {
-                    throw Failure(message: "1password is locked — unlock it in Settings › Passwords")
-                }
-                throw error
-            }
+            let code = try await readVault(credential) { try await Credentials.totp(credential.id) }
             let filled = await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
                 tab.fillOTP(code, at: target) { ok in continuation.resume(returning: ok) }
             }
@@ -179,6 +157,21 @@ enum SignIn {
             return ["filled": true, "account": credential.user, "what": "otp", "submitted": submitted]
         default:
             throw Failure(message: "what must be password or otp")
+        }
+    }
+
+    @MainActor
+    private static func readVault(_ credential: Credential, _ fetch: () async throws -> String) async throws -> String {
+        do {
+            return try await fetch()
+        } catch {
+            if credential.source == .bitwarden, case .locked = Bitwarden.shared.state {
+                throw Failure(message: "bitwarden is locked — unlock it in Settings › Passwords")
+            }
+            if credential.source == .onePassword, !OnePassword.shared.isUnlocked {
+                throw Failure(message: "1password is locked — unlock it in Settings › Passwords")
+            }
+            throw error
         }
     }
 

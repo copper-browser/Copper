@@ -180,7 +180,9 @@ extension Drive {
         if gone.isEmpty, hands.values.contains(where: { h in h.tabs.contains { now.timeIntervalSince($0.value) > Drive.window - 1.5 } }) {
             hands = hands
         }
-        heartbeat = now
+        // Only drive per-second SwiftUI redraws while a view that shows elapsed
+        // hand timers (AgentsAtWork in the agent pane) is actually open.
+        if Agent.shared.open { heartbeat = now }
         if hands.isEmpty { handTimer?.invalidate(); handTimer = nil }
     }
 

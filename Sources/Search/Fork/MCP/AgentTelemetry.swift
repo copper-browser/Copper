@@ -655,7 +655,14 @@ enum AgentTelemetry {
 
         private func emit(_ event: Event) {
             guard isEnabledProvider() else { return }
-            AgentTelemetry.appendLocal(event, to: fileURL)
+            let url = fileURL
+            if scheduleIdleFlush {
+                DispatchQueue.global(qos: .utility).async {
+                    AgentTelemetry.appendLocal(event, to: url)
+                }
+            } else {
+                AgentTelemetry.appendLocal(event, to: url)
+            }
             let keys = keysProvider()
             if let endpoint = AgentTelemetry.resolvedEndpoint(keys: keys), let sender {
                 sender(event, endpoint, AgentTelemetry.resolvedBearerKey(keys: keys))

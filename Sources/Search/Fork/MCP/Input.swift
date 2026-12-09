@@ -82,11 +82,11 @@ enum Input {
         guard web.responds(to: afterMouse) else { try? await Task.sleep(nanoseconds: 50_000_000); return }
         typealias After = @convention(c) (AnyObject, Selector, @escaping @convention(block) () -> Void) -> Void
         let call = unsafeBitCast(web.method(for: afterMouse), to: After.self)
-        let done = Tools.Trail.Latch()
+        let done = OffMainWrite.Once()
         await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-            call(web, afterMouse) { if done.take() { continuation.resume() } }
+            call(web, afterMouse) { if done.claim() { continuation.resume() } }
             // Never longer than half a second: a page busy in a loop.
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { if done.take() { continuation.resume() } }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { if done.claim() { continuation.resume() } }
         }
     }
 
