@@ -92,8 +92,12 @@ final class Intelligence: ObservableObject {
         /// Agent telemetry preference: nil means automatic (on whenever connected
         /// to Copper Cloud, off otherwise); explicit true/false overrides.
         var agentTelemetryEnabled: Bool? = nil
-        /// Optional collector URL; nil derives `/v1/telemetry` from `jevEndpoint` when on `/v1/systemone`.
+        /// Explicit collector URL for remote Agent Telemetry POSTs. Nil means
+        /// local-only (never derived from `jevEndpoint`).
         var telemetryEndpoint: String? = nil
+        /// Optional bearer key for `telemetryEndpoint` (defaults to `jevKey`
+        /// when nil, e.g. when a user sets a local collector URL).
+        var telemetryKey: String? = nil
 
         init() {}
 
@@ -149,6 +153,7 @@ final class Intelligence: ObservableObject {
             jevFast = try c.decodeIfPresent(Bool.self, forKey: .jevFast) ?? fresh.jevFast
             agentTelemetryEnabled = try c.decodeIfPresent(Bool.self, forKey: .agentTelemetryEnabled)
             telemetryEndpoint = try c.decodeIfPresent(String.self, forKey: .telemetryEndpoint)
+            telemetryKey = try c.decodeIfPresent(String.self, forKey: .telemetryKey)
             migrateModelNames()
         }
 
@@ -542,6 +547,20 @@ final class Intelligence: ObservableObject {
         } else {
             out.routerURL = fresh.routerURL
             sources["routerURL"] = "default"
+        }
+
+        // Agent Telemetry collector: must be explicitly configured (local or
+        // Copper Cloud). Never derived from `jevEndpoint`, so telemetry never
+        // leaves for a third-party System One vendor host.
+        if let localTel = web(local.telemetryEndpoint) {
+            out.telemetryEndpoint = localTel
+            out.telemetryKey = trimmed(local.telemetryKey).isEmpty ? nil : trimmed(local.telemetryKey)
+        } else if let cloudTel = web(cloud?.telemetry?.endpoint) {
+            out.telemetryEndpoint = cloudTel
+            out.telemetryKey = trimmed(cloud?.telemetry?.key).isEmpty ? nil : trimmed(cloud?.telemetry?.key)
+        } else {
+            out.telemetryEndpoint = nil
+            out.telemetryKey = nil
         }
         return (out, sources)
     }

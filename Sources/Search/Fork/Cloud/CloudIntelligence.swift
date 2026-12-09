@@ -45,9 +45,17 @@ struct CloudProvided: Codable, Equatable {
         var maxTurns: Int?
         enum CodingKeys: String, CodingKey { case maxTurns = "max_turns" }
     }
+    /// Optional explicit telemetry collector provided by Copper Cloud
+    /// (`"telemetry": {"endpoint": "https://…", "key": "…"}`). Copper never
+    /// derives a telemetry collector URL from `jev.endpoint`.
+    struct TelemetryPart: Codable, Equatable {
+        var endpoint: String?
+        var key: String?
+    }
     var jev: JevPart?
     var router: RouterPart?
     var agent: AgentPart?
+    var telemetry: TelemetryPart?
     /// The server's own `updated_at` (RFC 3339), as sent.
     var updatedAt: String?
     /// The cloud it came from, as people read it (`host:port`).
@@ -57,7 +65,7 @@ struct CloudProvided: Codable, Equatable {
     var fetchedAt: Date?
 
     enum CodingKeys: String, CodingKey {
-        case jev, router, agent, updatedAt = "updated_at", host, owner, fetchedAt = "fetched_at"
+        case jev, router, agent, telemetry, updatedAt = "updated_at", host, owner, fetchedAt = "fetched_at"
     }
 
     /// The range the cloud may set; anything else is not provided.
@@ -79,7 +87,7 @@ struct CloudProvided: Codable, Equatable {
 
     var isEmpty: Bool {
         provides.isEmpty && (jev?.endpoint ?? "").isEmpty && (jev?.model ?? "").isEmpty && (router?.url ?? "").isEmpty
-            && agentMaxTurns == nil
+            && agentMaxTurns == nil && (telemetry?.endpoint ?? "").isEmpty
     }
 
     /// The server's body, read leniently: any field may be null, absent or
@@ -116,6 +124,10 @@ struct CloudProvided: Codable, Equatable {
            CFGetTypeID(number) != CFBooleanGetTypeID(), let n = Int(exactly: number.doubleValue),
            maxTurnsRange.contains(n) {
             out.agent = AgentPart(maxTurns: n)
+        }
+        if let tel = object["telemetry"] as? [String: Any] {
+            let part = TelemetryPart(endpoint: text(tel["endpoint"]), key: text(tel["key"]))
+            if part.endpoint != nil { out.telemetry = part }
         }
         out.updatedAt = text(object["updated_at"])
         return out

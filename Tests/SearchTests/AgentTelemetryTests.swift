@@ -92,11 +92,16 @@ struct AgentTelemetryTests {
         ) == .jevTurbo)
 
         var keys = Intelligence.Keys()
+        // Never derive a telemetry collector URL from jevEndpoint (prevents
+        // leaking telemetry rows to third-party System One vendor hosts).
+        keys.jevEndpoint = "https://api.typesafe.ai/v1/systemone"
+        #expect(AgentTelemetry.resolvedEndpoint(keys: keys) == nil)
+
         keys.jevEndpoint = "https://memex.example.com/v1/systemone"
-        #expect(AgentTelemetry.resolvedEndpoint(keys: keys)?.absoluteString == "https://memex.example.com/v1/telemetry")
+        #expect(AgentTelemetry.resolvedEndpoint(keys: keys) == nil)
 
         keys.jevEndpoint = "https://gateway.example.com/memex/v1/systemone/"
-        #expect(AgentTelemetry.resolvedEndpoint(keys: keys)?.absoluteString == "https://gateway.example.com/memex/v1/telemetry")
+        #expect(AgentTelemetry.resolvedEndpoint(keys: keys) == nil)
 
         keys.telemetryEndpoint = "https://collector.example.com/v1/telemetry"
         #expect(AgentTelemetry.resolvedEndpoint(keys: keys)?.absoluteString == "https://collector.example.com/v1/telemetry")
@@ -104,6 +109,22 @@ struct AgentTelemetryTests {
         keys.telemetryEndpoint = nil
         keys.jevEndpoint = "https://example.com/custom-path"
         #expect(AgentTelemetry.resolvedEndpoint(keys: keys) == nil)
+
+        // Cloud-supplied explicit telemetry endpoint + dedicated bearer key merge cleanly.
+        let cloudWithTel = CloudProvided(
+            jev: .init(key: "vendor-key", endpoint: "https://api.typesafe.ai/v1/systemone", model: "jev-latest"),
+            telemetry: .init(endpoint: "https://collector.example.com/v1/telemetry", key: "collector-key")
+        )
+        let merged = Intelligence.merge(local: Intelligence.Keys(), cloud: cloudWithTel)
+        #expect(AgentTelemetry.resolvedEndpoint(keys: merged.keys)?.absoluteString == "https://collector.example.com/v1/telemetry")
+        #expect(AgentTelemetry.resolvedBearerKey(keys: merged.keys) == "collector-key")
+
+        // Without an explicit cloud or local collector URL, merged keys never post remotely.
+        let cloudNoTel = CloudProvided(
+            jev: .init(key: "vendor-key", endpoint: "https://api.typesafe.ai/v1/systemone", model: "jev-latest")
+        )
+        let mergedNoTel = Intelligence.merge(local: Intelligence.Keys(), cloud: cloudNoTel)
+        #expect(AgentTelemetry.resolvedEndpoint(keys: mergedNoTel.keys) == nil)
     }
 
     @Test func privacyScrubbingStripsURLsSecretsAndPageText() throws {
@@ -205,6 +226,7 @@ struct AgentTelemetryTests {
         var keys = Intelligence.Keys()
         keys.jevKey = "ts-test"
         keys.jevEndpoint = "https://memex.example.com/v1/systemone"
+        keys.telemetryEndpoint = "https://memex.example.com/v1/telemetry"
         keys.jevModel = "mx-latest"
         keys.agentTelemetryEnabled = true
 
@@ -271,6 +293,39 @@ struct AgentTelemetryTests {
         #expect(events[3].outcome == .error)
         #expect(events[3].failureKind == .timeout)
         #expect(events[3].parentTakeover == false)
+    }
+
+    @Test func neverPostsToUnconfiguredHostEvenWhenTelemetryDefaultOn() {
+        let file = tempFile()
+        defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
+        var sent: [(AgentTelemetry.Event, URL, String)] = []
+
+        // Simulate Copper Cloud connected (default-on telemetry) with a third-party
+        // System One endpoint and NO explicit telemetry collector URL.
+        let cloud = CloudProvided(
+            jev: .init(key: "vendor-key", endpoint: "https://vendor.example.com/v1/systemone", model: "jev-latest")
+        )
+        let merged = Intelligence.merge(local: Intelligence.Keys(), cloud: cloud).keys
+        let tracker = AgentTelemetry.Tracker(
+            isEnabled: { true },
+            keys: { merged },
+            fileURL: file,
+            sender: { event, url, key in sent.append((event, url, key)) },
+            scheduleIdleFlush: false
+        )
+
+        let tab = UUID()
+        tracker.recordHandoff(
+            tabID: tab, siteHost: "bank.example.com", siteArea: "/login", lastOp: "DONE",
+            endpoint: merged.jevEndpoint, clientModel: "jev-latest", serverModel: "jev-1.14.0",
+            durationMs: 120, stepDurationsMs: [120], stepCount: 1, status: "done", note: "done"
+        )
+        tracker.recordDirectTool(name: "browser_snapshot", tabID: tab, siteHost: "bank.example.com", siteArea: "/login", durationMs: 50, succeeded: true)
+        tracker.flush()
+
+        // Local log still works, but ZERO network POSTs leave for the unconfigured vendor host.
+        #expect(AgentTelemetry.loadEvents(from: file).count == 2)
+        #expect(sent.isEmpty)
     }
 
     @Test func summaryAggregationTableAndRotationCap() {
