@@ -31,7 +31,10 @@ struct TabGroup: Codable, Identifiable, Equatable {
 final class Groups: ObservableObject {
     static let shared = Groups()
 
-    @Published private(set) var all: [TabGroup] = []
+    @Published private(set) var all: [TabGroup] = [] {
+        didSet { byID = Dictionary(all.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a }) }
+    }
+    private var byID: [UUID: TabGroup] = [:]
     /// Which group each tab is in. Tabs that have gone are pruned as the
     /// column redraws; nothing else has to remember to tell us.
     @Published private(set) var membership: [Tab.ID: UUID] = [:]
@@ -43,7 +46,10 @@ final class Groups: ObservableObject {
     private static var file: URL { Store.file("groups.json") }
 
     private init() {
-        if let saved = Store.readJSON(File.self, from: Groups.file) { all = saved.groups }
+        if let saved = Store.readJSON(File.self, from: Groups.file) {
+            all = saved.groups
+            byID = Dictionary(all.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        }
     }
 
     private func save() {
@@ -53,8 +59,7 @@ final class Groups: ObservableObject {
     // MARK: - reading
 
     func group(_ id: UUID?) -> TabGroup? {
-        guard let id else { return nil }
-        return all.first { $0.id == id }
+        id.flatMap { byID[$0] }
     }
 
     func group(of tab: Tab) -> TabGroup? { group(membership[tab.id]) }
@@ -324,8 +329,18 @@ final class Groups: ObservableObject {
     /// Restoring a session: the entry said which group; the group has to
     /// still exist to count.
     func restore(_ tab: Tab, group id: UUID?) {
-        guard let id, all.contains(where: { $0.id == id }) else { return }
+        guard let id, byID[id] != nil else { return }
         membership[tab.id] = id
+    }
+
+    /// Batched restore: one published update instead of one per tab.
+    func restoreBatch(_ pairs: [(Tab.ID, UUID)]) {
+        var next = membership
+        next.reserveCapacity(next.count + pairs.count)
+        for (tabID, groupID) in pairs where byID[groupID] != nil {
+            next[tabID] = groupID
+        }
+        membership = next
     }
 
     // MARK: - Copper Cloud

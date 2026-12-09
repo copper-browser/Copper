@@ -300,6 +300,20 @@ final class Sections: ObservableObject {
         seen[tab.id] = when.map { Date(timeIntervalSince1970: $0) } ?? Date()
     }
 
+    /// Batched restore: one published update instead of one per tab.
+    func restoreBatch(_ items: [(Tab.ID, Bool, Double?)]) {
+        let now = Date()
+        var nextSaved = Set<Tab.ID>()
+        nextSaved.reserveCapacity(items.count)
+        seen.removeAll(keepingCapacity: true)
+        seen.reserveCapacity(items.count)
+        for (id, on, when) in items {
+            if on { nextSaved.insert(id) }
+            seen[id] = when.map { Date(timeIntervalSince1970: $0) } ?? now
+        }
+        saved = nextSaved
+    }
+
     func forget(_ id: Tab.ID) {
         saved.remove(id)
         seen[id] = nil

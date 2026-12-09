@@ -181,7 +181,9 @@ final class OnePassword: ObservableObject {
         }
         if Self.installed {
             if mode != nil { state = .locked }
-            Task { await self.start() }
+            Launch.shared.whenSettled {
+                Task { await self.start() }
+            }
         }
     }
 

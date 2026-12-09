@@ -47,9 +47,8 @@ enum ShieldLists {
         var candidates: [URL] = []
         for root in roots {
             let bundle = root.appendingPathComponent(name)
-            if let inner = Bundle(url: bundle)?.resourceURL { candidates.append(inner.appendingPathComponent("shield")) }
-            candidates.append(bundle.appendingPathComponent("shield"))
             candidates.append(bundle.appendingPathComponent("Contents/Resources/shield"))
+            candidates.append(bundle.appendingPathComponent("shield"))
         }
         return candidates.first { FileManager.default.fileExists(atPath: $0.appendingPathComponent("index.json").path) }
     }()

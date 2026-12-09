@@ -62,10 +62,10 @@ enum Store {
 
     /// The jar of every space without a profile, whatever is being built.
     /// (Fork: ardia profiles — the Shared extensions' pages use it.)
-    static var sharedWebsites: WKWebsiteDataStore {
+    static let sharedWebsites: WKWebsiteDataStore = {
         guard testing, !ownContainer else { return .default() }
         return WKWebsiteDataStore(forIdentifier: probeStore(1))
-    }
+    }()
 
     /// A test copy of the app under a bundle id of its own has a WebKit
     /// container of its own too, so it can use WebKit's default store and

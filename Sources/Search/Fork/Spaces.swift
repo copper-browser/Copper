@@ -1104,9 +1104,19 @@ final class Spaces: ObservableObject {
         self.browser = browser
         SessionGuard.beginRestore()
         defer { SessionGuard.finishRestore() }
-        defer { CloudSync.shared.start(for: browser) } // Fork (cloud): sync starts once yesterday's rows are back
-        defer { FolderSync.shared.start(for: browser) } // Fork (icloud): Fork/FolderSync/
-        defer { SharedFolders.shared.start(for: browser); LiveFolders.shared.start() } // Fork (ardia folders): Fork/SharedFolders.swift, Fork/LiveFolders.swift
+        // Sync engines and parked-space icons wait for first paint instead of competing with launch.
+        defer {
+            Launch.shared.whenSettled { [weak browser] in
+                guard let browser else { return }
+                for (space, list) in Spaces.shared.rows where space != Spaces.shared.current {
+                    for tab in list where tab.icon == nil { tab.adoptIcon() }
+                }
+                CloudSync.shared.start(for: browser) // Fork (cloud): sync starts once yesterday's rows are back
+                FolderSync.shared.start(for: browser) // Fork (icloud): Fork/FolderSync/
+                SharedFolders.shared.start(for: browser) // Fork (ardia folders): Fork/SharedFolders.swift
+                LiveFolders.shared.start() // Fork/LiveFolders.swift
+            }
+        }
         if let spaces = saved.spaces, !spaces.isEmpty {
             all = spaces
             rows = Dictionary(uniqueKeysWithValues: spaces.map { ($0.id, []) })
@@ -1119,7 +1129,25 @@ final class Spaces: ObservableObject {
         var splits: [UUID: [Tab.ID]] = [:]
         var slots: [Tab.ID: SplitSlot] = [:] // Fork (ardia split): each pane's place in its split
         var activePin: Tab.ID?
-        Sections.shared.clear()
+        var activePinTab: Tab?
+        var wokenEarly = false
+        var sectionBatch: [(Tab.ID, Bool, Double?)] = []
+        var groupBatch: [(Tab.ID, UUID)] = []
+
+        // Fork (launch): start the active page's WebKit load as soon as its tab
+        // is built so WebContent/NetworkProcess boot overlaps with restoring the
+        // remaining sleeping tabs and spaces.
+        func startActive(_ tab: Tab) {
+            guard tab.pending != nil else { return }
+            if !Headless.on {
+                let view = tab.web
+                Room.park(view)
+                // A window that never came up (opened hidden, say) doesn't keep
+                // the page running out of sight.
+                Launch.shared.whenSettled { DispatchQueue.main.asyncAfter(deadline: .now() + 2) { Room.leave(view) } }
+            }
+            _ = tab.wake()
+        }
 
         // The pins. A file with a `pins` list has them there, once, in order
         // (its pinned entries in `tabs` are only the older builds' copy, and
@@ -1139,6 +1167,7 @@ final class Spaces: ObservableObject {
             : (saved.pins ?? []).map { (index: -1, entry: $0) } + Self.strayPins(saved)
         var kept: [String: Tab] = [:]
         var boards = Set<String>() // Fork (canvas-hooks): one tab per canvas, even from a file that had two
+        sectionBatch.reserveCapacity(sources.count + saved.tabs.count)
         for (i, entry) in sources {
             guard let url = URL(string: entry.url).flatMap(CanvasImport.restored) else { continue } // Fork (canvas-hooks): easels → canvases
             if let board = CanvasLinks.id(from: url), !boards.insert(board).inserted { continue }
@@ -1149,44 +1178,56 @@ final class Spaces: ObservableObject {
             // what this build wrote, and a page pinned twice on purpose
             // there comes back twice.
             if legacy, let pin = kept[key] {
-                if wasActive { activePin = pin.id }
+                if wasActive { activePin = pin.id; activePinTab = pin }
                 continue
             }
             let made = home(entry.space, else: current)
             let tab = building(for: made) { Tab(configuration: CanvasHost.configuration(for: url)) } // Fork (canvas-hooks): a pinned canvas
-            browser.prepare(tab)
             tab.restore(url: url, title: CanvasTabs.rowTitle(for: url, kept: entry.title))
+            browser.prepareLater(tab)
             tab.pin = entry.pin ?? (tab.monogram.isEmpty ? "•" : tab.monogram)
-            Sections.shared.restore(tab, saved: true, seen: entry.seen)
+            sectionBatch.append((tab.id, true, entry.seen))
             PinsAwake.restored(tab, from: entry) // Fork (covers): a big pin left asleep stays asleep
-            Groups.shared.restore(tab, group: entry.group)
+            if let g = entry.group { groupBatch.append((tab.id, g)) }
             if let token = entry.split { splits[token, default: []].append(tab.id); slots[tab.id] = entry.pane }
             pins.append(tab)
             pinHome[tab.id] = made
             kept[key] = tab
-            if wasActive { activePin = tab.id }
+            if wasActive { activePin = tab.id; activePinTab = tab }
+        }
+        if let activePinTab {
+            wokenEarly = true
+            startActive(activePinTab)
         }
 
         for (i, entry) in saved.tabs.enumerated() {
             guard entry.pin == nil, let url = URL(string: entry.url).flatMap(CanvasImport.restored) else { continue } // Fork (canvas-hooks): easels → canvases
             if let board = CanvasLinks.id(from: url), !boards.insert(board).inserted { continue }
-            let id = entry.space.flatMap { s in all.first { $0.id == s }?.id } ?? current
+            let id = entry.space.flatMap { order[$0] != nil ? $0 : nil } ?? current
             // A canvas's tab is built from its own configuration (Fork/Canvas);
             // it has to be there when the view is made, long before it wakes.
             let tab = building(for: id) { Tab(configuration: CanvasHost.configuration(for: url)) } // Fork (canvas-hooks)
-            browser.prepare(tab)
-            tab.restore(url: url, title: CanvasTabs.rowTitle(for: url, kept: entry.title)) // Fork (canvas-hooks): a canvas's name is the registry's, and it wears the mark
+            tab.restore(url: url, title: CanvasTabs.rowTitle(for: url, kept: entry.title), adoptIcon: id == current) // Fork (canvas-hooks): a canvas's name is the registry's, and it wears the mark
+            browser.prepareLater(tab)
             // No flag at all is an upstream-shaped file: everything in it is
             // something you kept, so the whole column comes back as Saved.
-            Sections.shared.restore(tab, saved: entry.saved ?? true, seen: entry.seen)
-            Groups.shared.restore(tab, group: entry.group)
+            sectionBatch.append((tab.id, entry.saved ?? true, entry.seen))
+            if let g = entry.group { groupBatch.append((tab.id, g)) }
             if let token = entry.split { splits[token, default: []].append(tab.id); slots[tab.id] = entry.pane }
             var row = restored[id] ?? ([], nil)
             row.tabs.append(tab)
             // Upstream's file has no `active` flag — its `active` index does.
-            if entry.active == true || (entry.space == nil && i == saved.active) { row.active = tab.id }
+            if entry.active == true || (entry.space == nil && i == saved.active) {
+                row.active = tab.id
+                if !wokenEarly, activePin == nil, id == current {
+                    wokenEarly = true
+                    startActive(tab)
+                }
+            }
             restored[id] = row
         }
+        Sections.shared.restoreBatch(sectionBatch)
+        Groups.shared.restoreBatch(groupBatch)
         // A folder's tabs come back side by side (Folders.gathered), so a row
         // that came apart on disk is whole again and draws each folder once.
         for space in all { rows[space.id] = Folders.gathered(restored[space.id]?.tabs ?? []) { Groups.shared.group(of: $0)?.name } }
@@ -1199,12 +1240,14 @@ final class Spaces: ObservableObject {
         Split.shared.restore(splits, slots: slots)
         let mine = projection(current)
         setProjection(mine, in: browser)
-        Recent.shared.rebuild(from: browser.tabs)
         Sections.shared.begin(in: browser) // Fork: the archive sweep, at launch and every half hour
         // A file with per-space pins is written again in the new shape now,
         // rather than at the first change, so the merge happens once.
         if legacy, !sources.isEmpty { keep() }
-        guard let first = mine.first else { return }
+        guard let first = mine.first else {
+            Recent.shared.rebuild(from: browser.tabs)
+            return
+        }
         // With no tab marked (the window was on a blank, which is not kept),
         // a tab of its own space before a pin: the pins are every window's,
         // and a window reopening on one of them would only have it taken.
@@ -1213,17 +1256,7 @@ final class Spaces: ObservableObject {
         browser.activeID = active.id
         Recent.shared.rebuild(from: browser.tabs)
         Sections.shared.note(active.id)
-        // Fork (launch): the page starts now, in the room, rather than once
-        // the window is up and the stage has taken it (~170 ms later); the
-        // stage takes it from the room as it would from anywhere.
-        if active.pending != nil, !Headless.on {
-            let view = active.web
-            Room.park(view)
-            // A window that never came up (opened hidden, say) doesn't keep
-            // the page running out of sight.
-            Launch.shared.whenSettled { DispatchQueue.main.asyncAfter(deadline: .now() + 2) { Room.leave(view) } }
-        }
-        _ = active.wake()
+        startActive(active)
         Split.shared.resume(in: browser)
     }
 }

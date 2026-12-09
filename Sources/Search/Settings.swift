@@ -556,7 +556,7 @@ struct SettingsPanel: View {
                     Text(Fork.name)
                         .font(.system(size: 17, weight: .semibold))
                         .foregroundStyle(Palette.ink)
-                    Text(verbatim: "Version \(Updater.version) (\(Updater.build)) · by Collin and Felipe") // Fork (settings-plain): icon, name, version
+                    Text(verbatim: "Version \(Fork.version) (\(Fork.build)) · by Collin and Felipe") // Fork (settings-plain): icon, name, version
                         .font(.system(size: 12.5))
                         .foregroundStyle(SettingsInk.detail)
                         .textSelection(.enabled)

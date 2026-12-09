@@ -13,10 +13,6 @@ enum Fork {
     /// Every other ./build.sh build: its own TCC records, defaults domain,
     /// WebKit container and keychain identity, and always a test world.
     static let devBundle = "com.collinrijock.copper.dev"
-    /// Upstream's updater (Updater.swift) stays off: Copper has its own feed
-    /// and signing identity (Fork/Updates.swift, Fork/Signing.swift).
-    static let updates = false
-
     /// Copper owns the unentitled authenticator. Migrate the old upstream
     /// default once, without overriding a person's later Settings choice.
     @MainActor static func migratePasskeysPreference() {
@@ -25,9 +21,14 @@ enum Fork {
         Store.settings.set(true, forKey: "passkeys")
         Store.settings.set(true, forKey: "passkeys.copper")
     }
+
     /// What the MCP server and the model clients say they are.
     static var version: String {
         (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "dev"
+    }
+
+    static var build: Int {
+        Int(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "") ?? 0
     }
 
     /// A group name from a host: `docs.github.com` → `Github`. For "New

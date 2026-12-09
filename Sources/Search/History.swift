@@ -81,7 +81,15 @@ final class History: ObservableObject {
     private var saveWhenLoaded = false
     private var forgotten = false
 
-    init() { load() }
+    private var loading = false
+
+    init(deferLoad: Bool = false) {
+        if deferLoad {
+            Launch.shared.whenSettled { [weak self] in self?.load() }
+        } else {
+            load()
+        }
+    }
 
     /// Fork (ardia profiles): whether a window of `viewer` (nil: Shared)
     /// lists a place the `profiles` went to (nil: Shared, everyone's).
@@ -247,6 +255,18 @@ final class History: ObservableObject {
     func recent(_ limit: Int) -> [Trace] {
         let viewer = Profiles.current // Fork (ardia profiles)
         if let lately, lately.generation == generation, lately.limit == limit, lately.viewer == viewer { return lately.traces }
+        let kept = History.topRecent(from: visits, limit: limit, viewer: viewer)
+        lately = (generation, limit, viewer, kept)
+        return kept
+    }
+
+    /// `recent`'s order: newest first, the key settling a tie (`fold` keeps the same).
+    private nonisolated static func above(_ last: Date, _ key: String, _ trace: Trace) -> Bool {
+        last != trace.last ? last > trace.last : key < trace.key
+    }
+
+    /// Top `limit` recent traces for `viewer`; callable off the main thread.
+    private nonisolated static func topRecent(from visits: [String: Visit], limit: Int, viewer: String?) -> [Trace] {
         var kept: [Trace] = []
         for visit in visits.values where !(visit.title.isEmpty && !visit.key.contains("/")) && visit.seen(by: viewer) {
             if kept.count == limit, let oldest = kept.last, !History.above(visit.last, visit.key, oldest) { continue }
@@ -255,13 +275,7 @@ final class History: ObservableObject {
             kept.insert(trace, at: kept.firstIndex { History.above(trace.last, trace.key, $0) } ?? kept.endIndex)
             if kept.count > limit { kept.removeLast() }
         }
-        lately = (generation, limit, viewer, kept)
         return kept
-    }
-
-    /// `recent`'s order: newest first, the key settling a tie (`fold` keeps the same).
-    private static func above(_ last: Date, _ key: String, _ trace: Trace) -> Bool {
-        last != trace.last ? last > trace.last : key < trace.key
     }
 
     /// Fork (perf): places just visited or retitled, put into `recent`'s
@@ -451,30 +465,45 @@ final class History: ObservableObject {
     private static var folder: URL { Store.folder }
     private static var file: URL { Store.file("history.json") }
 
-    private func load() {
+    func load() {
+        guard !loading && !loaded else { return }
+        loading = true
         let file = History.file
-        DispatchQueue.global(qos: .userInitiated).async {
+        DispatchQueue.global(qos: .utility).async {
             let data = try? Data(contentsOf: file)
             let list = data.flatMap { try? JSONDecoder().decode([Visit].self, from: $0) }
+            // Fork (perf): index history and precompute the History menu's top 8
+            // off the main thread so a 20k–50k file does not stall launch.
+            let map = list.map { Dictionary($0.map { ($0.key, $0) }, uniquingKeysWith: { a, _ in a }) }
+            let top = map.map { History.topRecent(from: $0, limit: 8, viewer: nil) }
             DispatchQueue.main.async {
-                MainActor.assumeIsolated { self.took(list, unreadable: data != nil && list == nil) }
+                MainActor.assumeIsolated { self.took(map, top: top, unreadable: data != nil && map == nil) }
             }
         }
     }
 
     /// The file's visits, under whatever was recorded while it was read:
     /// a place visited meanwhile keeps the file's count on top of its own.
-    private func took(_ list: [Visit]?, unreadable: Bool) {
+    private func took(_ file: [String: Visit]?, top: [Trace]?, unreadable: Bool) {
         loaded = true
         if unreadable { Store.quarantine(History.file) }
-        if let list, !forgotten {
-            let file = Dictionary(list.map { ($0.key, $0) }, uniquingKeysWith: { a, _ in a })
-            visits = file.merging(visits) { old, new in
-                var visit = new
-                visit.count += old.count
-                if visit.title.isEmpty { visit.title = old.title }
-                if old.profiles == nil { visit.profiles = nil } else { old.profiles?.forEach { visit.widen($0) } }
-                return visit
+        if var file, !forgotten {
+            if visits.isEmpty {
+                visits = file
+                if let top { lately = (generation, 8, nil, top) }
+            } else {
+                for (key, new) in visits {
+                    if let old = file[key] {
+                        var visit = new
+                        visit.count += old.count
+                        if visit.title.isEmpty { visit.title = old.title }
+                        if old.profiles == nil { visit.profiles = nil } else { old.profiles?.forEach { visit.widen($0) } }
+                        file[key] = visit
+                    } else {
+                        file[key] = new
+                    }
+                }
+                visits = file
             }
         }
         if saveWhenLoaded {

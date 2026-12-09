@@ -505,17 +505,11 @@ final class Shortcuts: ObservableObject {
 
 extension View {
     /// Fork (ardia-shortcuts): the command's key from the table, or none.
-    func shortcut(_ command: MenuCommand) -> some View { modifier(ShortcutKey(command: command)) }
-}
-
-/// Each item watches the table itself, so a new key reaches its menu item
-/// whether or not the menu around it is drawn again.
-private struct ShortcutKey: ViewModifier {
-    let command: MenuCommand
-    @ObservedObject var keys = Shortcuts.shared
-
-    func body(content: Content) -> some View {
-        content.keyboardShortcut(keys.table.combo(command)?.keyboardShortcut)
+    /// Observed at `AppCommands`/`ForkCommands` rather than per item (70+
+    /// menu rows no longer each allocate an `@ObservedObject` modifier).
+    @MainActor
+    func shortcut(_ command: MenuCommand) -> some View {
+        keyboardShortcut(Shortcuts.shared.table.combo(command)?.keyboardShortcut)
     }
 }
 
