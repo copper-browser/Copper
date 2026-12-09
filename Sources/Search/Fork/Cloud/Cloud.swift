@@ -272,14 +272,7 @@ final class Cloud: ObservableObject {
         saved.deviceName = deviceName
         saved.link = link
         saved.account = account
-        guard let data = try? JSONEncoder().encode(saved) else { return }
-        let file = Cloud.file
-        let folder = file.deletingLastPathComponent()
-        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let temporary = folder.appendingPathComponent(".cloud.\(UUID().uuidString).tmp")
-        guard FileManager.default.createFile(atPath: temporary.path, contents: data, attributes: [.posixPermissions: 0o600]) else { return }
-        if rename(temporary.path, file.path) != 0 { try? FileManager.default.removeItem(at: temporary) }
-        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+        Store.writeJSON(saved, to: Cloud.file, mode: 0o600)
     }
 
 

@@ -58,7 +58,9 @@ final class CloudSocket {
             }
         }
         DispatchQueue.main.async { [weak self] in
-            self?.pinger = Timer.scheduledTimer(withTimeInterval: 20, repeats: true) { [weak self] _ in self?.ping() }
+            let t = Timer.scheduledTimer(withTimeInterval: 20, repeats: true) { [weak self] _ in self?.ping() }
+            t.tolerance = 4
+            self?.pinger = t
         }
     }
 

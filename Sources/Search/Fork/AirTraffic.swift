@@ -66,19 +66,11 @@ final class AirTraffic: ObservableObject {
     private static var file: URL { Store.file("air-traffic.json") }
 
     private init() {
-        guard let data = try? Data(contentsOf: Self.file) else { book = Book(); return }
-        if let read = try? JSONDecoder().decode(Book.self, from: data) {
-            book = read
-        } else {
-            Store.quarantine(Self.file)
-            book = Book()
-        }
+        book = Store.readJSON(Book.self, from: Self.file, quarantine: true) ?? Book()
     }
 
     private func save() {
-        guard let data = try? JSONEncoder().encode(book) else { return }
-        try? FileManager.default.createDirectory(at: Store.folder, withIntermediateDirectories: true)
-        try? data.write(to: Self.file, options: .atomic)
+        Store.writeJSON(book, to: Self.file)
     }
 
     /// Rules from elsewhere (Arc's, on a move in), after the ones already

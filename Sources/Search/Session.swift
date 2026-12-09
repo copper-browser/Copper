@@ -39,15 +39,7 @@ enum Session {
     private static var file: URL { Store.file("session.json") }
 
     static func read() -> Shape {
-        guard let data = try? Data(contentsOf: file) else { return Shape(tabs: [], active: 0) }
-        guard let shape = try? JSONDecoder().decode(Shape.self, from: data) else {
-            // A file that's there but won't decode is not the same as no
-            // file: something wrote it, and overwriting it on the next save
-            // without a trace is how yesterday's tabs actually disappear.
-            Store.quarantine(file)
-            return Shape(tabs: [], active: 0)
-        }
-        return shape
+        Store.readJSON(Shape.self, from: file, quarantine: true) ?? Shape(tabs: [], active: 0)
     }
 
     /// `now` writes on the calling thread. Quitting doesn't wait for a
@@ -55,14 +47,10 @@ enum Session {
     /// session that may never reach the disk.
     static func write(now: Bool = false, _ shape: Shape) {
         let file = Session.file
-        let put = {
+        let put: @Sendable () -> Void = {
             guard let data = try? JSONEncoder().encode(shape) else { return }
             _ = SessionGuard.write(data, tabCount: shape.tabCount, file: file)
         }
-        if now {
-            put()
-        } else {
-            DispatchQueue.global(qos: .utility).async(execute: put)
-        }
+        if now { Store.writer.sync(execute: put) } else { Store.writer.async(execute: put) }
     }
 }

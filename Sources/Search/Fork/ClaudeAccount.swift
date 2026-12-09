@@ -80,13 +80,7 @@ final class ClaudeAccount: ObservableObject {
     private static var file: URL { Store.file("claude.json") }
 
     init() {
-        let file = Self.file
-        guard let data = try? Data(contentsOf: file) else { return }
-        do {
-            credential = try JSONDecoder().decode(Credential.self, from: data)
-        } catch {
-            Store.quarantine(file)
-        }
+        credential = Store.readJSON(Credential.self, from: Self.file, quarantine: true)
     }
 
     var signedIn: Bool { credential != nil }
@@ -515,11 +509,8 @@ final class ClaudeAccount: ObservableObject {
     }
 
     private func save() {
-        guard let credential, let data = try? JSONEncoder().encode(credential) else { return }
-        let file = Self.file
-        try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try? data.write(to: file, options: .atomic)
-        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+        guard let credential else { return }
+        Store.writeJSON(credential, to: Self.file, mode: 0o600)
     }
 
     /// A failed or timed-out flow keeps its verifier and redirect address:

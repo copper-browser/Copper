@@ -13,10 +13,108 @@ import Testing
 
 @Suite("Cloud single sign-on")
 struct CloudSSOTests {
-    @Test(arguments: CloudSSO.selfTest().map(\.0))
-    func selfCheck(_ name: String) {
-        let ok = CloudSSO.selfTest().first { $0.0 == name }?.1
-        #expect(ok == true, "\(name)")
+    @Test func ssoPureChecks() {
+        let fp = String(repeating: "ab", count: 32)
+        if case .sso(let code)? = Cloud.parseCode("copper-cloud://100.57.251.123:443/#sso=google&fp=\(fp)") {
+            #expect(code.url.absoluteString == "https://100.57.251.123:443" && code.provider == "google" && code.fingerprint == fp)
+            #expect(Cloud.parseCode(code.link) == .sso(code))
+        } else { Issue.record("sso: join link with fp") }
+        if case .sso(let code)? = Cloud.parseCode(" copper-cloud://copper.dev.exowatt.com/#sso=google\n") {
+            #expect(code.url.absoluteString == "https://copper.dev.exowatt.com" && code.fingerprint == nil)
+        } else { Issue.record("sso: ACME join link, no fp") }
+        if case .sso(let code)? = Cloud.parseCode("copper-cloud://h:1/#sso=Google&fp=" + Array(repeating: "AB", count: 32).joined(separator: ":")) {
+            #expect(code.fingerprint == fp && code.provider == "Google")
+        } else { Issue.record("sso: colon fp") }
+        if case .sso(let code)? = Cloud.parseCode("http://127.0.0.1:8443/#sso=google") {
+            #expect(code.url.scheme == "http" && code.fingerprint == nil)
+        } else { Issue.record("sso: loopback http") }
+        #expect(Cloud.parseCode("copper-cloud://h:1/#sso=google&fp=12") == nil)
+        #expect(Cloud.parseCode("http://evil.example.com/#sso=google") == nil)
+        #expect(Cloud.parseCode("copper-cloud://h:1/#sso=../admin") == nil
+            && Cloud.parseCode("copper-cloud://h:1/#sso=a%2Fb") == nil && Cloud.parseCode("copper-cloud://h:1/#sso=") == nil)
+        #expect(Cloud.parseLinkCode("copper-cloud://h:1/#sso=google") == nil)
+        if case .link? = Cloud.parseCode("copper-cloud://h:1/#k=key&sso=google") {} else { Issue.record("sso: key wins") }
+
+        let body = Data("""
+        {"enabled": true, "password_signin": false,
+         "providers": [{"id": "google", "kind": "google", "name": "Google",
+           "client_id": "123-abc.apps.googleusercontent.com",
+           "authorization_endpoint": "https://accounts.google.com/o/oauth2/v2/auth",
+           "scopes": ["openid", "email", "profile"], "domains": ["exowatt.com"], "hd": "exowatt.com"}]}
+        """.utf8)
+        let found = try? JSONDecoder().decode(Cloud.SSODiscovery.self, from: body)
+        #expect(found?.enabled == true && found?.passwordSignin == false && found?.usable.first?.clientId == "123-abc.apps.googleusercontent.com"
+            && found?.usable.first?.hd == "exowatt.com" && found?.usable.first?.domains == ["exowatt.com"])
+        let off = try? JSONDecoder().decode(Cloud.SSODiscovery.self, from: Data(#"{"enabled": false, "password_signin": true, "providers": []}"#.utf8))
+        #expect(off?.usable.isEmpty == true && off?.passwordSignin == true)
+        let disabledButListed = Cloud.SSODiscovery(enabled: false, providers: found?.providers ?? [])
+        #expect(disabledButListed.usable.isEmpty)
+        let bare = try? JSONDecoder().decode(Cloud.SSODiscovery.self, from: Data(#"{"enabled": true, "providers": [{"id": "okta", "client_id": "c", "authorization_endpoint": "https://o.example.com/authorize"}]}"#.utf8))
+        #expect(bare?.usable.first?.name == "Okta" && bare?.usable.first?.kind == "oidc" && bare?.passwordSignin == true)
+
+        if let found {
+            #expect((try? CloudSSO.pick(found, id: "google", host: "h"))?.id == "google")
+            #expect((try? CloudSSO.pick(found, id: nil, host: "h"))?.id == "google")
+            #expect((try? CloudSSO.pick(found, id: "okta", host: "h")) == nil)
+        }
+        #expect((try? CloudSSO.pick(.none, id: nil, host: "h")) == nil)
+
+        let provider = Cloud.SSODiscovery.Provider(id: "google", name: "Google", clientId: "123-abc.apps.googleusercontent.com",
+                                                   authorizationEndpoint: "https://accounts.google.com/o/oauth2/v2/auth",
+                                                   domains: ["exowatt.com"], hd: "exowatt.com")
+        let redirect = CloudSSO.redirect(port: 53682)
+        let url = CloudSSO.authorizeURL(provider, redirect: redirect, state: "st-1", challenge: "ch_1")
+        let items = url.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false)?.queryItems } ?? []
+        func item(_ name: String) -> String? { items.first { $0.name == name }?.value }
+        #expect(url?.host() == "accounts.google.com" && url?.path() == "/o/oauth2/v2/auth" && url?.scheme == "https")
+        #expect(item("client_id") == provider.clientId && item("response_type") == "code"
+            && item("scope") == "openid email profile" && item("redirect_uri") == "http://127.0.0.1:53682/" && item("state") == "st-1"
+            && item("code_challenge") == "ch_1" && item("code_challenge_method") == "S256" && item("prompt") == "select_account" && item("hd") == "exowatt.com")
+        #expect(url?.absoluteString.contains("redirect_uri=http%3A%2F%2F127.0.0.1%3A53682%2F") == true
+            && url?.absoluteString.contains("scope=openid%20email%20profile") == true)
+        var noHD = provider; noHD.hd = nil
+        #expect(CloudSSO.authorizeURL(noHD, redirect: redirect, state: "s", challenge: "c")?.absoluteString.contains("hd=") == false)
+        var kept = provider; kept.authorizationEndpoint = "https://login.example.com/authorize?tenant=t1&prompt=none"
+        let keptItems = CloudSSO.authorizeURL(kept, redirect: redirect, state: "s", challenge: "c").flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false)?.queryItems } ?? []
+        #expect(keptItems.contains { $0.name == "tenant" && $0.value == "t1" } && keptItems.filter { $0.name == "prompt" }.map(\.value) == ["select_account"])
+        var plain = provider; plain.authorizationEndpoint = "http://accounts.example.com/auth"
+        #expect(CloudSSO.authorizeURL(plain, redirect: redirect, state: "s", challenge: "c") == nil)
+        plain.authorizationEndpoint = "http://127.0.0.1:9/authorize"
+        #expect(CloudSSO.authorizeURL(plain, redirect: redirect, state: "s", challenge: "c") != nil)
+
+        #expect(CloudSSO.challenge("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk") == "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM")
+        let v = CloudSSO.verifier()
+        #expect(v.count == 43 && v.allSatisfy { $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" } && v != CloudSSO.verifier())
+
+        #expect(CloudLoopback.parse("/?code=4%2F0Ab&state=st-1&scope=email", state: "st-1") == .arrival(.code("4/0Ab")))
+        #expect(CloudLoopback.parse("/?error=access_denied&state=st-1", state: "st-1") == .arrival(.refused("access_denied", nil)))
+        #expect(CloudLoopback.parse("/?code=x&state=other", state: "st-1") == .wrongState && CloudLoopback.parse("/?code=x", state: "st-1") == .wrongState)
+        #expect(CloudLoopback.parse("/favicon.ico", state: "st-1") == .other && CloudLoopback.parse("/", state: "st-1") == .other && CloudLoopback.parse("/x?code=1&state=st-1", state: "st-1") == .other)
+        #expect(String(decoding: CloudLoopback.page(ok: false, heading: "<b>", line: "a&b").body, as: UTF8.self).contains("&lt;b&gt;"))
+
+        #expect(Cloud.ssoFailure(Cloud.Failure(status: 403, code: "sso_domain", message: "only exowatt.com"), provider: provider).message == "Use your @exowatt.com account")
+        var two = provider; two.domains = ["a.com", "b.com", "c.com"]
+        #expect(CloudSSO.domainHint(two.domains) == "Use your @a.com, @b.com or @c.com account" && CloudSSO.domainHint(["a.com", "b.com"]) == "Use your @a.com or @b.com account")
+        var noDom = provider; noDom.domains = []
+        #expect(Cloud.ssoFailure(Cloud.Failure(status: 403, code: "sso_domain", message: "Use your work account"), provider: noDom).message == "Use your work account")
+        #expect(Cloud.ssoFailure(Cloud.Failure(status: 404, code: "sso_disabled", message: ""), provider: provider).message.contains("turned off")
+            && Cloud.ssoFailure(Cloud.Failure(status: 403, code: "sso_no_account", message: ""), provider: provider).message.contains("admin")
+            && Cloud.ssoFailure(Cloud.Failure(status: 401, code: "sso_failed", message: ""), provider: provider).message.hasPrefix("Google"))
+        #expect(CloudSSO.refusal("access_denied", nil, provider: "Google").contains("cancelled"))
+        #expect(CloudLoopback.same("abc", "abc") && !CloudLoopback.same("abc", "abd") && !CloudLoopback.same("abc", "ab"))
+        #expect(CloudSSO.sameInstance(URL(string: "https://h:443")!, URL(string: "https://H")!) && !CloudSSO.sameInstance(URL(string: "https://h:8443")!, URL(string: "https://h")!))
+
+        let fp2 = String(repeating: "cd", count: 32)
+        let link = "copper-cloud://100.57.251.123:443/#sso=google&fp=\(fp2)"
+        let encoded = link.addingPercentEncoding(withAllowedCharacters: CharacterSet.alphanumerics) ?? link
+        func joinCode(_ text: String) -> String? { URL(string: text).flatMap(CloudJoin.code(in:)) }
+        #expect(joinCode("copper://cloud/join?code=\(encoded)") == link)
+        #expect(joinCode("copper://cloud/join?code=copper-cloud://100.57.251.123:443/#sso=google&fp=\(fp2)") == link)
+        #expect(joinCode("copper://cloud/join?code=copper-cloud://100.57.251.123:443/%23sso=google&fp=\(fp2)") == link)
+        #expect(joinCode("copper://cloud/join?from=start&code=\(encoded)") == link)
+        #expect(joinCode("copper://cloud/join?code=copper-cloud%3A%2F%2Fcopper.dev.exowatt.com%2F%23sso%3Dgoogle") == "copper-cloud://copper.dev.exowatt.com/#sso=google")
+        #expect(joinCode("copper://canvas/join/tok?cloud=x") == nil && joinCode("copper://cloud/other?code=x") == nil)
+        #expect(joinCode("copper://cloud/join") == nil)
     }
 
     @Test func joinLinkFromCopperURL() throws {

@@ -123,20 +123,16 @@ enum CloudHistory {
         var visited_at: String
     }
 
-    /// Writes entries, one for a whole push: an ISO 8601 formatter costs far
-    /// more to make than to use (making one per visit held the main thread
-    /// four seconds for a 20,000-place first push).
+    /// Writes entries, reusing one JSONEncoder across a whole push.
     final class Writer {
         private let encoder = JSONEncoder()
-        private let stamps = ISO8601DateFormatter()
 
         init() {
             encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
-            stamps.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         }
 
         /// As `CloudSync.stamp`.
-        func stamp(_ at: Double) -> String { stamps.string(from: Date(timeIntervalSince1970: at)) }
+        func stamp(_ at: Double) -> String { CloudSync.stamp(Date(timeIntervalSince1970: at)) }
 
         func encode(_ entry: Entry) -> Data? { try? encoder.encode(entry) }
     }

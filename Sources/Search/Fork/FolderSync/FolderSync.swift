@@ -235,11 +235,7 @@ extension FolderSync {
         let file = Self.stateFile
         Self.io.async {
             guard let data = try? JSONEncoder().encode(copy) else { return }
-            try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-            let temporary = file.appendingPathExtension("tmp")
-            FileManager.default.createFile(atPath: temporary.path, contents: nil, attributes: [.posixPermissions: 0o600])
-            guard (try? data.write(to: temporary)) != nil else { return }
-            Darwin.rename(temporary.path, file.path)
+            Store.writeAtomically(data, to: file, mode: 0o600)
         }
     }
 
@@ -270,14 +266,14 @@ extension FolderSync {
         if #available(macOS 15.4, *) {
             Extensions.shared.$installed.dropFirst().sink { [weak self] _ in self?.changed(.extensions) }.store(in: &bag)
         }
-        watchData()
         guard on else { return }
         resume(after: 3) // a moment after launch, not during it
     }
 
     /// The data folder, for the session's and history's writes (when tabs,
-    /// pins, spaces or visits moved): only modification times are read.
+    /// pins, spaces or visits moved): only watched while sync is on.
     private func watchData() {
+        guard dataWatcher == nil else { return }
         let fd = Darwin.open(Store.folder.path, O_EVTONLY)
         guard fd >= 0 else { return }
         let source = DispatchSource.makeFileSystemObjectSource(fileDescriptor: fd, eventMask: [.write, .rename, .extend], queue: .main)
@@ -341,11 +337,14 @@ extension FolderSync {
             status = .failed("Not syncing — enter your recovery phrase")
             return
         }
+        watchData()
         watchFolder()
         ticker?.invalidate()
-        ticker = Timer.scheduledTimer(withTimeInterval: 20, repeats: true) { _ in
+        let t = Timer.scheduledTimer(withTimeInterval: 20, repeats: true) { _ in
             MainActor.assumeIsolated { FolderSync.shared.schedule(0) }
         }
+        t.tolerance = 5
+        ticker = t
         schedule(delay)
     }
 
@@ -353,6 +352,8 @@ extension FolderSync {
         ticker?.invalidate()
         ticker = nil
         timer?.cancel()
+        dataWatcher?.cancel()
+        dataWatcher = nil
         folderWatcher?.cancel()
         folderWatcher = nil
     }

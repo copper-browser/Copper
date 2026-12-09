@@ -54,21 +54,10 @@ final class Loot: ObservableObject {
     private static var file: URL { Store.file("downloads.json") }
 
     private func load() {
-        guard let data = try? Data(contentsOf: Loot.file),
-              let list = try? JSONDecoder().decode([Keep].self, from: data)
-        else { return }
-        kept = list
+        kept = Store.readJSON([Keep].self, from: Loot.file) ?? []
     }
 
     private func save() {
-        let snapshot = kept
-        let file = Loot.file
-        DispatchQueue.global(qos: .utility).async {
-            guard let data = try? JSONEncoder().encode(snapshot) else { return }
-            try? FileManager.default.createDirectory(
-                at: file.deletingLastPathComponent(), withIntermediateDirectories: true
-            )
-            try? data.write(to: file, options: .atomic)
-        }
+        Store.writeJSON(kept, to: Loot.file)
     }
 }

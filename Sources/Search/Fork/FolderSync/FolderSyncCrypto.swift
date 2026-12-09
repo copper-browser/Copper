@@ -107,58 +107,20 @@ struct SyncKeys {
 // MARK: - where the phrase is kept on this Mac
 
 /// The phrase's entropy, in the login keychain (`Copper Sync Key`, this
-/// device only, never iCloud Keychain). A test world keeps it in a 0600 file
-/// in its own folder instead, so no keychain prompt ever reaches a probe.
+/// device only, never iCloud Keychain). Delegates to `FolderSecrets`.
 enum SyncKeyStore {
     static let service = "Copper Sync Key"
     static let account = "folder-sync"
 
-    static var testFile: URL { Store.file("folder-sync.key") }
-
     static func save(_ entropy: Data) -> Bool {
-        if Store.testing {
-            let file = testFile
-            try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-            FileManager.default.createFile(atPath: file.path, contents: nil, attributes: [.posixPermissions: 0o600])
-            do { try entropy.base64EncodedData().write(to: file) } catch { return false }
-            try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
-            return true
-        }
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: account,
-        ]
-        // Fork (exowatt signing): update, else add; not synchronizable: never iCloud Keychain.
-        return CopperKeychain.save(query, [kSecValueData as String: entropy], adding: [kSecAttrLabel as String: service])
+        FolderSecrets.save(entropy, service: service, account: account)
     }
 
     static func load() -> Data? {
-        if Store.testing {
-            return (try? Data(contentsOf: testFile)).flatMap { Data(base64Encoded: $0) }.flatMap { $0.count == 32 ? $0 : nil }
-        }
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: account,
-            kSecReturnData as String: true,
-            kSecMatchLimit as String: kSecMatchLimitOne,
-        ]
-        var out: CFTypeRef?
-        guard CopperKeychain.copyMatching(query, &out) == errSecSuccess, let data = out as? Data, data.count == 32 else { return nil } // Fork (exowatt signing)
-        return data
+        FolderSecrets.load(service: service, account: account).flatMap { $0.count == 32 ? $0 : nil }
     }
 
     static func forget() {
-        if Store.testing {
-            try? FileManager.default.removeItem(at: testFile)
-            return
-        }
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: account,
-        ]
-        CopperKeychain.delete(query) // Fork (exowatt signing)
+        FolderSecrets.forget(service: service, account: account)
     }
 }

@@ -43,17 +43,11 @@ final class Groups: ObservableObject {
     private static var file: URL { Store.file("groups.json") }
 
     private init() {
-        if let data = try? Data(contentsOf: Groups.file),
-           let saved = try? JSONDecoder().decode(File.self, from: data) {
-            all = saved.groups
-        }
+        if let saved = Store.readJSON(File.self, from: Groups.file) { all = saved.groups }
     }
 
     private func save() {
-        let file = Groups.file
-        guard let data = try? JSONEncoder().encode(File(groups: all)) else { return }
-        try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try? data.write(to: file, options: .atomic)
+        Store.writeJSON(File(groups: all), to: Groups.file)
     }
 
     // MARK: - reading
