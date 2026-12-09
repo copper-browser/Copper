@@ -83,6 +83,13 @@ struct AgentTelemetryTests {
             clientModel: "jev-turbo",
             serverModel: "jev-turbo"
         ) == .jevTurbo)
+        // If a primary custom endpoint failed over to a standard System One model,
+        // serverModel determines the mode so fallback runs aren't misattributed.
+        #expect(AgentTelemetry.classifyMode(
+            endpoint: "https://memex.example.com/v1/systemone",
+            clientModel: "mx-latest",
+            serverModel: "jev-1.14.0"
+        ) == .jevTurbo)
 
         var keys = Intelligence.Keys()
         keys.jevEndpoint = "https://memex.example.com/v1/systemone"

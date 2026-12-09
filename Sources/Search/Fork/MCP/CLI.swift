@@ -985,7 +985,7 @@ enum CLI {
         case "status", "reload", "sources", "refresh":
             guard args.isEmpty else { error("intelligence \(op) takes no arguments"); return 2 }
         case "set":
-            let flags = ["--jev": "jevKey", "--router-key": "routerKey", "--router-url": "routerURL",
+            let flags = ["--jev": "jevKey", "--jev-endpoint": "jevEndpoint", "--router-key": "routerKey", "--router-url": "routerURL",
                          "--router-model": "routerModel", "--text-model": "textModel",
                          "--jev-model": "jevModel", "--jev-vision": "jevVision", "--jev-fast": "jevFast",
                          "--agent-telemetry": "agentTelemetryEnabled", "--telemetry-endpoint": "telemetryEndpoint",
@@ -1005,7 +1005,7 @@ enum CLI {
                 i += 1
             }
             guard params.count > 1 else {
-                error("intelligence set needs at least one of --lane, --model, --haiku-model, --sonnet-model, --opus-model, --jev, --jev-model, --jev-vision, --jev-fast, --agent-telemetry, --telemetry-endpoint, --router-key, --router-url, --router-model, --text-model")
+                error("intelligence set needs at least one of --lane, --model, --haiku-model, --sonnet-model, --opus-model, --jev, --jev-endpoint, --jev-model, --jev-vision, --jev-fast, --agent-telemetry, --telemetry-endpoint, --router-key, --router-url, --router-model, --text-model")
                 return 2
             }
         default:
@@ -1051,7 +1051,7 @@ enum CLI {
       refresh                    ask the linked Copper Cloud for its keys again now
       set [--lane key|claude] [--model haiku|sonnet|opus]
           [--haiku-model M] [--sonnet-model M] [--opus-model M]
-          [--jev KEY] [--jev-model M] [--jev-vision auto|off|screenshot|marks|box] [--jev-fast on|off]
+          [--jev KEY] [--jev-endpoint URL] [--jev-model M] [--jev-vision auto|off|screenshot|marks|box] [--jev-fast on|off]
           [--agent-telemetry on|off] [--telemetry-endpoint URL]
           [--router-key KEY] [--router-url URL] [--router-model M] [--text-model M]
                                  write into intelligence.json (0600) through the running app;

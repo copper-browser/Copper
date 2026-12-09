@@ -54,6 +54,12 @@ final class Intelligence: ObservableObject {
         var jevKey = ""
         var jevModel = "jev-latest"
         var jevEndpoint = "https://api.typesafe.ai/v1/systemone"
+        /// Optional backup System One key/endpoint/model (from Copper Cloud or
+        /// local config) used automatically if the primary endpoint is
+        /// unreachable or fails.
+        var jevFallbackKey = ""
+        var jevFallbackModel = "jev-latest"
+        var jevFallbackEndpoint = "https://api.typesafe.ai/v1/systemone"
         var routerKey = ""
         /// Fork (settings-plain): empty until someone says where their
         /// gateway is — it showed Exowatt's internal one to everybody.
@@ -91,6 +97,22 @@ final class Intelligence: ObservableObject {
 
         init() {}
 
+        /// A backup System One key/endpoint/model (from cloud or local config)
+        /// that differs from the primary endpoint, used if the primary fails.
+        var fallbackJevKeys: Keys? {
+            let key = jevFallbackKey.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !key.isEmpty else { return nil }
+            let primary = jevEndpoint.trimmingCharacters(in: .whitespacesAndNewlines).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            let backup = jevFallbackEndpoint.trimmingCharacters(in: .whitespacesAndNewlines).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            guard !backup.isEmpty, (backup != primary || key != jevKey) else { return nil }
+            var copy = self
+            copy.jevKey = key
+            copy.jevEndpoint = jevFallbackEndpoint
+            copy.jevModel = jevFallbackModel
+            copy.jevFallbackKey = ""
+            return copy
+        }
+
         // Lenient: a field added later must never make an older
         // intelligence.json unreadable — that would drop the keys.
         init(from decoder: Decoder) throws {
@@ -99,6 +121,9 @@ final class Intelligence: ObservableObject {
             jevKey = try c.decodeIfPresent(String.self, forKey: .jevKey) ?? fresh.jevKey
             jevModel = try c.decodeIfPresent(String.self, forKey: .jevModel) ?? fresh.jevModel
             jevEndpoint = try c.decodeIfPresent(String.self, forKey: .jevEndpoint) ?? fresh.jevEndpoint
+            jevFallbackKey = try c.decodeIfPresent(String.self, forKey: .jevFallbackKey) ?? fresh.jevFallbackKey
+            jevFallbackModel = try c.decodeIfPresent(String.self, forKey: .jevFallbackModel) ?? fresh.jevFallbackModel
+            jevFallbackEndpoint = try c.decodeIfPresent(String.self, forKey: .jevFallbackEndpoint) ?? fresh.jevFallbackEndpoint
             routerKey = try c.decodeIfPresent(String.self, forKey: .routerKey) ?? fresh.routerKey
             routerURL = try c.decodeIfPresent(String.self, forKey: .routerURL)
                 ?? (routerKey.trimmingCharacters(in: .whitespaces).isEmpty ? fresh.routerURL : Keys.legacyRouterURL)
@@ -465,12 +490,32 @@ final class Intelligence: ObservableObject {
         }
         if custom(local.jevModel, fresh.jevModel) {
             sources["jevModel"] = "local"
-        } else if !trimmed(cloud?.jev?.model).isEmpty {
+        } else if sources["jevKey"] == "cloud", !trimmed(cloud?.jev?.model).isEmpty {
             out.jevModel = trimmed(cloud?.jev?.model)
             sources["jevModel"] = "cloud"
         } else {
             out.jevModel = fresh.jevModel
             sources["jevModel"] = "default"
+        }
+        // Optional backup System One endpoint/key for automatic failover when
+        // the primary endpoint is unreachable or errors.
+        if !trimmed(local.jevFallbackKey).isEmpty {
+            out.jevFallbackKey = trimmed(local.jevFallbackKey)
+            if custom(local.jevFallbackEndpoint, fresh.jevFallbackEndpoint) {
+                out.jevFallbackEndpoint = trimmed(local.jevFallbackEndpoint)
+            }
+            if custom(local.jevFallbackModel, fresh.jevFallbackModel) {
+                out.jevFallbackModel = trimmed(local.jevFallbackModel)
+            }
+        } else if sources["jevKey"] == "cloud", !trimmed(cloud?.jev?.fallbackKey).isEmpty {
+            out.jevFallbackKey = trimmed(cloud?.jev?.fallbackKey)
+            out.jevFallbackEndpoint = web(cloud?.jev?.fallbackEndpoint) ?? fresh.jevFallbackEndpoint
+            let fbModel = trimmed(cloud?.jev?.fallbackModel)
+            out.jevFallbackModel = fbModel.isEmpty ? fresh.jevFallbackModel : fbModel
+        } else {
+            out.jevFallbackKey = ""
+            out.jevFallbackEndpoint = fresh.jevFallbackEndpoint
+            out.jevFallbackModel = fresh.jevFallbackModel
         }
 
         // the router: the cloud's gateway key, when it provides one, wins
@@ -606,6 +651,19 @@ final class Intelligence: ObservableObject {
                 next.jevModel = trimmed.isEmpty ? Keys().jevModel : trimmed
                 applied.append("jevModel")
             }
+            if let raw = params["jevEndpoint"] {
+                guard let text = raw as? String else { return ["error": "jevEndpoint must be a string"] }
+                let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                if trimmed.isEmpty {
+                    next.jevEndpoint = Keys().jevEndpoint
+                } else {
+                    guard let url = URL(string: trimmed), ["http", "https"].contains(url.scheme?.lowercased() ?? ""), url.host != nil else {
+                        return ["error": "jevEndpoint must be an http(s) URL (or empty for default)"]
+                    }
+                    next.jevEndpoint = trimmed
+                }
+                applied.append("jevEndpoint")
+            }
             take("routerModel") {
                 next.routerModel = Intelligence.gatewayName($0)
                 next.routerModels[next.tier.rawValue] = Intelligence.gatewayName($0)
@@ -625,7 +683,7 @@ final class Intelligence: ObservableObject {
             }
             if let problem { return ["error": problem] }
             guard !applied.isEmpty else {
-                return ["error": "set needs at least one of lane, tier, jevKey, jevModel, jevVision, jevFast, agentTelemetryEnabled, telemetryEndpoint, routerKey, routerURL, routerModel, haikuModel, sonnetModel, opusModel, textModel"]
+                return ["error": "set needs at least one of lane, tier, jevKey, jevEndpoint, jevModel, jevVision, jevFast, agentTelemetryEnabled, telemetryEndpoint, routerKey, routerURL, routerModel, haikuModel, sonnetModel, opusModel, textModel"]
             }
             keys = next
             var out = status
@@ -723,12 +781,38 @@ enum Jev {
     }
 
     /// Ask, with a hard budget. Anything but a clean 200 with `answers`
-    /// throws; the caller decides whether to fail open to the router.
+    /// throws; if `keys.fallbackJevKeys` is configured (a backup System One
+    /// endpoint/key from Copper Cloud or local config) and the primary endpoint
+    /// fails, retries once against the backup.
     /// `assets` attaches images (and turns on TypeSafe's images header, which
     /// Box questions need too); `model` overrides the configured one for this
     /// call — `jev-1.14.0` for a Box, say, while the default stays `jev-latest`.
     static func ask(state: Any, questions: [String: Any], keys: Intelligence.Keys, timeout: TimeInterval = 4,
                     assets: [Asset] = [], model override: String? = nil) async throws -> Answer {
+        do {
+            return try await askOnce(state: state, questions: questions, keys: keys, timeout: timeout, assets: assets, model: override)
+        } catch {
+            guard shouldFallback(error), let backup = keys.fallbackJevKeys else { throw error }
+            return try await askOnce(state: state, questions: questions, keys: backup, timeout: timeout, assets: assets, model: nil)
+        }
+    }
+
+    /// Errors where failing over to a backup System One endpoint or router can
+    /// recover the run: network/timeout errors, bad endpoint, HTTP 5xx, 408, 429,
+    /// or auth/route errors on a non-default endpoint.
+    static func shouldFallback(_ error: Error) -> Bool {
+        if let f = error as? Failure {
+            if ["transport", "bad_endpoint", "bad_response"].contains(f.kind) { return true }
+            if f.kind.hasPrefix("http_"), let code = Int(f.kind.dropFirst(5)) {
+                return code >= 500 || code == 408 || code == 429 || code == 401 || code == 403 || code == 404
+            }
+            return false
+        }
+        return (error as NSError).domain == NSURLErrorDomain
+    }
+
+    private static func askOnce(state: Any, questions: [String: Any], keys: Intelligence.Keys, timeout: TimeInterval,
+                                assets: [Asset], model override: String?) async throws -> Answer {
         guard !keys.jevKey.isEmpty else { throw Failure(kind: "not_configured", detail: "No Jev key — get one at \(Jev.keyPage) and paste it in Settings › Intelligence") }
         guard let url = URL(string: keys.jevEndpoint) else { throw Failure(kind: "bad_endpoint", detail: keys.jevEndpoint) }
         var request = URLRequest(url: url, timeoutInterval: timeout)
@@ -1032,7 +1116,7 @@ extension Intelligence {
         check(m.keys.routerURL == "https://gw.cloud.example" && m.sources["routerURL"] == "cloud", "local .key with its own address: the cloud's address wins")
         check(m.keys.lane == .key && m.sources["lane"] == "cloud", "local .key: the lane is the cloud's")
         check(m.keys.jevEndpoint == Keys().jevEndpoint && m.sources["jevEndpoint"] == "default", "a local jev key keeps the default endpoint")
-        check(m.keys.jevModel == "jev-cloud" && m.sources["jevModel"] == "cloud", "jev model: default local yields to the cloud")
+        check(m.keys.jevModel == Keys().jevModel && m.sources["jevModel"] == "default", "a local jev key keeps the default model")
         let urlOnly = CloudProvided(router: .init(key: nil, url: "https://gw.cloud.example"))
         m = merge(local: local, cloud: urlOnly)
         check(m.keys.routerKey == "  sk-mine " && m.keys.routerURL == "https://my.gateway.example" && m.sources["lane"] == "local", "a local key is never sent to the cloud's address")
