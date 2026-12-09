@@ -76,7 +76,7 @@ struct SpacePreviewModel {
     /// the live row, the scroll where it is. What slides out after a click.
     @MainActor
     static func live(_ space: Space, in browser: Browser, width: CGFloat, height: CGFloat) -> SpacePreviewModel {
-        let scroll = SideScrollElasticity.column?.contentView.bounds.minY ?? 0
+        let scroll = ColumnScrollView.column?.contentView.bounds.minY ?? 0
         return make(space: space, tabs: browser.tabs.filter { $0.pin == nil }, active: browser.activeID, scroll: scroll, width: width, height: height)
     }
 
@@ -135,7 +135,7 @@ struct SpacePreviewModel {
         if let given {
             scroll = given
         } else {
-            let old = SideScrollElasticity.column?.contentView.bounds.minY ?? 0
+            let old = ColumnScrollView.column?.contentView.bounds.minY ?? 0
             var off = min(max(0, old), max(0, content - viewport))
             if let live = items.first(where: { if case .tab(let tab, _, _) = $0.item { return tab.id == active } else { return false } }) {
                 if live.y < off { off = live.y } else if live.y + live.height > off + viewport { off = live.y + live.height - viewport }
@@ -180,14 +180,16 @@ struct SpacePreview: View, Equatable {
     let height: CGFloat
     let dark: Bool
 
-    /// Whether the two neighbours of the space on screen are kept drawn
-    /// (hidden) while nothing moves, so the first frame of a swipe has
-    /// nothing to build. Measured: see `bench`; CHANGELOG has the numbers.
-    @MainActor static var premount = true
-
     static func == (a: SpacePreview, b: SpacePreview) -> Bool {
         a.model.signature == b.model.signature && a.width == b.width && a.height == b.height && a.dark == b.dark
     }
+
+    /// Whether the two neighbours of the space on screen are kept drawn
+    /// (hidden) while nothing moves. Off by default: building on swipe start
+    /// takes <3 ms, whereas keeping two hidden trees mounted added SwiftUI
+    /// layout work to every resize and space switch. `spaces preview premount on`
+    /// re-enables for benchmarking.
+    @MainActor static var premount = false
 
     var body: some View {
         let tint = SpaceTint(space: model.space, dark: dark)
@@ -305,33 +307,11 @@ struct SpacePreview: View, Equatable {
         let label: String
         let tint: SpaceTint
 
-        private var colour: Color {
-            guard let hue = group.hue ?? tint.hue else { return Palette.muted }
-            return Color(hue: hue, saturation: tint.dark ? 0.52 : 0.82, brightness: tint.dark ? 0.82 : 0.66)
-        }
-
-        private var paper: Color {
-            tint.dark ? Color(hue: group.hue ?? tint.hue ?? 0, saturation: 0.10, brightness: 0.90)
-                      : Color.white.opacity(0.92)
-        }
-
         var body: some View {
             HStack(spacing: 0) {
-                ZStack {
-                    if group.collapsed {
-                        Image(systemName: "folder.fill").foregroundStyle(colour)
-                    } else {
-                        Image(systemName: "folder.fill").foregroundStyle(paper)
-                        Image(systemName: "folder").foregroundStyle(colour)
-                        Image(systemName: "ellipsis")
-                            .font(.system(size: 7.ui, weight: .heavy))
-                            .foregroundStyle(colour)
-                            .offset(y: 1.5)
-                    }
-                }
-                .font(.system(size: 15.ui))
-                .frame(width: 16.ui, height: 16.ui)
-                .padding(.trailing, 10)
+                GroupHead.folderGlyph(group, tint: tint)
+                    .frame(width: 16.ui, height: 16.ui)
+                    .padding(.trailing, 10)
                 Folders.title(label)
                     .lineLimit(1)
                     .truncationMode(.tail)
@@ -508,8 +488,8 @@ struct SpacePreviewStack: View, Equatable {
         // sight, were planned again there, the one being gone to dropped.
         // They stay as they are until the column has settled (`anchor.home`).
         let slide = SpaceSlide.shared
-        if !(slide.riding && slide.owner === browser) {
-            anchor.scrollSeen = SideScrollElasticity.column?.contentView.bounds.minY ?? 0
+        if !(slide.sliding && slide.owner === browser) {
+            anchor.scrollSeen = ColumnScrollView.column?.contentView.bounds.minY ?? 0
             anchor.kept[ObjectIdentifier(browser)] = wanted.compactMap { SpacePreviewModel.parked($0, in: browser, width: width, height: height) }
         }
         return ForEach(anchor.kept[ObjectIdentifier(browser)] ?? [], id: \.space.id) { model in

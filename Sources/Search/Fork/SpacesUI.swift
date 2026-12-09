@@ -213,6 +213,7 @@ struct SpaceStrip<Tools: View>: View {
     @ObservedObject private var spaces = Spaces.shared
     @Environment(\.colorScheme) private var scheme
     @State private var hovering: UUID?
+    @State private var hoverRect: CGRect = .zero
     /// How wide the row of chips actually is, against how wide it wants to
     /// be — when the second is larger the row scrolls, and says so with a
     /// soft edge instead of a chip cut in half.
@@ -245,7 +246,8 @@ struct SpaceStrip<Tools: View>: View {
         .padding(.horizontal, 8)
         .padding(.top, 4)
         .padding(.bottom, 8)
-        .overlayPreferenceValue(ChipFrames.self) { frames in label(frames) }
+        .coordinateSpace(name: "strip")
+        .overlay { hoverLabel }
         .animation(Motion.glide, value: spaces.current(in: browser))
     }
 
@@ -263,11 +265,8 @@ struct SpaceStrip<Tools: View>: View {
             }
             .scrollBounceBehavior(.basedOnSize)
             .frame(maxWidth: CGFloat(spaces.all.count) * step)
-            .background(GeometryReader { geo in
-                Color.clear.preference(key: StripRoom.self, value: geo.size.width)
-            })
-            .onPreferenceChange(StripRoom.self) { roomForChips = $0 }
-            .mask(overflowing ? AnyView(SpaceStrip.fade) : AnyView(Rectangle()))
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { roomForChips = $0 }
+            .mask { if overflowing { SpaceStrip.fade } else { Rectangle() } }
             .onChange(of: spaces.current(in: browser)) { _, id in
                 withAnimation(Motion.glide) { proxy.scrollTo(id, anchor: .center) }
             }
@@ -298,7 +297,11 @@ struct SpaceStrip<Tools: View>: View {
                          over: hovering == space.id, ink: SpaceTint(space: space, dark: scheme == .dark).mark(on: ink),
                          glow: ink.hover, plate: ink.pill)
             .id(space.id)
-            .anchorPreference(key: ChipFrames.self, value: .bounds) { [space.id: $0] }
+            .background {
+                if hovering == space.id {
+                    Color.clear.onGeometryChange(for: CGRect.self) { $0.frame(in: .named("strip")) } action: { hoverRect = $0 }
+                }
+            }
             .offset(x: held ? travel - CGFloat(index - from) * step : 0)
             .zIndex(held ? 1 : 0)
             .shadow(color: .black.opacity(held ? 0.16 : 0), radius: 8, y: 2)
@@ -347,11 +350,10 @@ struct SpaceStrip<Tools: View>: View {
     /// The hovered space's name, at once, above its chip — not a tooltip a
     /// second later. Kept inside the column's edges.
     @ViewBuilder
-    private func label(_ frames: [UUID: Anchor<CGRect>]) -> some View {
-        GeometryReader { geo in
-            if let id = hovering, dragging == nil, let anchor = frames[id],
-               let space = spaces.all.first(where: { $0.id == id }) {
-                let rect = geo[anchor]
+    private var hoverLabel: some View {
+        if let id = hovering, dragging == nil, hoverRect.width > 0,
+           let space = spaces.all.first(where: { $0.id == id }) {
+            GeometryReader { geo in
                 let text = Text(space.title)
                     .font(.system(size: 11.ui, weight: .medium))
                     .foregroundStyle(ink.ink)
@@ -364,12 +366,12 @@ struct SpaceStrip<Tools: View>: View {
                 // Roughly half the label's width, so it stays in the column.
                 let half = CGFloat(min(space.title.count, 28)) * 3.4 + 10
                 text
-                    .position(x: min(max(half, rect.midX), geo.size.width - half), y: rect.minY - 16)
+                    .position(x: min(max(half, hoverRect.midX), geo.size.width - half), y: hoverRect.minY - 16)
                     .transition(.opacity.combined(with: .offset(y: 3)))
                     .allowsHitTesting(false)
             }
+            .animation(Motion.quick, value: hovering)
         }
-        .animation(Motion.quick, value: hovering)
     }
 
     /// A space, and its page open at once, so it gets a name, an icon and
@@ -396,20 +398,6 @@ struct SpaceStrip<Tools: View>: View {
     private func newSpace() {
         let id = spaces.add(in: browser)
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { SpaceEditing.shared.open(id) }
-    }
-}
-
-/// How much room the row of chips was given.
-private struct StripRoom: PreferenceKey {
-    static let defaultValue: CGFloat = 0
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
-}
-
-/// Where each chip is, for the hover label.
-private struct ChipFrames: PreferenceKey {
-    static let defaultValue: [UUID: Anchor<CGRect>] = [:]
-    static func reduce(value: inout [UUID: Anchor<CGRect>], nextValue: () -> [UUID: Anchor<CGRect>]) {
-        value.merge(nextValue()) { $1 }
     }
 }
 
