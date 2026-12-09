@@ -5,7 +5,8 @@ import WebKit
 @testable import Search
 
 // Jev's page script (Tools.Ultrafast.script) on a real page: what `deep`
-// reads and where it acts, and what `calm` lets the settle ignore.
+// reads and where it acts, and what `calm` lets the settle ignore. Three
+// tests, three pages: each WebKit spawn is slow, so related checks share one.
 
 private typealias U = Tools.Ultrafast
 
@@ -50,8 +51,25 @@ private func labels(_ obs: [String: Any]?) -> [String] {
     ((obs?["actions"] as? [[String: Any]]) ?? []).compactMap { $0["label"] as? String }
 }
 
-@MainActor @Test func deepReadsShadowRootsAndFramesAndActsThere() async throws {
+/// One page: `deep` reads and acts in shadow roots and frames, `calm`'s filter on
+/// real mutation records, and an input bound to a document that is gone.
+@MainActor @Test func deepReadsFramesCalmSettleAndInputsStayInTheDocumentRead() async throws {
     let web = await page(framed)
+
+    // `calm`'s filter on real mutation records: a class written with the value it
+    // had is no change, a second style write within 200 ms is not one either, a
+    // real class change and the first style write are; without calm all count.
+    _ = try await U.js(web, "(document.body.insertAdjacentHTML('beforeend', \"<div id='a' class='x'>a</div><div id='b'>b</div>\"), true)")
+    let counted = try await U.js(web, """
+    (() => { const a = document.getElementById('a'), b = document.getElementById('b');
+      const o = new MutationObserver(() => {}); o.observe(document.body, {subtree: true, attributes: true, attributeOldValue: true});
+      a.setAttribute('class', 'x'); b.style.width = '10px'; b.style.width = '11px';
+      const records = o.takeRecords(); a.setAttribute('class', 'y'); records.push(...o.takeRecords()); o.disconnect();
+      const calm = window.__jevFast.change(true), plain = window.__jevFast.change(false);
+      return [records.filter(calm).length, records.filter(plain).length]; })()
+    """) as? [NSNumber]
+    #expect(counted?.map(\.intValue) == [2, 4])
+
     let flat = try await U.js(web, "window.__jevFast.observe(undefined, {deep: false})") as? [String: Any]
     #expect(labels(flat).contains("Top button"))
     #expect(!labels(flat).contains("Shadow button") && !labels(flat).contains("Frame field"))
@@ -83,99 +101,9 @@ private func labels(_ obs: [String: Any]?) -> [String] {
     // a frame covered on the top page is no place to click
     _ = try await Tools.Page.raw(web, "const c=document.createElement('div'); c.style.cssText='position:fixed;inset:0;background:white'; document.body.append(c); true", world: .page)
     #expect(try await U.js(web, "window.__jevFast.resolve(\(U.encode(field)))") == nil)
-}
 
-// `calm`'s filter on real mutation records: a class written with the value it
-// had is no change, a second style write within 200 ms is not one either, a
-// real class change and the first style write are; without calm all count.
-@MainActor @Test func calmCountsOnlyRealChanges() async throws {
-    let web = await page("<html><body><div id='a' class='x'>a</div><div id='b'>b</div></body></html>")
-    _ = try await U.js(web, "true")
-    let counted = try await U.js(web, """
-    (() => { const a = document.getElementById('a'), b = document.getElementById('b');
-      const o = new MutationObserver(() => {}); o.observe(document.body, {subtree: true, attributes: true, attributeOldValue: true});
-      a.setAttribute('class', 'x'); b.style.width = '10px'; b.style.width = '11px';
-      const records = o.takeRecords(); a.setAttribute('class', 'y'); records.push(...o.takeRecords()); o.disconnect();
-      const calm = window.__jevFast.change(true), plain = window.__jevFast.change(false);
-      return [records.filter(calm).length, records.filter(plain).length]; })()
-    """) as? [NSNumber]
-    #expect(counted?.map(\.intValue) == [2, 4])
-}
-
-// A search form's controls are marked `query` (searchControl lets them go
-// again once); a review form's are not.
-@MainActor @Test func queryFormsAreMarked() async throws {
-    let web = await page("""
-    <form action="/s"><input name="q" placeholder="Search the shop"><button>Go</button></form>
-    <form id="r"><input name="review" placeholder="Your review"><button>Post review</button></form>
-    <div role="search"><input placeholder="Find docs"><button type="button">Find</button></div>
-    """)
-    let obs = try await U.js(web, "window.__jevFast.observe(undefined, {deep: false})") as? [String: Any]
-    let actions = (obs?["actions"] as? [[String: Any]]) ?? []
-    func marked(_ label: String) -> Bool { actions.first { $0["label"] as? String == label }?["query"] as? Bool == true }
-    #expect(marked("Go") && marked("Search the shop") && marked("Find") && marked("Find docs"))
-    #expect(!marked("Post review") && !marked("Your review"))
-    let inForm = { (label: String) in actions.first { $0["label"] as? String == label }?["inForm"] as? Bool == true }
-    #expect(inForm("Post review") && !inForm("Go") && !inForm("Find"))
-}
-
-// Ads are not offered: a sponsored brand-store banner is not the product.
-@MainActor @Test func sponsoredLinksAreLeftOut() async throws {
-    let web = await page("""
-    <a href="https://shop.test/stores/page/X?store_ref=SB_1">Brand store banner</a>
-    <a href="https://shop.test/sspa/click?x=1">Sponsored pick</a>
-    <div aria-label="Sponsored"><a href="https://shop.test/dp/2">Boxed ad</a></div>
-    <a href="https://shop.test/dp/1">The product</a>
-    """)
-    let obs = try await U.js(web, "window.__jevFast.observe(undefined, {deep: false})") as? [String: Any]
-    let shown = labels(obs)
-    #expect(shown.contains("The product"))
-    #expect(!shown.contains("Brand store banner") && !shown.contains("Sponsored pick") && !shown.contains("Boxed ad"))
-}
-
-// Something drawn over the target (arXiv's search panel over its page): resolve
-// says so instead of a bare null, and `covered` names every control under it.
-@MainActor @Test func coveredTargetsAreNamed() async throws {
-    let web = await page("""
-    <button id="a">Under</button> <button id="b" style="position:absolute;left:400px;top:400px">Clear</button>
-    <div id="ov" style="position:fixed;left:0;top:0;width:300px;height:200px;background:rgba(0,0,0,.4)"></div>
-    """)
-    let obs = try await U.js(web, "window.__jevFast.observe(undefined, {deep: false})") as? [String: Any]
-    let actions = (obs?["actions"] as? [[String: Any]]) ?? []
-    let under = try #require(actions.first { $0["label"] as? String == "Under" })
-    let clear = try #require(actions.first { $0["label"] as? String == "Clear" })
-    let said = try await U.js(web, "window.__jevFast.resolve(\(U.encode(under)))") as? [String: Any]
-    #expect(said?["covered"] as? String == "div#ov")
-    #expect((try await U.js(web, "window.__jevFast.resolve(\(U.encode(clear)))") as? [String: Any])?["x"] != nil)
-    let nodes = [under, clear].compactMap { ($0["node"] as? NSNumber)?.intValue }
-    let covered = try await U.js(web, "window.__jevFast.covered(\(U.encode(nodes)))") as? [NSNumber]
-    #expect(covered?.map(\.intValue) == [nodes[0]])
-}
-
-// A plain text field that is its form's query box goes in with Return, as a
-// type=search one does; a text field in another kind of form does not.
-@MainActor @Test func queryTextBoxesAreLoneSearches() async throws {
-    let web = await page("""
-    <div role="search"><form action="https://arxiv.test/search"><input type="text" name="query" id="q">
-      <input type="hidden" name="searchtype" value="all"></form></div>
-    <form action="/notes"><input type="text" name="title" id="t"></form>
-    """)
-    let obs = try await U.js(web, "window.__jevFast.observe(undefined, {deep: false})") as? [String: Any]
-    let fills = ((obs?["actions"] as? [[String: Any]]) ?? []).filter { $0["kind"] as? String == "fill" }
-    #expect(fills.count == 2)
-    var lone: [Bool] = []
-    for field in fills {
-        let node = try #require((field["node"] as? NSNumber)?.intValue)
-        _ = try await U.js(web, "window.__jevFast.insert(\(node), '1706.03762')")
-        lone.append(try await U.js(web, "window.__jevFast.loneSearch(\(node))") as? Bool == true)
-    }
-    #expect(lone == [true, false])
-}
-
-// An input bound to the document Jev read (Observation.doc) never runs in the
-// next one: a field whose focus sends the page away gets nothing typed there.
-@MainActor @Test func inputsStayInTheDocumentRead() async throws {
-    let web = await page("<input id='q' placeholder='Search'>")
+    // An input bound to the document Jev read (Observation.doc) never runs in the
+    // next one: a field whose focus sends the page away gets nothing typed there.
     let read = try #require(try await U.js(web, "window.__jevFast.observe(undefined, {deep: false})") as? [String: Any])
     let doc = try #require(read["doc"] as? String)
     #expect(try await U.js(web, in: doc, "1+1") as? Int == 2)
@@ -199,10 +127,17 @@ private func labels(_ obs: [String: Any]?) -> [String] {
     #expect(U.Observation(raw: obs.raw).gen == 7)
 }
 
-// Labels Jev is sent: indentation collapsed to one space, and a select named
-// by its label (or nothing) — never by its options' text, which rode on every option.
-@MainActor @Test func labelsAreCollapsedAndSelectsAreNotNamedByTheirOptions() async throws {
+/// One page, one read: query forms are marked, sponsored links are left out, and
+/// labels are collapsed with selects not named by their options.
+@MainActor @Test func queryFormsSponsoredLinksAndLabelsAreReadAsTheyAre() async throws {
     let web = await page("""
+    <form action="/s"><input name="q" placeholder="Search the shop"><button>Go</button></form>
+    <form id="r"><input name="review" placeholder="Your review"><button>Post review</button></form>
+    <div role="search"><input placeholder="Find docs"><button type="button">Find</button></div>
+    <a href="https://shop.test/stores/page/X?store_ref=SB_1">Brand store banner</a>
+    <a href="https://shop.test/sspa/click?x=1">Sponsored pick</a>
+    <div aria-label="Sponsored"><a href="https://shop.test/dp/2">Boxed ad</a></div>
+    <a href="https://shop.test/dp/1">The product</a>
     <a href="/p">Planetary
                      system</a>
     <select id="period">
@@ -213,9 +148,62 @@ private func labels(_ obs: [String: Any]?) -> [String] {
     <label>Region <select><option>North</option><option>South</option></select></label>
     """)
     let obs = try await U.js(web, "window.__jevFast.observe(undefined, {deep: false})") as? [String: Any]
+    let actions = (obs?["actions"] as? [[String: Any]]) ?? []
+
+    // A search form's controls are marked `query` (searchControl lets them go
+    // again once); a review form's are not.
+    func marked(_ label: String) -> Bool { actions.first { $0["label"] as? String == label }?["query"] as? Bool == true }
+    #expect(marked("Go") && marked("Search the shop") && marked("Find") && marked("Find docs"))
+    #expect(!marked("Post review") && !marked("Your review"))
+    let inForm = { (label: String) in actions.first { $0["label"] as? String == label }?["inForm"] as? Bool == true }
+    #expect(inForm("Post review") && !inForm("Go") && !inForm("Find"))
+
+    // Ads are not offered: a sponsored brand-store banner is not the product.
     let all = labels(obs)
+    #expect(all.contains("The product"))
+    #expect(!all.contains("Brand store banner") && !all.contains("Sponsored pick") && !all.contains("Boxed ad"))
+
+    // Labels Jev is sent: indentation collapsed to one space, and a select named
+    // by its label (or nothing) — never by its options' text, which rode on every option.
     #expect(all.contains("Planetary system"))
     #expect(all.contains("combobox → year") && all.contains("combobox → week"))
     #expect(all.contains("Region → South"))
     #expect(!all.contains { $0.contains("  ") || $0.contains("\n") || $0.hasPrefix("year") })
+}
+
+/// One page: something drawn over a target is named, and a plain text field that
+/// is its form's query box goes in with Return (the lone search below the overlay).
+@MainActor @Test func coveredTargetsAreNamedAndQueryTextBoxesAreLoneSearches() async throws {
+    let web = await page("""
+    <button id="a">Under</button> <button id="b" style="position:absolute;left:400px;top:400px">Clear</button>
+    <div id="ov" style="position:fixed;left:0;top:0;width:300px;height:200px;background:rgba(0,0,0,.4)"></div>
+    <div role="search" style="position:absolute;left:0;top:460px"><form action="https://arxiv.test/search"><input type="text" name="query" id="q">
+      <input type="hidden" name="searchtype" value="all"></form></div>
+    <form action="/notes" style="position:absolute;left:0;top:520px"><input type="text" name="title" id="t"></form>
+    """)
+    let obs = try await U.js(web, "window.__jevFast.observe(undefined, {deep: false})") as? [String: Any]
+    let actions = (obs?["actions"] as? [[String: Any]]) ?? []
+
+    // Something drawn over the target (arXiv's search panel over its page): resolve
+    // says so instead of a bare null, and `covered` names every control under it.
+    let under = try #require(actions.first { $0["label"] as? String == "Under" })
+    let clear = try #require(actions.first { $0["label"] as? String == "Clear" })
+    let said = try await U.js(web, "window.__jevFast.resolve(\(U.encode(under)))") as? [String: Any]
+    #expect(said?["covered"] as? String == "div#ov")
+    #expect((try await U.js(web, "window.__jevFast.resolve(\(U.encode(clear)))") as? [String: Any])?["x"] != nil)
+    let nodes = [under, clear].compactMap { ($0["node"] as? NSNumber)?.intValue }
+    let covered = try await U.js(web, "window.__jevFast.covered(\(U.encode(nodes)))") as? [NSNumber]
+    #expect(covered?.map(\.intValue) == [nodes[0]])
+
+    // A plain text field that is its form's query box goes in with Return, as a
+    // type=search one does; a text field in another kind of form does not.
+    let fills = actions.filter { $0["kind"] as? String == "fill" }
+    #expect(fills.count == 2)
+    var lone: [Bool] = []
+    for field in fills {
+        let node = try #require((field["node"] as? NSNumber)?.intValue)
+        _ = try await U.js(web, "window.__jevFast.insert(\(node), '1706.03762')")
+        lone.append(try await U.js(web, "window.__jevFast.loneSearch(\(node))") as? Bool == true)
+    }
+    #expect(lone == [true, false])
 }

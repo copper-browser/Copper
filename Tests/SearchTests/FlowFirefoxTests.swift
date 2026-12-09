@@ -39,8 +39,8 @@ private struct GeckoScratch {
 
 private func hex(_ text: String) -> String { "X'\(text)'" }
 
-@Suite struct FlowFirefoxProfileTests {
-    @Test func theInstallsProfileComesFirst() throws {
+@Suite struct FlowFirefoxTests {
+    @Test func profilesComeFromTheIniAndOnlyThoseWithSomethingInThemAreListed() throws {
         let profiles = FlowFirefox.ini("""
         [General]
         StartWithLastProfile=1
@@ -62,12 +62,10 @@ private func hex(_ text: String) -> String { "X'\(text)'" }
         """)
         #expect(profiles.map(\.path) == ["Profiles/b.default", "Profiles/a.default-release"])
         #expect(profiles.map(\.everyday) == [false, true])
-    }
 
-    @Test func onlyProfilesWithSomethingInThemAreListed() throws {
-        let scratch = try GeckoScratch()
-        _ = try scratch.profile("Profiles/a.default-release")
-        try FileManager.default.createDirectory(at: scratch.root.appendingPathComponent("Profiles/b.default"), withIntermediateDirectories: true)
+        let installs = try GeckoScratch()
+        _ = try installs.profile("Profiles/a.default-release")
+        try FileManager.default.createDirectory(at: installs.root.appendingPathComponent("Profiles/b.default"), withIntermediateDirectories: true)
         try """
         [Profile1]
         Name=default
@@ -76,16 +74,20 @@ private func hex(_ text: String) -> String { "X'\(text)'" }
         [Profile0]
         Name=default-release
         Path=Profiles/a.default-release
-        """.write(to: scratch.root.appendingPathComponent("profiles.ini"), atomically: true, encoding: .utf8)
+        """.write(to: installs.root.appendingPathComponent("profiles.ini"), atomically: true, encoding: .utf8)
         // b is Default=1 but has nothing; a is the one there is, and so the everyday one.
-        let found = FlowFirefox.profiles(at: scratch.root)
-        #expect(found.map(\.path) == ["Profiles/a.default-release"])
-        #expect(found.first?.everyday == true)
+        let listed = FlowFirefox.profiles(at: installs.root)
+        #expect(listed.map(\.path) == ["Profiles/a.default-release"])
+        #expect(listed.first?.everyday == true)
     }
-}
 
-@Suite struct FlowFirefoxSessionTests {
-    @Test func mozLz4RoundTrips() throws {
+    private func tab(_ url: String, title: String = "", _ extra: [String: Any] = [:]) -> [String: Any] {
+        var out: [String: Any] = ["entries": [["url": "https://old.example/", "title": "Old"], ["url": url, "title": title]], "index": 2]
+        out.merge(extra) { $1 }
+        return out
+    }
+
+    @Test func sessionsReadMozLz4AndMapFirefoxWindowsAndZenSpaces() throws {
         let json = Data(#"{"windows":[{"tabs":[]}],"padding":"\#(String(repeating: "abc", count: 400))"}"#.utf8)
         var packed = [UInt8](repeating: 0, count: json.count + 64)
         let size = json.withUnsafeBytes { source in
@@ -97,16 +99,8 @@ private func hex(_ text: String) -> String { "X'\(text)'" }
             + Data(packed.prefix(size))
         #expect(FlowFirefox.mozLz4(file) == json)
         #expect(FlowFirefox.mozLz4(Data("not a session".utf8)) == nil)
-    }
 
-    private func tab(_ url: String, title: String = "", _ extra: [String: Any] = [:]) -> [String: Any] {
-        var out: [String: Any] = ["entries": [["url": "https://old.example/", "title": "Old"], ["url": url, "title": title]], "index": 2]
-        out.merge(extra) { $1 }
-        return out
-    }
-
-    @Test func firefoxWindowsAreSpacesWithPinsAndGroups() {
-        let session: [String: Any] = ["windows": [
+        let firefoxSession: [String: Any] = ["windows": [
             ["selected": 2, "groups": [["id": "g1", "name": "Research", "color": "blue", "collapsed": true]],
              "tabs": [
                 tab("https://pinned.example/", title: "Pinned", ["pinned": true, "lastAccessed": 1_795_000_000_000.0]),
@@ -117,9 +111,9 @@ private func hex(_ text: String) -> String { "X'\(text)'" }
             ["isPrivate": true, "tabs": [tab("https://secret.example/")]],
             ["tabs": [tab("https://second.example/")]],
         ]]
-        let spaces = FlowFirefox.spaces(session: session, name: "Firefox", profile: nil)
-        #expect(spaces.map(\.name) == ["Firefox", "Firefox 2"])
-        let first = spaces[0]
+        let firefox = FlowFirefox.spaces(session: firefoxSession, name: "Firefox", profile: nil)
+        #expect(firefox.map(\.name) == ["Firefox", "Firefox 2"])
+        let first = firefox[0]
         #expect(first.tabs.map(\.url.host) == ["pinned.example", "loose.example", "grouped.example"])
         #expect(first.tabs[0].pinned && !first.tabs[0].saved)
         #expect(first.tabs[0].title == "Pinned")
@@ -128,13 +122,11 @@ private func hex(_ text: String) -> String { "X'\(text)'" }
         #expect(first.tabs[1].active)
         #expect(first.groups.count == 1 && first.groups[0].name == "Research" && first.groups[0].collapsed && first.groups[0].hue == 0.6)
         #expect(first.tabs[2].group == first.groups[0].id)
-        #expect(spaces[1].tabs.map(\.url.host) == ["second.example"])
-    }
+        #expect(firefox[1].tabs.map(\.url.host) == ["second.example"])
 
-    @Test func zenSpacesEssentialsAndPinnedTabs() {
         let home = "{07d9b62a}"
         let work = "{6c375391}"
-        let session: [String: Any] = ["windows": [[
+        let zenSession: [String: Any] = ["windows": [[
             "activeZenSpace": home,
             "spaces": [["uuid": home, "name": "Space"], ["uuid": work, "name": "Work", "icon": "💼"]],
             "tabs": [
@@ -145,18 +137,16 @@ private func hex(_ text: String) -> String { "X'\(text)'" }
                 tab("https://work.example/", ["zenWorkspace": work]),
             ],
         ]]]
-        let spaces = FlowFirefox.spaces(session: session, name: "Zen", profile: "Profiles/x")
-        #expect(spaces.map(\.name) == ["Space", "Work"])
-        #expect(spaces[1].icon == "💼")
-        #expect(spaces.allSatisfy { $0.profile == "Profiles/x" })
-        #expect(spaces[0].tabs.map(\.url.host) == ["essential.example", "saved.example", "home.example"])
-        #expect(spaces[0].tabs[0].pinned && !spaces[0].tabs[0].saved) // Essentials: Copper's pins
-        #expect(!spaces[0].tabs[1].pinned && spaces[0].tabs[1].saved) // a space's pinned tab: Saved
-        #expect(spaces[1].tabs.map(\.url.host) == ["work.example"])
+        let zen = FlowFirefox.spaces(session: zenSession, name: "Zen", profile: "Profiles/x")
+        #expect(zen.map(\.name) == ["Space", "Work"])
+        #expect(zen[1].icon == "💼")
+        #expect(zen.allSatisfy { $0.profile == "Profiles/x" })
+        #expect(zen[0].tabs.map(\.url.host) == ["essential.example", "saved.example", "home.example"])
+        #expect(zen[0].tabs[0].pinned && !zen[0].tabs[0].saved) // Essentials: Copper's pins
+        #expect(!zen[0].tabs[1].pinned && zen[0].tabs[1].saved) // a space's pinned tab: Saved
+        #expect(zen[1].tabs.map(\.url.host) == ["work.example"])
     }
-}
 
-@Suite struct FlowFirefoxPlacesTests {
     @Test func bookmarksHistoryAndCookies() throws {
         let scratch = try GeckoScratch()
         let profile = try scratch.profile("Profiles/a.default")
@@ -208,11 +198,9 @@ private func hex(_ text: String) -> String { "X'\(text)'" }
         try JSONSerialization.data(withJSONObject: addons).write(to: profile.appendingPathComponent("extensions.json"))
         #expect(FlowFirefox.addons(root: scratch.root) == ["uBlock Origin"])
     }
-}
 
-@Suite struct FlowFirefoxPasswordTests {
     /// key4.db and logins.json of a Firefox 160 profile made for this test.
-    private func profile(_ scratch: GeckoScratch) throws -> URL {
+    private func keyedProfile(_ scratch: GeckoScratch) throws -> URL {
         let profile = try scratch.profile("Profiles/a.default-release")
         try scratch.db(profile.appendingPathComponent("key4.db"), """
         CREATE TABLE metaData (id PRIMARY KEY UNIQUE ON CONFLICT REPLACE, item1, item2);
@@ -241,29 +229,22 @@ private func hex(_ text: String) -> String { "X'\(text)'" }
         return profile
     }
 
-    @Test func decryptsWithoutAPrimaryPassword() throws {
+    @Test func passwordsDecryptWithoutAPrimaryPasswordAndAPrimaryPasswordIsRefused() throws {
         let scratch = try GeckoScratch()
-        _ = try profile(scratch)
+        let profile = try keyedProfile(scratch)
         #expect(FlowFirefox.loginCount(root: scratch.root) == 2)
         let found = try FlowFirefox.logins(root: scratch.root)
         let pairs = found.logins.map { "\($0.host) \($0.user) \($0.password)" }
         #expect(pairs == ["example.com alice@example.com hunter2-firefox", "github.com copper-tester gh-Secret-42!"])
         #expect(found.logins[0].used == Date(timeIntervalSince1970: 1_795_631_980.911))
         #expect(found.never == ["never.example"])
-    }
-
-    @Test func aPrimaryPasswordIsSaidNotGuessed() throws {
-        let scratch = try GeckoScratch()
-        let profile = try profile(scratch)
+        // A primary password is said, not guessed.
         #expect(throws: FlowFirefox.Trouble.primaryPassword) {
             try FlowFirefox.keys(in: profile.appendingPathComponent("key4.db"), password: "not it")
         }
-    }
-
-    @Test func noLoginsIsNoneNotTrouble() throws {
-        let scratch = try GeckoScratch()
-        _ = try scratch.profile("Profiles/a.default")
-        let found = try FlowFirefox.logins(root: scratch.root)
-        #expect(found.logins.isEmpty)
+        // No logins is none, not trouble.
+        let empty = try GeckoScratch()
+        _ = try empty.profile("Profiles/a.default")
+        #expect(try FlowFirefox.logins(root: empty.root).logins.isEmpty)
     }
 }

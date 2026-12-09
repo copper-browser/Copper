@@ -35,96 +35,78 @@ private func inkLevel(_ image: NSImage) -> Double {
     return n > 0 ? sum / n : -1
 }
 
-@Suite("Site glyphs in the look's ink")
 @MainActor
-struct IconInkTests {
-    @Test("A white glyph on clear is a pale glyph; a black one a dark one")
-    func glyphs() {
-        #expect(IconInk.tone(of: icon(.white)) == true)
-        #expect(IconInk.tone(of: icon(.black)) == false)
-    }
-
-    @Test("Colour, or a ground of its own, is never touched")
-    func notGlyphs() {
-        #expect(IconInk.tone(of: icon(.systemRed)) == nil)
-        #expect(IconInk.tone(of: icon(.black, ground: .white)) == nil)
-    }
-
-    @Test("A white glyph is drawn dark in the light and left white in the dark")
-    func redrawn() {
-        let white = icon(.white)
-        IconInk.learn(white, tone: IconInk.code(IconInk.tone(of: white)))
-        #expect(inkLevel(IconInk.legible(white, dark: false)) < 0.2)
-        #expect(IconInk.legible(white, dark: true) === white)
-        let black = icon(.black)
-        IconInk.learn(black, tone: IconInk.code(IconInk.tone(of: black)))
-        #expect(inkLevel(IconInk.legible(black, dark: true)) > 0.8)
-        #expect(IconInk.legible(black, dark: false) === black)
-    }
-
-    @Test("An icon whose tone isn't known is worn as it came: drawing a row never decodes it")
-    func unread() {
-        let white = icon(.white)
-        #expect(IconInk.legible(white, dark: false) === white)
-    }
-
-    @Test("The tone is read off the main thread once and kept beside the icon's file")
-    func keptBesideFile() async throws {
-        let white = icon(.white)
-        let file = FileManager.default.temporaryDirectory.appendingPathComponent("icon-ink-\(UUID().uuidString).png")
-        defer { try? FileManager.default.removeItem(at: file) }
-        let rep = try #require(white.tiffRepresentation.flatMap { NSBitmapImageRep(data: $0) })
-        try #require(rep.representation(using: .png, properties: [:])).write(to: file)
-        #expect(IconInk.kept(at: file) == nil)
-        #expect(await IconInk.measure(file) == 1)
-        #expect(IconInk.kept(at: file) == 1)
-        // The next launch: known from the file, inked without a read.
-        let again = NSImage(byReferencing: file)
-        IconInk.read(again, at: file)
-        #expect(inkLevel(IconInk.legible(again, dark: false)) < 0.2)
-    }
-}
-
-@Suite("Space chips")
-struct SpaceChipTests {
-    @Test("The tooltip names the space and its key")
-    func help() {
-        let space = Space(name: "Work")
-        #expect(SpaceChip.help(space, index: 1, current: false) == "Work · ⌃2")
-        #expect(SpaceChip.help(space, index: 9, current: false) == "Work")
-        #expect(SpaceChip.help(space, index: 0, current: true) == "Work · ⌃1 — click to customize")
-    }
-
-    @Test("Every named colour gets its own tile, never one grey for all")
-    func tiles() {
-        let hues = SpaceColour.allCases.compactMap(\.hue)
-        let tiles = hues.map { SpaceTint(hue: $0, dark: false).tile.hex }
-        #expect(Set(tiles).count == hues.count)
-    }
-
-    @Test("The initial reads on its tile: white on a deep one, dark on a light one")
-    func tileInk() {
-        func contrast(_ a: Double, _ b: Double) -> Double { (max(a, b) + 0.05) / (min(a, b) + 0.05) }
-        for hue in SpaceColour.allCases.compactMap(\.hue) {
-            for dark in [false, true] {
-                let tint = SpaceTint(hue: hue, dark: dark)
-                let tile = tint.tile.luminance
-                let ink = tint.tileInkIsWhite ? 1 : SpaceTheme.Stop(r: SpaceTint.tileDark, g: SpaceTint.tileDark, b: SpaceTint.tileDark).luminance
-                // Over the 3:1 a bold glyph needs, with room to spare.
-                #expect(contrast(ink, tile) >= 3.5, "hue \(hue) dark \(dark)")
-            }
-        }
-    }
-}
-
-@Suite("Dark picture veil")
-struct NightVeilTests {
+@Suite("Page frame, space chips and site glyphs")
+struct PageFrameTests {
     /// sRGB → linear.
     private func lin(_ c: Double) -> Double { c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4) }
     private func lum(_ r: Double, _ g: Double, _ b: Double) -> Double { 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b) }
 
-    @Test("The built-in picture's brightest pixel under the veil keeps the column's titles at AA")
-    func titlesReadOnPicture() throws {
+    @Test func siteGlyphsAreInkedForTheLookAndLeftAloneWhenColourOrGrounded() async throws {
+        do { // glyphs
+            #expect(IconInk.tone(of: icon(.white)) == true)
+            #expect(IconInk.tone(of: icon(.black)) == false)
+        }
+
+        do { // notGlyphs
+            #expect(IconInk.tone(of: icon(.systemRed)) == nil)
+            #expect(IconInk.tone(of: icon(.black, ground: .white)) == nil)
+        }
+
+        do { // redrawn
+            let white = icon(.white)
+            IconInk.learn(white, tone: IconInk.code(IconInk.tone(of: white)))
+            #expect(inkLevel(IconInk.legible(white, dark: false)) < 0.2)
+            #expect(IconInk.legible(white, dark: true) === white)
+            let black = icon(.black)
+            IconInk.learn(black, tone: IconInk.code(IconInk.tone(of: black)))
+            #expect(inkLevel(IconInk.legible(black, dark: true)) > 0.8)
+            #expect(IconInk.legible(black, dark: false) === black)
+        }
+
+        do { // unread
+            let white = icon(.white)
+            #expect(IconInk.legible(white, dark: false) === white)
+        }
+
+        do { // keptBesideFile
+            let white = icon(.white)
+            let file = FileManager.default.temporaryDirectory.appendingPathComponent("icon-ink-\(UUID().uuidString).png")
+            defer { try? FileManager.default.removeItem(at: file) }
+            let rep = try #require(white.tiffRepresentation.flatMap { NSBitmapImageRep(data: $0) })
+            try #require(rep.representation(using: .png, properties: [:])).write(to: file)
+            #expect(IconInk.kept(at: file) == nil)
+            #expect(await IconInk.measure(file) == 1)
+            #expect(IconInk.kept(at: file) == 1)
+            // The next launch: known from the file, inked without a read.
+            let again = NSImage(byReferencing: file)
+            IconInk.read(again, at: file)
+            #expect(inkLevel(IconInk.legible(again, dark: false)) < 0.2)
+        }
+    }
+
+    @Test func everyColourHasItsOwnTileAndItsInitialReadsOnIt() {
+        do { // tiles
+            let hues = SpaceColour.allCases.compactMap(\.hue)
+            let tiles = hues.map { SpaceTint(hue: $0, dark: false).tile.hex }
+            #expect(Set(tiles).count == hues.count)
+        }
+
+        do { // tileInk
+            func contrast(_ a: Double, _ b: Double) -> Double { (max(a, b) + 0.05) / (min(a, b) + 0.05) }
+            for hue in SpaceColour.allCases.compactMap(\.hue) {
+                for dark in [false, true] {
+                    let tint = SpaceTint(hue: hue, dark: dark)
+                    let tile = tint.tile.luminance
+                    let ink = tint.tileInkIsWhite ? 1 : SpaceTheme.Stop(r: SpaceTint.tileDark, g: SpaceTint.tileDark, b: SpaceTint.tileDark).luminance
+                    // Over the 3:1 a bold glyph needs, with room to spare.
+                    #expect(contrast(ink, tile) >= 3.5, "hue \(hue) dark \(dark)")
+                }
+            }
+        }
+    }
+
+    @Test func titlesReadOnPicture() throws {
         let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
             .appendingPathComponent("../../Sources/Search/Fork/Backdrop/copper-default.jpg").standardized
         let rep = try #require(NSBitmapImageRep(data: try Data(contentsOf: file)))

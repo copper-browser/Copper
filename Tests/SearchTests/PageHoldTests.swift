@@ -23,54 +23,37 @@ struct PageHoldTests {
 
     private func page() -> PageView { PageView(frame: .zero, configuration: WKWebViewConfiguration()) }
 
-    @Test("A page that has never drawn never keeps another page under it (no two pages faded over each other)")
-    func freshPageTakesTheStageAtOnce() async throws {
+    @Test("A page back on the stage within a second swaps in one frame; one out longer is held; cut-short hold restores visibility")
+    func holdRulesAndCutShort() async throws {
         let (window, stage) = stage()
         defer { window.close() }
+        // Fresh unpainted page takes stage at once, then fades in.
         let old = page()
         stage.show(old)
-        let new = page()
-        new.holdForFirstFrame()
-        guard new.unpainted else { return } // a WebKit without the first-frame event shows a page at once
-        stage.show(new)
-        #expect(stage.subviews == [new], "the old page goes in the same frame; the ground (or the tab's own picture) shows")
-        #expect(new.alphaValue == 0)
-        new.showFirstFrame()
-        try await Task.sleep(for: .milliseconds(300))
-        #expect(new.alphaValue == 1)
-    }
-
-    @Test("A page back on the stage within a second swaps in one frame; one out longer is held")
-    func holdOnlyAfterASecondOut() async throws {
-        let (window, stage) = stage()
-        defer { window.close() }
+        let fresh = page()
+        fresh.holdForFirstFrame()
+        if fresh.unpainted {
+            stage.show(fresh)
+            #expect(stage.subviews == [fresh])
+            #expect(fresh.alphaValue == 0)
+            fresh.showFirstFrame()
+            try await Task.sleep(for: .milliseconds(300))
+            #expect(fresh.alphaValue == 1)
+        }
+        // Cut short by leaving window never leaves the page unseen.
         let one = page(), two = page()
         stage.show(one)
         stage.show(two)
-        try await Task.sleep(for: .milliseconds(350)) // any hold of `two` over `one` ends (≤0.3 s)
-        stage.show(one) // `one` left the window ~0.35 s ago
-        #expect(stage.subviews == [one], "back inside a second: no hold, `two` goes at once")
-        #expect(one.alphaValue == 1)
-        try await Task.sleep(for: .milliseconds(1100))
-        #expect(StageView.holds(two), "out for over a second: WebKit may give it back white, so the stage holds")
-    }
-
-    @Test("A hold cut short by the stage leaving its window never leaves the page unseen")
-    func cutShort() async throws {
-        let (window, stage) = stage()
-        defer { window.close() }
-        stage.show(page())
-        let new = page()
-        stage.show(new)
-        // Not asserted unseen here: a web view with no web process yet has WebKit
-        // answer `_doAfterNextPresentationUpdate:` at once, so the hold may already be over.
         window.contentView = nil
         stage.layout()
         window.contentView = stage
         stage.layout()
-        try await Task.sleep(for: .milliseconds(500))
-        #expect(new.superview === stage)
-        #expect(new.alphaValue == 1)
-        #expect(stage.subviews == [new])
+        try await Task.sleep(for: .milliseconds(350))
+        #expect(two.superview === stage && two.alphaValue == 1 && stage.subviews == [two])
+        // Back inside a second: no hold; out >1s: held.
+        stage.show(one)
+        #expect(stage.subviews == [one] && one.alphaValue == 1)
+        try await Task.sleep(for: .milliseconds(1050))
+        #expect(StageView.holds(two))
     }
 }

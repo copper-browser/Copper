@@ -8,7 +8,8 @@ import Testing
 
 @Suite("Finding bw")
 struct BitwardenDiscoveryTests {
-    @Test func versionManagersAreLooked() {
+    @Test func versionManagersAreLookedNewestNvmNodeFirst() throws {
+        // Version managers are looked in.
         let home = URL(fileURLWithPath: "/Users/someone")
         let paths = Bitwarden.managedLocations(home: home)
         #expect(paths.first == "/Users/someone/.local/bin/bw")
@@ -16,20 +17,22 @@ struct BitwardenDiscoveryTests {
         #expect(paths.contains("/Users/someone/.npm-global/bin/bw"))
         #expect(paths.contains("/Users/someone/.bun/bin/bw"))
         #expect(paths.contains("/Users/someone/.local/share/mise/shims/bw"))
-    }
 
-    @Test func newestNodeFirstForNvm() throws {
-        let home = FileManager.default.temporaryDirectory.appendingPathComponent("bwhome-\(UUID().uuidString)")
-        defer { try? FileManager.default.removeItem(at: home) }
-        for version in ["v18.20.4", "v22.11.0", "v20.9.0"] {
-            try FileManager.default.createDirectory(at: home.appendingPathComponent(".nvm/versions/node/\(version)/bin"), withIntermediateDirectories: true)
+        // Newest Node first for nvm.
+        do {
+            let home = FileManager.default.temporaryDirectory.appendingPathComponent("bwhome-\(UUID().uuidString)")
+            defer { try? FileManager.default.removeItem(at: home) }
+            for version in ["v18.20.4", "v22.11.0", "v20.9.0"] {
+                try FileManager.default.createDirectory(at: home.appendingPathComponent(".nvm/versions/node/\(version)/bin"), withIntermediateDirectories: true)
+            }
+            let nvm = Bitwarden.managedLocations(home: home).filter { $0.contains(".nvm/") }
+            #expect(nvm.map { URL(fileURLWithPath: $0).deletingLastPathComponent().deletingLastPathComponent().lastPathComponent }
+                    == ["v22.11.0", "v20.9.0", "v18.20.4"])
         }
-        let nvm = Bitwarden.managedLocations(home: home).filter { $0.contains(".nvm/") }
-        #expect(nvm.map { URL(fileURLWithPath: $0).deletingLastPathComponent().deletingLastPathComponent().lastPathComponent }
-                == ["v22.11.0", "v20.9.0", "v18.20.4"])
     }
 
-    @Test func readsThePathOutOfAShellsAnswer() throws {
+    @Test func aShellsPathIsReadAndTheBwFolderGoesFirstOnlyWhenNobodyElseWrites() throws {
+        // Reads the path out of a shell's answer.
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("bwbin-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -41,11 +44,9 @@ struct BitwardenDiscoveryTests {
         #expect(found == bw.path)
         #expect(Bitwarden.lookUp(["/bin/sh", "-c", "echo /nowhere/bw"]) == nil)
         #expect(Bitwarden.lookUp(["/bin/sh", "-c", "sleep 5"], timeout: 0.3) == nil)
-    }
 
-    // An npm bw is `#!/usr/bin/env node`: its own folder goes first on the child's
-    // PATH (Copper from the Dock has launchd's), unless someone else could write there.
-    @Test func bwFolderFirstOnlyWhenNobodyElseWrites() throws {
+        // An npm bw is `#!/usr/bin/env node`: its own folder goes first on the child's
+        // PATH (Copper from the Dock has launchd's), unless someone else could write there.
         let files = FileManager.default
         let root = files.temporaryDirectory.appendingPathComponent("bwpath-\(UUID().uuidString)")
         defer { try? files.removeItem(at: root) }

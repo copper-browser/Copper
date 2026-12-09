@@ -17,17 +17,14 @@ private func hex(_ text: String) -> Data {
     return out
 }
 
-// MARK: - phrase
-
-@Test func wordlistIsBIP39English() {
+/// The phrase: BIP-39 English wordlist, Trezor's 256-bit reference vectors (python-mnemonic vectors.json),
+/// lenient reading, and what it refuses.
+@Test func phraseIsBIP39AndReadsLenientlyAndRefusesWhatIsWrong() throws {
     #expect(SyncPhrase.words.count == 2048)
     #expect(Set(SyncPhrase.words).count == 2048)
     let digest = SHA256.hash(data: Data((SyncPhrase.words.joined(separator: "\n") + "\n").utf8))
     #expect(digest.map { String(format: "%02x", $0) }.joined() == "2f5eed53a4727b4bf8880d8f3f199efc90e58503646d9ff8eff3a2ed3b24dbda")
-}
 
-/// Trezor's BIP-39 reference vectors (python-mnemonic vectors.json), the 256-bit ones.
-@Test func phraseMatchesReferenceVectors() throws {
     let vectors = [
         ("0000000000000000000000000000000000000000000000000000000000000000",
          "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon art"),
@@ -42,19 +39,14 @@ private func hex(_ text: String) -> Data {
         #expect(SyncPhrase.words(for: hex(entropy)).joined(separator: " ") == phrase)
         #expect(try SyncPhrase.entropy(from: phrase) == hex(entropy))
     }
-}
 
-@Test func phraseReadsLeniently() throws {
     let entropy = SyncPhrase.fresh()
     let words = SyncPhrase.words(for: entropy)
     let numbered = words.enumerated().map { "\($0.offset + 1). \($0.element.uppercased())" }.joined(separator: "\n")
     #expect(try SyncPhrase.entropy(from: numbered) == entropy)
     let short = words.map { String($0.prefix(4)) }.joined(separator: ", ")
     #expect(try SyncPhrase.entropy(from: short) == entropy)
-}
 
-@Test func phraseRefusesWhatIsWrong() {
-    let words = SyncPhrase.words(for: SyncPhrase.fresh())
     #expect(throws: SyncPhrase.Problem.count(23)) { try SyncPhrase.entropy(from: words.dropLast().joined(separator: " ")) }
     #expect(throws: SyncPhrase.Problem.word("qwerty")) { try SyncPhrase.entropy(from: (words.dropLast() + ["qwerty"]).joined(separator: " ")) }
     // Swapping two different words breaks the checksum (or, rarely, not: try a few).
@@ -68,9 +60,8 @@ private func hex(_ text: String) -> Data {
     #expect(caught >= 5)
 }
 
-// MARK: - sealed files
-
-@Test func sealedFilesOpenOnlyWhereTheyWereWritten() throws {
+/// Sealed files open only where they were written; names come from the phrase and say nothing.
+@Test func sealedFilesOpenOnlyWhereTheyWereWrittenAndNamesSayNothing() throws {
     let keys = SyncKeys(entropy: SyncPhrase.fresh())
     let json = Data(#"{"hello":"world"}"#.utf8)
     let sealed = try keys.seal(json, chain: keys.chain, scope: "s", file: "a.cps")
@@ -88,9 +79,7 @@ private func hex(_ text: String) -> Data {
     #expect(throws: SyncKeys.Failure.tampered) { try keys.open(sealed.prefix(sealed.count - 1), chain: keys.chain, scope: "s", file: "a.cps") }
     #expect(throws: SyncKeys.Failure.short) { try keys.open(sealed.prefix(10), chain: keys.chain, scope: "s", file: "a.cps") }
     #expect(throws: SyncKeys.Failure.notOurs) { try keys.open(Data(repeating: 7, count: 100), chain: keys.chain, scope: "s", file: "a.cps") }
-}
 
-@Test func namesComeFromThePhraseAndSayNothing() {
     let entropy = SyncPhrase.fresh()
     let a = SyncKeys(entropy: entropy), b = SyncKeys(entropy: entropy), c = SyncKeys(entropy: SyncPhrase.fresh())
     #expect(a.chain == b.chain && a.scope("main") == b.scope("main"))
@@ -100,28 +89,25 @@ private func hex(_ text: String) -> Data {
     #expect(SyncKeys.base32(Data("foobar".utf8)) == "mzxw6ytboi") // RFC 4648 §10
 }
 
-// MARK: - clock and replica
-
-@Test func clockStampsSortAsTheyHappen() {
+/// Clock stamps sort as they happen; three devices' logs read in every order, twice over, give the same
+/// replica; out-of-order logs wait for their gap; a snapshot never brings back what was deleted.
+@Test func theReplicaAgreesWhateverOrderAndKeepsDeletionsDeleted() {
     var clock = SyncClock(device: "aaaa")
     let one = clock.tick(now: 1_000), two = clock.tick(now: 1_000), three = clock.tick(now: 999)
     #expect(one < two && two < three)
     clock.observe(SyncClock.stamp(wall: 5_000, count: 3, device: "bbbb"))
     #expect(clock.tick(now: 10) > SyncClock.stamp(wall: 5_000, count: 3, device: "bbbb"))
     #expect(SyncClock.wall(one) == 1_000)
-}
 
-/// Three devices' logs, read in every order, twice over: the same replica.
-@Test func replicasAgreeWhateverOrderFilesArriveIn() {
     var clocks = ["a", "b", "c"].map { SyncClock(device: $0) }
     var logs: [SyncFile] = []
-    var now: Int64 = 1_000
+    var wall: Int64 = 1_000
     for seq in 1...3 {
         for d in 0..<3 {
-            now += Int64.random(in: 0...2)
+            wall += Int64.random(in: 0...2)
             let ops = [
-                SyncOp(k: "bm:shared", h: clocks[d].tick(now: now), v: "\"\(clocks[d].device)\(seq)\""),
-                SyncOp(k: "bm:\(clocks[d].device)\(seq)", h: clocks[d].tick(now: now), v: seq == 2 && d == 1 ? nil : "1"),
+                SyncOp(k: "bm:shared", h: clocks[d].tick(now: wall), v: "\"\(clocks[d].device)\(seq)\""),
+                SyncOp(k: "bm:\(clocks[d].device)\(seq)", h: clocks[d].tick(now: wall), v: seq == 2 && d == 1 ? nil : "1"),
             ]
             logs.append(.log(device: clocks[d].device, seq: seq, ops: ops))
         }
@@ -129,25 +115,20 @@ private func hex(_ text: String) -> Data {
     var reference = SyncReplica()
     for log in logs { reference.ingest(log: log) }
     for _ in 0..<50 {
-        var replica = SyncReplica()
-        for log in (logs + logs).shuffled() { replica.ingest(log: log) }
-        #expect(replica.records == reference.records)
-        #expect(replica.vv == ["a": 3, "b": 3, "c": 3] && !replica.gaps)
+        var shuffled = SyncReplica()
+        for log in (logs + logs).shuffled() { shuffled.ingest(log: log) }
+        #expect(shuffled.records == reference.records)
+        #expect(shuffled.vv == ["a": 3, "b": 3, "c": 3] && !shuffled.gaps)
     }
-}
 
-@Test func outOfOrderLogsWaitForTheirGap() {
-    var replica = SyncReplica()
-    replica.ingest(log: .log(device: "a", seq: 2, ops: [SyncOp(k: "x", h: "2", v: "2")]))
-    #expect(replica.vv["a"] == 0 && replica.gaps)
-    #expect(replica.ingest(log: .log(device: "a", seq: 2, ops: [SyncOp(k: "x", h: "2", v: "2")])).isEmpty)
-    replica.ingest(log: .log(device: "a", seq: 1, ops: [SyncOp(k: "x", h: "1", v: "1")]))
-    #expect(replica.vv["a"] == 2 && !replica.gaps && replica.records["x"]?.v == "2")
-}
+    var waiting = SyncReplica()
+    waiting.ingest(log: .log(device: "a", seq: 2, ops: [SyncOp(k: "x", h: "2", v: "2")]))
+    #expect(waiting.vv["a"] == 0 && waiting.gaps)
+    #expect(waiting.ingest(log: .log(device: "a", seq: 2, ops: [SyncOp(k: "x", h: "2", v: "2")])).isEmpty)
+    waiting.ingest(log: .log(device: "a", seq: 1, ops: [SyncOp(k: "x", h: "1", v: "1")]))
+    #expect(waiting.vv["a"] == 2 && !waiting.gaps && waiting.records["x"]?.v == "2")
 
-/// A snapshot never brings back what was deleted, and a deletion it covers
-/// clears the record even once the tombstone is gone.
-@Test func snapshotsKeepDeletionsDeleted() {
+    // A deletion a snapshot covers clears the record even once the tombstone is gone.
     var writer = SyncReplica()
     writer.ingest(log: .log(device: "a", seq: 1, ops: [SyncOp(k: "x", h: "1", v: "1"), SyncOp(k: "y", h: "1", v: "1")]))
     let old = SyncFile(kind: "snapshot", device: "a", at: 0, vv: writer.vv, records: writer.records)
@@ -169,23 +150,21 @@ private func hex(_ text: String) -> Data {
     #expect(late.records["x"] == nil && late.records["y"]?.v == "1" && late.vv["a"] == 2)
     // And a log the snapshot covers changes nothing.
     #expect(late.ingest(log: .log(device: "a", seq: 2, ops: [SyncOp(k: "x", h: "2", v: nil)])).isEmpty)
-}
 
-@Test func snapshotsDropOldTombstonesAndHistory() {
+    // Snapshots drop old tombstones and history.
     let day: Int64 = 86_400_000, now: Int64 = 200 * day
-    var replica = SyncReplica()
-    replica.records = [
+    var aged = SyncReplica()
+    aged.records = [
         "bm:old-gone": SyncRecord(h: SyncClock.stamp(wall: now - 50 * day, count: 0, device: "a"), v: nil, o: "a:1"),
         "bm:new-gone": SyncRecord(h: SyncClock.stamp(wall: now - 10 * day, count: 0, device: "a"), v: nil, o: "a:1"),
         "h:old": SyncRecord(h: SyncClock.stamp(wall: now - 100 * day, count: 0, device: "a"), v: "1", o: "a:1"),
         "bm:old": SyncRecord(h: SyncClock.stamp(wall: now - 100 * day, count: 0, device: "a"), v: "1", o: "a:1"),
     ]
-    #expect(Set(replica.kept(now: now).keys) == ["bm:new-gone", "bm:old"])
+    #expect(Set(aged.kept(now: now).keys) == ["bm:new-gone", "bm:old"])
 }
 
-// MARK: - documents as records
-
-@Test func documentsSurviveTheTripThroughRecords() {
+/// Documents survive the trip through records; edits on two Macs merge record by record.
+@Test func documentsSurviveRecordsAndEditsOnTwoMacsMerge() {
     let work = Space(name: "Work"), home = Space(name: "Home")
     let folder = CloudDocs.Folder(id: UUID(), name: "Docs", hue: 0.3, space: work.id, slot: nil)
     let tabs = [
@@ -204,10 +183,8 @@ private func hex(_ text: String) -> Data {
     let settings = CloudDocs.Settings(values: ["look": "dark", "shield": "true", "not.allowed": "x"])
     #expect(SyncRecords.settings(SyncRecords.records(settings)).values == ["look": "dark", "shield": "true"])
     #expect(SyncRecords.records(settings)["set:not.allowed"] == nil)
-}
 
-/// Two Macs filing different things: neither edit touches the other's record.
-@Test func editsOnTwoMacsMergeRecordByRecord() {
+    // Two Macs filing different things: neither edit touches the other's record.
     let space = Space(name: "Work")
     let base = CloudDocs.Spaces(spaces: [space], tabs: [], groups: [])
     func tab(_ host: String) -> CloudDocs.KeptTab {

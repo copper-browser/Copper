@@ -8,8 +8,9 @@ import Testing
 @Suite("See-through window")
 @MainActor
 struct SheerTests {
-    @Test("A colour, a gradient and Copper's default clear; your own picture and a scene stay solid")
-    func whichSpacesClear() {
+    @Test("Colours, gradients and the default clear (pictures and scenes stay solid); off when turned off, refused or full screen")
+    func whichSpacesClearAndWhenAllowed() {
+        // A colour, a gradient and Copper's default clear; your own picture and a scene stay solid
         #expect(Sheer.clears(.plain))
         #expect(Sheer.clears(SpaceTheme.hue(0.6)))
         #expect(Sheer.clears(SpaceTheme(colors: [.init(r: 0.9, g: 0.4, b: 0.3), .init(r: 0.3, g: 0.4, b: 0.9)], intensity: 0.6)))
@@ -20,10 +21,8 @@ struct SheerTests {
         var scene = SpaceTheme.plain
         scene.motion = .init(style: "ribbons")
         #expect(!Sheer.clears(scene))
-    }
 
-    @Test("Off when turned off, under Reduce transparency or Increase contrast, and in full screen")
-    func whenAllowed() {
+        // Off when turned off, under Reduce transparency or Increase contrast, and in full screen
         #expect(Sheer.allowed(chosen: true, refused: false, fullScreen: false))
         #expect(!Sheer.allowed(chosen: false, refused: false, fullScreen: false))
         #expect(!Sheer.allowed(chosen: true, refused: true, fullScreen: false))

@@ -49,8 +49,10 @@ private func code(_ work: () throws -> Any) -> String? {
     }
 }
 
-@Suite struct AddonVoiceRulesTests {
-    @Test func theShimHasTheVoiceNamespaceFrozen() throws {
+/// Serialized: the routing checks use the real Voice session and the real agent draft.
+@Suite(.serialized) struct AddonVoiceTests {
+    @Test @MainActor func theShimFreezesTheVoiceNamespaceAndEveryMethodNeedsTheAgentCapability() throws {
+        // The shim has the voice namespace frozen.
         let text = try String(contentsOf: repo.appendingPathComponent("Sources/Search/Fork/Addons/Resources/bridge.js"), encoding: .utf8)
         for method in ["voice.state", "voice.start", "voice.stop", "voice.cancel"] {
             #expect(text.contains("call(\"\(method)\")"), "\(method)")
@@ -58,9 +60,8 @@ private func code(_ work: () throws -> Any) -> String? {
         #expect(text.contains("Object.freeze(copper.voice);"))
         // The header every platform's copy carries is still the first line.
         #expect(text.hasPrefix("// Copper addon bridge, v1. CANONICAL COPY"))
-    }
 
-    @MainActor @Test func everyMethodNeedsTheAgentCapability() {
+        // Every method needs the agent capability.
         let slot = Recording()
         let others: Set<AddonCapability> = Set(AddonCapability.allCases).subtracting([.agent])
         for method in AddonVoice.methods.sorted() {
@@ -73,7 +74,8 @@ private func code(_ work: () throws -> Any) -> String? {
         #expect(code { try AddonVoice.call("voice.listen", granted: [.agent], slot: slot) } == "bad_request")
     }
 
-    @MainActor @Test func stopAndCancelWithNothingUnderWayAreFine() throws {
+    @Test @MainActor func stopAndCancelAreFineIdleAndLeaveOtherDictationsAlone() throws {
+        // Stop and cancel with nothing under way are fine.
         let slot = Recording()
         for method in ["voice.stop", "voice.cancel"] {
             let answer = try AddonVoice.call(method, granted: [.agent], slot: slot) as? [String: Any]
@@ -82,9 +84,26 @@ private func code(_ work: () throws -> Any) -> String? {
         #expect(slot.asked == 2, "a voice call marks the page as one that dictates")
         #expect(slot.acted == 2, "a state event is owed after each")
         #expect(slot.finals.isEmpty && slot.errors.isEmpty && slot.partials.isEmpty)
+
+        // Stop and cancel leave other dictations alone.
+        do {
+            let voice = Voice.shared
+            let slot = Recording()
+            let other = Recording()
+            voice.benchLand("words", for: slot)
+            let session = voice.session
+            voice.stop(for: other)
+            voice.cancel(for: other)
+            voice.stop(for: slot)
+            voice.cancel(for: slot)
+            #expect(voice.session == session, "nothing under way: nothing cancelled")
+            #expect(!voice.serves(slot) && !voice.serves(other))
+            #expect(other.finals.isEmpty && other.errors.isEmpty)
+        }
     }
 
-    @MainActor @Test func stateHasTheContractsShape() throws {
+    @Test @MainActor func stateHasTheContractsShapeStartIsRefusedWithItsCodesAndErrorsAreShort() throws {
+        // State has the contract's shape.
         let keys: Set<String> = ["available", "enabled", "mic", "reason", "trigger", "finish", "active", "phase"]
         let idle = AddonVoice.state(snapshot(.ready))
         #expect(Set(idle.keys) == keys)
@@ -116,30 +135,30 @@ private func code(_ work: () throws -> Any) -> String? {
 
         let event = AddonVoice.stateEvent(snapshot(.ready))
         #expect(event["type"] as? String == "state" && Set(event.keys) == keys.union(["type"]))
-    }
 
-    @MainActor @Test func startIsRefusedWithTheContractsCodes() {
-        #expect(AddonVoice.refusal(snapshot(.hidden, available: false, enabled: false))?.error.code == "disabled")
-        #expect(AddonVoice.refusal(snapshot(.hidden, enabled: false))?.error.code == "disabled")
-        #expect(AddonVoice.refusal(snapshot(.hidden, enabled: false))?.opensSettings == false)
+        // Start is refused with the contract's codes.
+        do {
+            #expect(AddonVoice.refusal(snapshot(.hidden, available: false, enabled: false))?.error.code == "disabled")
+            #expect(AddonVoice.refusal(snapshot(.hidden, enabled: false))?.error.code == "disabled")
+            #expect(AddonVoice.refusal(snapshot(.hidden, enabled: false))?.opensSettings == false)
 
-        let listen = AddonVoice.refusal(snapshot(.unavailable(Listen.blocksDictation)))
-        #expect(listen == AddonVoice.Refusal(error: AddonBridgeError("busy", Listen.blocksDictation)))
-        #expect(AddonVoice.refusal(snapshot(.unavailable(AddonVoice.elsewhere)))?.error.code == "busy")
+            let listen = AddonVoice.refusal(snapshot(.unavailable(Listen.blocksDictation)))
+            #expect(listen == AddonVoice.Refusal(error: AddonBridgeError("busy", Listen.blocksDictation)))
+            #expect(AddonVoice.refusal(snapshot(.unavailable(AddonVoice.elsewhere)))?.error.code == "busy")
 
-        // The model not ready: Settings › Intelligence › Voice opens, as the pane's mic opens it.
-        let waiting = AddonVoice.refusal(snapshot(.waiting("Set up voice in Settings")))
-        #expect(waiting == AddonVoice.Refusal(error: AddonBridgeError("not_ready", "Set up voice in Settings"), opensSettings: true))
-        // Being prepared on this Mac: a moment's wait, not a trip to Settings.
-        let preparing = AddonVoice.refusal(snapshot(.preparing))
-        #expect(preparing == AddonVoice.Refusal(error: AddonBridgeError("not_ready", Voice.preparingNote)))
+            // The model not ready: Settings › Intelligence › Voice opens, as the pane's mic opens it.
+            let waiting = AddonVoice.refusal(snapshot(.waiting("Set up voice in Settings")))
+            #expect(waiting == AddonVoice.Refusal(error: AddonBridgeError("not_ready", "Set up voice in Settings"), opensSettings: true))
+            // Being prepared on this Mac: a moment's wait, not a trip to Settings.
+            let preparing = AddonVoice.refusal(snapshot(.preparing))
+            #expect(preparing == AddonVoice.Refusal(error: AddonBridgeError("not_ready", Voice.preparingNote)))
 
-        #expect(AddonVoice.refusal(snapshot(.ready)) == nil)
-        // Its own dictation already under way: start is done, not refused.
-        #expect(AddonVoice.refusal(snapshot(.ready, active: true)) == nil)
-    }
+            #expect(AddonVoice.refusal(snapshot(.ready)) == nil)
+            // Its own dictation already under way: start is done, not refused.
+            #expect(AddonVoice.refusal(snapshot(.ready, active: true)) == nil)
+        }
 
-    @MainActor @Test func errorsHaveShortCodes() {
+        // Errors have short codes.
         #expect(Voice.code(for: Voice.denied) == "mic_denied")
         #expect(Voice.code(for: Voice.loadFailed) == "model_failed")
         #expect(Voice.code(for: "Hold to talk") == "hold")
@@ -151,11 +170,9 @@ private func code(_ work: () throws -> Any) -> String? {
         #expect(Voice.code(for: "The microphone was disconnected — try again") == "mic_failed")
         #expect(Voice.code(for: Voice.words(for: VoiceCaptureError.noInput)) == "mic_failed")
     }
-}
 
-/// The real Voice session and the real agent draft, one test at a time.
-@Suite(.serialized) struct AddonVoiceRoutingTests {
-    @MainActor @Test func wordsForTheAddonNeverTouchTheDraft() {
+    @Test @MainActor func wordsForTheAddonNeverTouchTheDraftAndTheComposerStillGetsItsOwn() {
+        // Words for the addon never touch the draft.
         let voice = Voice.shared
         let agent = Agent.shared
         let saved = agent.draft
@@ -179,55 +196,42 @@ private func code(_ work: () throws -> Any) -> String? {
         #expect(agent.draft == "Keep this.")
         #expect(voice.lastSent == nil)
         #expect(slot.finals.map(\.text) == ["open the logs", "and file a bug"])
-    }
 
-    @MainActor @Test func nothingHeardHandsNothingOver() {
-        let agent = Agent.shared
-        let saved = agent.draft
-        defer { agent.draft = saved }
-        agent.draft = "Draft"
-        let slot = Recording()
-        Voice.shared.benchLand("   ", for: slot)
-        // No final: an addon set to send must not send its draft for silence.
-        #expect(slot.finals.isEmpty && slot.errors.isEmpty)
-        #expect(agent.draft == "Draft")
-        #expect(Voice.shared.timeline.contains { $0.event == "empty" })
-    }
+        // Nothing heard hands nothing over.
+        do {
+            let agent = Agent.shared
+            let saved = agent.draft
+            defer { agent.draft = saved }
+            agent.draft = "Draft"
+            let slot = Recording()
+            Voice.shared.benchLand("   ", for: slot)
+            // No final: an addon set to send must not send its draft for silence.
+            #expect(slot.finals.isEmpty && slot.errors.isEmpty)
+            #expect(agent.draft == "Draft")
+            #expect(Voice.shared.timeline.contains { $0.event == "empty" })
+        }
 
-    @MainActor @Test func theComposerStillGetsItsOwnWords() {
-        let voice = Voice.shared
-        let agent = Agent.shared
-        let saved = agent.draft
-        defer { agent.draft = saved }
-        let slot = Recording()
-        // A dictation for the addon first, so the composer's has to take its place back.
-        voice.benchLand("for the addon", for: slot)
+        // The composer still gets its own words.
+        do {
+            let voice = Voice.shared
+            let agent = Agent.shared
+            let saved = agent.draft
+            defer { agent.draft = saved }
+            let slot = Recording()
+            // A dictation for the addon first, so the composer's has to take its place back.
+            voice.benchLand("for the addon", for: slot)
 
-        agent.draft = "Note:"
-        voice.benchLand("check the build", for: nil)
-        #expect(agent.draft == "Note: check the build")
-        #expect(voice.lastInsert?.piece == " check the build" && voice.lastInsert?.via == "draft")
-        #expect(voice.target == .composer && voice.aimed(at: nil) && !voice.aimed(at: slot))
-        #expect(slot.finals.map(\.text) == ["for the addon"], "the addon hears nothing of the composer's dictation")
+            agent.draft = "Note:"
+            voice.benchLand("check the build", for: nil)
+            #expect(agent.draft == "Note: check the build")
+            #expect(voice.lastInsert?.piece == " check the build" && voice.lastInsert?.via == "draft")
+            #expect(voice.target == .composer && voice.aimed(at: nil) && !voice.aimed(at: slot))
+            #expect(slot.finals.map(\.text) == ["for the addon"], "the addon hears nothing of the composer's dictation")
 
-        // At a caret mid-draft, spaced as ever.
-        agent.draft = "Check build"
-        voice.benchLand("the", for: nil, range: NSRange(location: 6, length: 0))
-        #expect(agent.draft == "Check the build")
-    }
-
-    @MainActor @Test func stopAndCancelLeaveOtherDictationsAlone() {
-        let voice = Voice.shared
-        let slot = Recording()
-        let other = Recording()
-        voice.benchLand("words", for: slot)
-        let session = voice.session
-        voice.stop(for: other)
-        voice.cancel(for: other)
-        voice.stop(for: slot)
-        voice.cancel(for: slot)
-        #expect(voice.session == session, "nothing under way: nothing cancelled")
-        #expect(!voice.serves(slot) && !voice.serves(other))
-        #expect(other.finals.isEmpty && other.errors.isEmpty)
+            // At a caret mid-draft, spaced as ever.
+            agent.draft = "Check build"
+            voice.benchLand("the", for: nil, range: NSRange(location: 6, length: 0))
+            #expect(agent.draft == "Check the build")
+        }
     }
 }

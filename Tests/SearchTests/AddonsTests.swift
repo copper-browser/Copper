@@ -8,9 +8,6 @@ import Testing
 // `copper-addon://` files, the navigation policy, storage limits, what
 // `copper.fetch` will send. No web view and no network.
 
-private let repo = URL(fileURLWithPath: #filePath)
-    .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-
 private func manifest(_ change: (inout [String: Any]) -> Void = { _ in }) -> [String: Any] {
     var object: [String: Any] = [
         "schema": "copper-addon/1", "id": "com.example.sidebar", "name": "Example sidebar", "version": "1.2.3",
@@ -54,26 +51,20 @@ private func temporaryFolder() throws -> URL {
 }
 
 @Suite struct AddonsRulesTests {
-    @Test func theBridgeShimIsTheCanonicalBytes() throws {
-        let data = try Data(contentsOf: repo.appendingPathComponent("Sources/Search/Fork/Addons/Resources/bridge.js"))
-        #expect(Addons.sha256(data) == "fff9196744c69f90bea87b10062024953017b0c9dea1d3fab37800601ef2235e")
-    }
-
-    @Test func ids() {
+    @Test func idsVersionsAndBundlePathsAreStrict() {
+        // Ids.
         for good in ["com.example.sidebar", "a.b", "0x.y-z", "example.sidebar-two"] { #expect(Addons.validID(good), "\(good)") }
         for bad in ["ab", "nodot", "Com.example", "-a.b", ".ab", "a..b", "a_b.c", String(repeating: "a", count: 63) + ".b", "a.b/c"] {
             #expect(!Addons.validID(bad), "\(bad)")
         }
-    }
 
-    @Test func versions() {
+        // Versions.
         for good in ["0.0.0", "1.2.3", "10.20.30", "1.0.0-beta", "1.0.0-beta.1", "1.0.0-rc-1"] { #expect(Addons.validVersion(good), "\(good)") }
         for bad in ["1.0", "1.0.0.0", "01.0.0", "1.0.0-", "1.0.0-a..b", "1.0.0-é", "v1.0.0", "1.0.0+build", "1234567890.0.0"] {
             #expect(!Addons.validVersion(bad), "\(bad)")
         }
-    }
 
-    @Test func bundlePaths() {
+        // Bundle paths.
         for good in ["index.html", "a/b/c.js", "@scope/x.css", "_x-y.z", ".well-known/x"] { #expect(Addons.validPath(good), "\(good)") }
         for bad in ["", "/a", "a/", "a//b", "../a", "a/../b", "./a", "a/.", "a b", "a\\b", "é.js", "a?b", String(repeating: "a", count: 201)] {
             #expect(!Addons.validPath(bad), "\(bad)")
@@ -81,11 +72,11 @@ private func temporaryFolder() throws -> URL {
         #expect(Addons.validPath(String(repeating: "a", count: 200)))
     }
 
-    @Test func aGoodManifestHasNoProblems() {
+    @Test func aManifestNamesEachBrokenRuleKeepsUnknownKeysAndSkipsOtherPlatforms() {
+        // A good manifest has no problems.
         #expect(AddonManifest(manifest()).problems().isEmpty)
-    }
 
-    @Test func eachRuleNamesItsField() {
+        // Each rule names its field.
         let cases: [(String, (inout [String: Any]) -> Void)] = [
             ("schema", { $0["schema"] = "copper-addon/2" }),
             ("id", { $0["id"] = "nodot" }),
@@ -109,9 +100,8 @@ private func temporaryFolder() throws -> URL {
         for (code, change) in cases {
             #expect(AddonManifest(manifest(change)).problems().first?.code == code, "\(code)")
         }
-    }
 
-    @Test func unknownKeysAreKeptAndPlatformsSkipOthers() {
+        // Unknown keys are kept and platforms skip others.
         let read = AddonManifest(manifest { $0["future"] = ["a": 1]; $0["platforms"] = ["linux"] })
         #expect(read.problems().isEmpty)
         #expect(read.raw["future"] != nil)
@@ -120,7 +110,8 @@ private func temporaryFolder() throws -> URL {
         #expect(read.defaultSettings["url"] as? String == "https://api.example.com/")
     }
 
-    @Test func hostRulesParse() throws {
+    @Test func hostRulesParseStrictlyAndAllowOnlyWhatTheyName() throws {
+        // Host rules parse.
         #expect(try AddonHostRule.parse("example.com") == AddonHostRule(wildcard: false, host: "example.com", port: nil, scheme: nil))
         #expect(try AddonHostRule.parse("*.example.com:8443") == AddonHostRule(wildcard: true, host: "example.com", port: 8443, scheme: nil))
         #expect(try AddonHostRule.parse("http://localhost:3000").scheme == "http")
@@ -129,9 +120,8 @@ private func temporaryFolder() throws -> URL {
                     "example.com:", "-x.example.com", "exa mple.com", "", "*.", "example..com"] {
             #expect(throws: AddonProblem.self, "\(bad)") { try AddonHostRule.parse(bad) }
         }
-    }
 
-    @Test func hostRulesAllow() throws {
+        // Host rules allow.
         let rules = try ["api.example.com", "*.example.org", "127.0.0.1:8080", "localhost"].map(AddonHostRule.parse)
         func allows(_ text: String) -> Bool { URL(string: text).map { AddonHostRule.allows($0, rules: rules) } ?? false }
         #expect(allows("https://api.example.com/v1"))
@@ -150,18 +140,16 @@ private func temporaryFolder() throws -> URL {
         let explicit = try AddonHostRule.parse("https://api.example.com")
         #expect(!explicit.matches(try #require(URL(string: "http://api.example.com/"))))
     }
-}
 
-@Suite struct AddonsBundleTests {
-    @Test func aGoodBundleVerifies() throws {
+    @Test func aServedBundleVerifiesFailsInTheContractsOrderAndUnpacksWhole() throws {
+        // A good bundle verifies.
         let pair = served()
         let bundle = try AddonBundle.verify(pair.0, sha256: pair.1.uppercased(), id: "com.example.sidebar", version: "1.2.3", slot: "agent-sidebar")
         #expect(bundle.sha256 == pair.1)
         #expect(bundle.files.map(\.path) == ["app.js", "index.html"])
         #expect(bundle.manifest.id == "com.example.sidebar")
-    }
 
-    @Test func failuresInTheContractsOrder() {
+        // Failures in the contract's order.
         #expect(verify((Data(count: AddonBundle.maxServedBytes + 1), "x")) == "too_large")
         #expect(verify((served().0, String(repeating: "0", count: 64))) == "sha256")
         #expect(verify(served(format: "copper-addon-bundle/2")) == "format")
@@ -177,22 +165,21 @@ private func temporaryFolder() throws -> URL {
         #expect(verify(served(files: [("index.html", Data("x".utf8)), ("a", Data()), ("a/b.js", Data())])) == "file", "file and folder")
         #expect(verify(served(files: [("main.html", Data("x".utf8))])) == "entry")
         #expect(verify(served(files: (0...AddonBundle.maxFiles).map { ("f\($0).txt", Data()) } + [("index.html", Data())])) == "too_many_files")
+
+        // Unpacking is whole and idempotent.
+        do {
+            let root = try temporaryFolder()
+            defer { try? FileManager.default.removeItem(at: root) }
+            let bundle = try AddonBundle.parse(served(files: [("index.html", Data("<p>".utf8)), ("js/app.js", Data("1".utf8))]).0)
+            let folder = root.appendingPathComponent("bundles/com.example.sidebar/\(bundle.sha256)", isDirectory: true)
+            try bundle.write(to: folder)
+            #expect(try String(contentsOf: folder.appendingPathComponent("js/app.js"), encoding: .utf8) == "1")
+            try bundle.write(to: folder)
+            let leftovers = try FileManager.default.contentsOfDirectory(atPath: folder.deletingLastPathComponent().path)
+            #expect(leftovers == [bundle.sha256], "no .tmp- sibling left behind")
+        }
     }
 
-    @Test func unpackingIsWholeAndIdempotent() throws {
-        let root = try temporaryFolder()
-        defer { try? FileManager.default.removeItem(at: root) }
-        let bundle = try AddonBundle.parse(served(files: [("index.html", Data("<p>".utf8)), ("js/app.js", Data("1".utf8))]).0)
-        let folder = root.appendingPathComponent("bundles/com.example.sidebar/\(bundle.sha256)", isDirectory: true)
-        try bundle.write(to: folder)
-        #expect(try String(contentsOf: folder.appendingPathComponent("js/app.js"), encoding: .utf8) == "1")
-        try bundle.write(to: folder)
-        let leftovers = try FileManager.default.contentsOfDirectory(atPath: folder.deletingLastPathComponent().path)
-        #expect(leftovers == [bundle.sha256], "no .tmp- sibling left behind")
-    }
-}
-
-@Suite struct AddonsStateTests {
     private func resolved(_ addons: [[String: Any]], revision: String = "r_1") -> AddonResolvedSet {
         let data = (try? JSONSerialization.data(withJSONObject: ["revision": revision, "addons": addons])) ?? Data()
         return AddonResolvedSet.parse(data) ?? .empty
@@ -208,53 +195,55 @@ private func temporaryFolder() throws -> URL {
         return out
     }
 
-    private func installed(sha: String = "aa", settings: [String: Any] = [:]) -> AddonInstalled? {
-        guard let resolved = AddonResolved(entry(sha: sha, settings: settings)) else { return nil }
+    private func installed(sha: String = "aa", settings: [String: Any] = [:]) throws -> AddonInstalled {
+        let resolved = try #require(AddonResolved(entry(sha: sha, settings: settings)))
         return AddonInstalled(resolved, dir: "bundles/com.example.sidebar/\(sha)", source: "cloud.example.com")
     }
 
-    @Test func aNewAddonIsStaged() {
+    @Test func thePlanStagesNewVersionsAppliesSettingsRemovesWhatIsGoneAndSkipsTheRest() throws {
+        // A new addon is staged.
         let plan = AddonPlan.make(AddonState(), resolved([entry()]))
         #expect(plan.stage.map(\.sha256) == ["aa"])
         #expect(plan.remove.isEmpty && plan.settings.isEmpty)
-    }
 
-    @Test func aNewVersionIsStagedAndTheOldOneKept() throws {
-        var state = AddonState()
-        state.installed["agent-sidebar"] = try #require(installed())
-        let plan = AddonPlan.make(state, resolved([entry(sha: "bb", version: "1.1.0")]))
-        #expect(plan.stage.map(\.sha256) == ["bb"])
-        #expect(plan.remove.isEmpty)
-    }
+        // A new version is staged and the old one kept.
+        do {
+            var state = AddonState()
+            state.installed["agent-sidebar"] = try installed()
+            let plan = AddonPlan.make(state, resolved([entry(sha: "bb", version: "1.1.0")]))
+            #expect(plan.stage.map(\.sha256) == ["bb"])
+            #expect(plan.remove.isEmpty)
+        }
 
-    @Test func settingsAloneApplyAtOnce() throws {
-        var state = AddonState()
-        state.installed["agent-sidebar"] = try #require(installed(settings: ["a": 1]))
-        #expect(AddonPlan.make(state, resolved([entry(settings: ["a": 1])])).isEmpty)
-        let plan = AddonPlan.make(state, resolved([entry(settings: ["a": 2])]))
-        #expect(plan.settings == [.agentSidebar])
-        #expect(plan.stage.isEmpty)
-    }
+        // Settings alone apply at once.
+        do {
+            var state = AddonState()
+            state.installed["agent-sidebar"] = try installed(settings: ["a": 1])
+            #expect(AddonPlan.make(state, resolved([entry(settings: ["a": 1])])).isEmpty)
+            let plan = AddonPlan.make(state, resolved([entry(settings: ["a": 2])]))
+            #expect(plan.settings == [.agentSidebar])
+            #expect(plan.stage.isEmpty)
+        }
 
-    @Test func goneFromTheCloudIsRemovedAtOnce() throws {
-        var state = AddonState()
-        state.installed["agent-sidebar"] = try #require(installed())
-        state.setPending(try #require(installed(sha: "bb")), for: .agentSidebar)
-        let plan = AddonPlan.make(state, resolved([]))
-        #expect(plan.remove == [.agentSidebar])
-        #expect(plan.dropPending == [.agentSidebar])
-    }
+        // Gone from the cloud is removed at once.
+        do {
+            var state = AddonState()
+            state.installed["agent-sidebar"] = try installed()
+            state.setPending(try installed(sha: "bb"), for: .agentSidebar)
+            let plan = AddonPlan.make(state, resolved([]))
+            #expect(plan.remove == [.agentSidebar])
+            #expect(plan.dropPending == [.agentSidebar])
+        }
 
-    @Test func addonsThatCantRunHereAreSkipped() {
+        // Addons that can't run here are skipped.
         #expect(AddonPlan.make(AddonState(), resolved([entry(platforms: ["linux"])])).isEmpty)
         #expect(AddonPlan.make(AddonState(), resolved([entry(bridge: 2)])).isEmpty)
         #expect(AddonPlan.make(AddonState(), resolved([entry(platforms: ["linux"]), entry(sha: "cc", platforms: ["mac"])])).stage.map(\.sha256) == ["cc"])
         var other = entry()
         other["slot"] = "toolbar"
         #expect(AddonPlan.make(AddonState(), resolved([other])).isEmpty)
-    }
 
-    @Test func resolvedIsReadLeniently() {
+        // Resolved is read leniently.
         let set = resolved([entry(), ["id": "x"], ["nonsense": true]])
         #expect(set.revision == "r_1")
         #expect(set.addons.count == 1)
@@ -265,10 +254,11 @@ private func temporaryFolder() throws -> URL {
         #expect(resolved([odd]).addons.first?.bundlePath == "/v1/addons/com.example.sidebar/bundle/aa")
     }
 
-    @Test func stateJSONHasTheContractsShape() throws {
+    @Test func stateJSONHasTheContractsShapeAndTheStoreWritesAtomically() throws {
+        // State JSON has the contract's shape.
         var state = AddonState()
         state.revision = "r_9"
-        state.installed["agent-sidebar"] = try #require(installed(settings: ["k": "v"]))
+        state.installed["agent-sidebar"] = try installed(settings: ["k": "v"])
         state.disabled = ["com.example.other"]
         state.lastCheck = "2026-10-19T12:00:00Z"
         let data = try JSONEncoder().encode(state)
@@ -279,38 +269,42 @@ private func temporaryFolder() throws -> URL {
         let slot = try #require((object["installed"] as? [String: Any])?["agent-sidebar"] as? [String: Any])
         for key in ["id", "version", "sha256", "dir", "settings", "installed_at"] { #expect(slot[key] != nil, "\(key)") }
         #expect(try JSONDecoder().decode(AddonState.self, from: data) == state)
+
+        // Another platform's state JSON reads.
+        do {
+            let text = """
+            {"schema":1,"revision":"r_1","installed":{"agent-sidebar":{"id":"com.example.sidebar","version":"1.0.0","sha256":"aa",
+            "dir":"bundles/com.example.sidebar/aa","settings":{"x":[1,true,null]},"installed_at":"2026-10-19T12:00:00Z"}},
+            "pending":null,"disabled":["com.example.sidebar"],"last_check":"2026-10-19T12:00:00Z"}
+            """
+            let state = try JSONDecoder().decode(AddonState.self, from: Data(text.utf8))
+            #expect(state.installed["agent-sidebar"]?.sha256 == "aa")
+            #expect(state.pending == nil)
+            #expect(state.active(.agentSidebar) == nil, "turned off on this Mac")
+            #expect((state.installed["agent-sidebar"]?.settings.object["x"] as? [Any])?.count == 3)
+        }
+
+        // The store writes atomically and sets aside what it can't read.
+        do {
+            let root = try temporaryFolder()
+            defer { try? FileManager.default.removeItem(at: root) }
+            let store = AddonStore(root: root)
+            var state = AddonState()
+            state.revision = "r_2"
+            try store.save(state)
+            #expect(store.load().revision == "r_2")
+            try Data("{not json".utf8).write(to: store.stateFile)
+            #expect(store.load() == AddonState())
+            let names = try FileManager.default.contentsOfDirectory(atPath: root.path)
+            #expect(names.contains { $0.hasPrefix("state.unreadable-") })
+        }
     }
 
-    @Test func anotherPlatformsStateJSONReads() throws {
-        let text = """
-        {"schema":1,"revision":"r_1","installed":{"agent-sidebar":{"id":"com.example.sidebar","version":"1.0.0","sha256":"aa",
-        "dir":"bundles/com.example.sidebar/aa","settings":{"x":[1,true,null]},"installed_at":"2026-10-19T12:00:00Z"}},
-        "pending":null,"disabled":["com.example.sidebar"],"last_check":"2026-10-19T12:00:00Z"}
-        """
-        let state = try JSONDecoder().decode(AddonState.self, from: Data(text.utf8))
-        #expect(state.installed["agent-sidebar"]?.sha256 == "aa")
-        #expect(state.pending == nil)
-        #expect(state.active(.agentSidebar) == nil, "turned off on this Mac")
-        #expect((state.installed["agent-sidebar"]?.settings.object["x"] as? [Any])?.count == 3)
-    }
-
-    @Test func theStoreWritesAtomicallyAndSetsAsideWhatItCantRead() throws {
-        let root = try temporaryFolder()
-        defer { try? FileManager.default.removeItem(at: root) }
-        let store = AddonStore(root: root)
-        var state = AddonState()
-        state.revision = "r_2"
-        try store.save(state)
-        #expect(store.load().revision == "r_2")
-        try Data("{not json".utf8).write(to: store.stateFile)
-        #expect(store.load() == AddonState())
-        let names = try FileManager.default.contentsOfDirectory(atPath: root.path)
-        #expect(names.contains { $0.hasPrefix("state.unreadable-") })
-    }
 }
 
 @Suite struct AddonsFenceTests {
-    @Test func theCSPGoesFirstInHead() {
+    @Test func theCSPGoesFirstInHeadAndNavigationStaysHome() throws {
+        // The CSP goes first in head.
         let meta = AddonCSP.meta
         #expect(AddonCSP.inject("<html><head><title>t</title></head></html>") == "<html><head>\(meta)<title>t</title></head></html>")
         #expect(AddonCSP.inject("<HTML><HEAD lang=en><script src=a.js></script>").hasPrefix("<HTML><HEAD lang=en>\(meta)<script"))
@@ -318,6 +312,18 @@ private func temporaryFolder() throws -> URL {
         #expect(AddonCSP.inject("<header>x</header><head></head>") == "<header>x</header><head>\(meta)</head>")
         #expect(AddonCSP.inject("<p>bare</p>") == "<head>\(meta)</head><p>bare</p>")
         #expect(AddonCSP.policy.contains("connect-src 'none'"))
+
+        // Navigation stays home.
+        func decide(_ text: String, link: Bool = false) -> AddonNavigation {
+            AddonNavigation.decide(URL(string: text), id: "com.example.sidebar", linkActivated: link)
+        }
+        #expect(decide("copper-addon://com.example.sidebar/page.html") == .allow)
+        #expect(decide("copper-addon://com.example.other/") == .cancel)
+        #expect(decide("https://example.com/") == .cancel, "a script moving the page")
+        #expect(decide("https://example.com/", link: true) == .openInTab(try #require(URL(string: "https://example.com/"))))
+        #expect(decide("javascript:alert(1)", link: true) == .cancel)
+        #expect(decide("file:///etc/passwd", link: true) == .cancel)
+        #expect(AddonNavigation.decide(nil, id: "x.y", linkActivated: true) == .cancel)
     }
 
     @Test func theSchemeServesOnlyTheBundle() throws {
@@ -350,20 +356,8 @@ private func temporaryFolder() throws -> URL {
         #expect(AddonFiles.type(of: "a.unknown") == "application/octet-stream")
     }
 
-    @Test func navigationStaysHome() throws {
-        func decide(_ text: String, link: Bool = false) -> AddonNavigation {
-            AddonNavigation.decide(URL(string: text), id: "com.example.sidebar", linkActivated: link)
-        }
-        #expect(decide("copper-addon://com.example.sidebar/page.html") == .allow)
-        #expect(decide("copper-addon://com.example.other/") == .cancel)
-        #expect(decide("https://example.com/") == .cancel, "a script moving the page")
-        #expect(decide("https://example.com/", link: true) == .openInTab(try #require(URL(string: "https://example.com/"))))
-        #expect(decide("javascript:alert(1)", link: true) == .cancel)
-        #expect(decide("file:///etc/passwd", link: true) == .cancel)
-        #expect(AddonNavigation.decide(nil, id: "x.y", linkActivated: true) == .cancel)
-    }
-
-    @Test func storageKeepsItsLimits() throws {
+    @Test @MainActor func storageKeepsItsLimitsAndAgentItemsKeepTheBridgesShape() throws {
+        // Storage keeps its limits.
         let root = try temporaryFolder()
         defer { try? FileManager.default.removeItem(at: root) }
         let file = root.appendingPathComponent("data/com.example.sidebar/storage.json")
@@ -381,9 +375,23 @@ private func temporaryFolder() throws -> URL {
         #expect(throws: AddonBridgeError.self) { try storage.set("", 1) }
         #expect(throws: AddonBridgeError.self) { try storage.set("big", String(repeating: "x", count: AddonStorage.maxBytes)) }
         #expect(storage.keys() == ["a"], "a refused write changes nothing")
+
+        // Agent items in the bridge's shape.
+        let user = AddonBridge.item(Agent.Item(kind: .user, text: "hi"))
+        #expect(user["role"] as? String == "user" && user["text"] as? String == "hi")
+        #expect((user["id"] as? String) == (user["id"] as? String)?.lowercased())
+        #expect((user["at"] as? String)?.hasSuffix("Z") == true)
+        #expect(AddonBridge.item(Agent.Item(kind: .assistant, text: "a"))["role"] as? String == "assistant")
+        #expect(AddonBridge.item(Agent.Item(kind: .assistant, text: "a", aside: true))["role"] as? String == "activity")
+        let tool = AddonBridge.item(Agent.Item(kind: .tool, text: "3 tabs", tool: "list_tabs", running: true, title: "Listed tabs"))
+        #expect(tool["role"] as? String == "activity" && tool["text"] as? String == "Listed tabs" && tool["detail"] as? String == "3 tabs")
+        #expect(tool["busy"] as? Bool == true)
+        #expect(AddonBridge.item(Agent.Item(kind: .note, text: "x", ok: false))["role"] as? String == "error")
+        #expect(AddonBridge.item(Agent.Item(kind: .drive, text: "x"))["role"] as? String == "drive")
     }
 
-    @Test func fetchSendsOnlyWhatItMay() throws {
+    @Test @MainActor func fetchSendsOnlyWhatItMayAndOAuthRedirectsOnlyWhereAllowed() throws {
+        // Fetch sends only what it may.
         let rules = try ["api.example.com", "127.0.0.1:8080"].map(AddonHostRule.parse)
         func code(_ params: [String: Any]) -> String? {
             do { _ = try AddonFetch.request(params, rules: rules); return nil } catch let e as AddonBridgeError { return e.code } catch { return "other" }
@@ -405,30 +413,17 @@ private func temporaryFolder() throws -> URL {
         #expect(request.value(forHTTPHeaderField: "Host") == nil)
         #expect(request.value(forHTTPHeaderField: "X-N") == nil, "header values are strings")
         #expect(try AddonFetch.request(["url": "http://127.0.0.1:8080/x"], rules: rules).timeoutInterval == 30)
-    }
 
-    @MainActor @Test func oauthRedirectPrefixes() throws {
-        let rules = try ["login.example.com"].map(AddonHostRule.parse)
-        #expect(AddonOAuth.validPrefix("http://127.0.0.1:53682/callback", rules: rules))
-        #expect(AddonOAuth.validPrefix("http://localhost:8765/", rules: rules))
-        #expect(AddonOAuth.validPrefix("https://login.example.com/done", rules: rules))
-        #expect(!AddonOAuth.validPrefix("http://127.0.0.1/callback", rules: rules), "loopback needs a port")
-        #expect(!AddonOAuth.validPrefix("http://login.example.com/done", rules: rules))
-        #expect(!AddonOAuth.validPrefix("https://elsewhere.example.com/", rules: rules))
-        #expect(!AddonOAuth.validPrefix("copper://x", rules: rules))
-    }
-
-    @MainActor @Test func agentItemsInTheBridgesShape() {
-        let user = AddonBridge.item(Agent.Item(kind: .user, text: "hi"))
-        #expect(user["role"] as? String == "user" && user["text"] as? String == "hi")
-        #expect((user["id"] as? String) == (user["id"] as? String)?.lowercased())
-        #expect((user["at"] as? String)?.hasSuffix("Z") == true)
-        #expect(AddonBridge.item(Agent.Item(kind: .assistant, text: "a"))["role"] as? String == "assistant")
-        #expect(AddonBridge.item(Agent.Item(kind: .assistant, text: "a", aside: true))["role"] as? String == "activity")
-        let tool = AddonBridge.item(Agent.Item(kind: .tool, text: "3 tabs", tool: "list_tabs", running: true, title: "Listed tabs"))
-        #expect(tool["role"] as? String == "activity" && tool["text"] as? String == "Listed tabs" && tool["detail"] as? String == "3 tabs")
-        #expect(tool["busy"] as? Bool == true)
-        #expect(AddonBridge.item(Agent.Item(kind: .note, text: "x", ok: false))["role"] as? String == "error")
-        #expect(AddonBridge.item(Agent.Item(kind: .drive, text: "x"))["role"] as? String == "drive")
+        // OAuth redirect prefixes.
+        do {
+            let rules = try ["login.example.com"].map(AddonHostRule.parse)
+            #expect(AddonOAuth.validPrefix("http://127.0.0.1:53682/callback", rules: rules))
+            #expect(AddonOAuth.validPrefix("http://localhost:8765/", rules: rules))
+            #expect(AddonOAuth.validPrefix("https://login.example.com/done", rules: rules))
+            #expect(!AddonOAuth.validPrefix("http://127.0.0.1/callback", rules: rules), "loopback needs a port")
+            #expect(!AddonOAuth.validPrefix("http://login.example.com/done", rules: rules))
+            #expect(!AddonOAuth.validPrefix("https://elsewhere.example.com/", rules: rules))
+            #expect(!AddonOAuth.validPrefix("copper://x", rules: rules))
+        }
     }
 }

@@ -10,7 +10,8 @@ import Testing
 @Suite struct CopperKeychainTests {
     private let app = "62D5L6T44Y.com.collinrijock.copper"
 
-    @Test func theGroupIsTheAppsOwnWhenClaimed() {
+    @Test func theGroupIsTheAppsOwnOnlyWhenClaimed() {
+        // The group is the app's own when claimed.
         #expect(CopperKeychain.group(claimed: [app], application: app) == app)
         #expect(CopperKeychain.group(claimed: ["62D5L6T44Y.other", app], application: app) == app)
         // A pattern is what a profile allows, never a group to keep items in.
@@ -18,15 +19,15 @@ import Testing
         #expect(CopperKeychain.group(claimed: ["62D5L6T44Y.*", "62D5L6T44Y.shared"], application: app) == "62D5L6T44Y.shared")
         #expect(CopperKeychain.group(claimed: [], application: app) == nil)
         #expect(CopperKeychain.group(claimed: nil, application: nil) == nil)
-    }
 
-    @Test func anUnentitledProcessKeepsTheLoginKeychain() {
+        // An unentitled process keeps the login keychain.
         // The test runner claims no keychain group, as an ad-hoc or development
         // build doesn't: every call is the plain SecItem call it stands for.
         #expect(CopperKeychain.group == nil)
     }
 
-    @Test func modernAndLegacyQueries() {
+    @Test func aMovedItemTakesItsNamesIntoTheModernQuery() {
+        // Modern and legacy queries.
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: "Copper Codes",
@@ -41,9 +42,8 @@ import Testing
         #expect(legacy[kSecUseDataProtectionKeychain as String] as? Bool == false)
         #expect(legacy[kSecAttrAccessGroup as String] == nil)
         #expect(legacy[kSecAttrAccount as String] as? String == "a")
-    }
 
-    @Test func aMovedItemTakesItsNamesNotTheKeychainsOwn() {
+        // A moved item takes its names, not the keychain's own.
         let old: [String: Any] = [
             kSecAttrServer as String: "github.com",
             kSecAttrAccount as String: "me",
@@ -64,7 +64,8 @@ import Testing
         #expect(carried[kSecValueData as String] == nil)
     }
 
-    @Test func theOldCopyIsDeletedByExactlyWhatNamesIt() {
+    @Test func theOldCopyIsDeletedByExactlyWhatNamesItAndOnlyEverCoppers() {
+        // The old copy is deleted by exactly what names it.
         let inet: [String: Any] = [
             kSecAttrServer as String: "github.com", kSecAttrAccount as String: "me", kSecAttrLabel as String: "Copper",
             kSecAttrProtocol as String: kSecAttrProtocolHTTPS, kSecAttrPort as String: 443, kSecAttrComment as String: "x",
@@ -79,9 +80,8 @@ import Testing
         let one = CopperKeychain.exactly(genp, internet: false)
         #expect(one[kSecClass as String] as? String == kSecClassGenericPassword as String)
         #expect(Set(one.keys) == Set([kSecClass, kSecAttrService, kSecAttrAccount].map { $0 as String }))
-    }
 
-    @Test func aSavesOldCopyIsOnlyEverCoppers() {
+        // A save's old copy is only ever Copper's.
         // An internet password named by site and account alone would reach
         // other apps' items in the login keychain: the label goes along.
         let identity: [String: Any] = [
@@ -96,16 +96,16 @@ import Testing
         #expect(CopperKeychain.oldCopy(generic, [kSecAttrLabel as String: "x"])[kSecAttrLabel as String] == nil)
     }
 
-    @Test func listsJoinBothKeychainsOnce() {
+    @Test func listsJoinBothKeychainsOnceAndTheVaultKnowsItsLabels() {
+        // Lists join both keychains once.
         let moved: [String: Any] = [kSecAttrServer as String: "a.com", kSecAttrAccount as String: "me", kSecAttrLabel as String: "Copper"]
         let stillOld: [String: Any] = [kSecAttrServer as String: "b.com", kSecAttrAccount as String: "me", kSecAttrLabel as String: "Copper"]
         let joined = CopperKeychain.merged([moved], [moved, stillOld])
         #expect(joined.count == 2)
         #expect(joined.map { $0[kSecAttrServer as String] as? String } == ["a.com", "b.com"])
         #expect(CopperKeychain.merged([], [stillOld]).count == 1)
-    }
 
-    @Test func vaultKnowsItsOwnLabels() {
+        // Vault knows its own labels.
         let shared = Store.world.map { "\(Fork.name) (\($0))" } ?? Fork.name
         #expect(Vault.isOurs(shared))
         #expect(Vault.isOurs(shared + " · Work"))

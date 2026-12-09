@@ -47,7 +47,8 @@ private func writeTrail(_ lines: [String], in data: URL) throws {
 }
 
 @Suite struct ReportParsing {
-    @Test func readsTheRealReportShape() throws {
+    @Test func readsIpsReportsOnlyThisCopysAndAnyFormat() throws {
+        // Reads the real report shape.
         let entry = try #require(Crashes.parse(report: fixture(), name: "Copper-2026-10-06-231345.ips", modified: Date()))
         #expect(entry.kind == .report)
         #expect(entry.version == "1.0.20261007.31")
@@ -76,9 +77,8 @@ private func writeTrail(_ lines: [String], in data: URL) throws {
         #expect(top.image == "Copper" && top.symbol == nil && top.offset == 7_565_752)
         #expect(top.address == binary.base + 7_565_752)
         #expect(top.text == "Copper + 7565752")
-    }
 
-    @Test func anotherAppsReportIsNotOurs() throws {
+        // Another app's report is not ours.
         let text = String(decoding: try fixture(), as: UTF8.self).replacingOccurrences(of: "\"app_name\":\"Copper\"", with: "\"app_name\":\"Safari\"")
         #expect(Crashes.parse(report: Data(text.utf8), name: "Safari-2026-10-06-231345.ips", modified: Date()) == nil)
         #expect(Crashes.isOurs("Copper-2026-10-06-231345.ips"))
@@ -86,32 +86,33 @@ private func writeTrail(_ lines: [String], in data: URL) throws {
         #expect(!Crashes.isOurs("CopperHelper-2026-10-06-231345.ips"))
         #expect(!Crashes.isOurs("Safari-2026-10-06-231345.ips"))
         #expect(!Crashes.isOurs("Copper-2026-10-06-231345.diag"))
-    }
 
-    @Test func onlyThisCopysReports() throws {
-        let worktree = NSHomeDirectory() + "/src/copper-crash/build/Copper.app/Contents/MacOS/Copper"
-        #expect(Crashes.sameApp(installed, as: installed))
-        #expect(!Crashes.sameApp(installed, as: worktree))
-        // macOS writes a path under the home folder with the middle hidden.
-        #expect(Crashes.sameApp("/Users/USER/*/Copper.app/Contents/MacOS/Copper", as: worktree))
-        #expect(!Crashes.sameApp("/Users/USER/*/Copper.app/Contents/MacOS/Copper", as: installed))
-        #expect(Crashes.sameApp(nil, as: installed) && Crashes.sameApp(installed, as: nil))
+        // Only this copy's reports.
+        do {
+            let worktree = NSHomeDirectory() + "/src/copper-crash/build/Copper.app/Contents/MacOS/Copper"
+            #expect(Crashes.sameApp(installed, as: installed))
+            #expect(!Crashes.sameApp(installed, as: worktree))
+            // macOS writes a path under the home folder with the middle hidden.
+            #expect(Crashes.sameApp("/Users/USER/*/Copper.app/Contents/MacOS/Copper", as: worktree))
+            #expect(!Crashes.sameApp("/Users/USER/*/Copper.app/Contents/MacOS/Copper", as: installed))
+            #expect(Crashes.sameApp(nil, as: installed) && Crashes.sameApp(installed, as: nil))
 
-        let entry = try #require(Crashes.parse(report: fixture(), name: "Copper-2026-10-06-231345.ips", modified: Date()))
-        #expect(entry.path == installed)
-        let scratch = try Scratch()
-        let data = try scratch.folder("data"), reports = try scratch.folder("reports")
-        try fixture().write(to: reports.appendingPathComponent("Copper-2026-10-06-231345.ips"))
-        #expect(Crashes.ingest(data: data, from: reports, binary: worktree).entries.isEmpty)
-    }
+            let entry = try #require(Crashes.parse(report: fixture(), name: "Copper-2026-10-06-231345.ips", modified: Date()))
+            #expect(entry.path == installed)
+            let scratch = try Scratch()
+            let data = try scratch.folder("data"), reports = try scratch.folder("reports")
+            try fixture().write(to: reports.appendingPathComponent("Copper-2026-10-06-231345.ips"))
+            #expect(Crashes.ingest(data: data, from: reports, binary: worktree).entries.isEmpty)
+        }
 
-    @Test func aFaultIsKeptButNotACrash() throws {
-        let entry = try #require(Crashes.parse(report: fixture(), name: "ExcUserFault_Copper-2026-10-06-231345.ips", modified: Date()))
-        #expect(entry.kind == .fault)
-        #expect(!entry.fatal)
-    }
+        // A fault is kept but not a crash.
+        do {
+            let entry = try #require(Crashes.parse(report: fixture(), name: "ExcUserFault_Copper-2026-10-06-231345.ips", modified: Date()))
+            #expect(entry.kind == .fault)
+            #expect(!entry.fatal)
+        }
 
-    @Test func aFormatItCantReadStillGetsAnEntry() throws {
+        // A format it can't read still gets an entry.
         let modified = utc("2026-10-01T00:00:00Z")
         let header = String(decoding: try fixture(), as: UTF8.self).split(separator: "\n", maxSplits: 1)[0]
         let half = try #require(Crashes.parse(report: Data((header + "\n{ not json").utf8), name: "Copper-x.ips", modified: modified))
@@ -122,13 +123,13 @@ private func writeTrail(_ lines: [String], in data: URL) throws {
         #expect(old.time == modified && old.kind == .report && old.reason != nil)
     }
 
-    @Test func readsUpstreamsExceptionLog() throws {
+    @Test func readsUpstreamsExceptionLogAndTrailLines() throws {
+        // Reads upstream's exception log.
         let log = """
         2026-10-05 10:00:00 +0000 — NSInvalidArgumentException: -[NSNull length]: unrecognized selector sent to instance 0x1
         0   CoreFoundation                      0x000000018a1b2c3d __exceptionPreprocess + 176
         1   libobjc.A.dylib                     0x0000000189a1b2c3 objc_exception_throw + 60
         2   Copper                              0x0000000100123456 Copper + 1193046
-
 
         """
         let found = Crashes.parse(exceptionLog: log)
@@ -141,10 +142,41 @@ private func writeTrail(_ lines: [String], in data: URL) throws {
         #expect(entry.frames?.count == 3)
         #expect(entry.frames?[1].symbol == "objc_exception_throw" && entry.frames?[1].offset == 60)
         #expect(entry.frames?[2].image == "Copper" && entry.frames?[2].address == 0x1_0012_3456)
+
+        // Lines carry no spaces in values.
+        let text = Breadcrumbs.format("webcontent-gone", [("host", "a b\nc")], at: Date(timeIntervalSince1970: 0), pid: 7)
+        let crumb = Breadcrumbs.Crumb(text)
+        #expect(crumb?.fields["host"] == "a_b_c")
+        #expect(crumb?.pid == 7 && crumb?.event == "webcontent-gone")
     }
+
+    @Test func cliRefusesBadArgumentsAndNamesTheMissingDSYM() throws {
+        /// Only the refusals that come before anything is read: the rest of
+        /// `copper crashes` takes reports into the real data folder.
+        #expect(Crashes.cli(["help"], json: false) == 0)
+        #expect(Crashes.cli(["frobnicate"], json: false) == 2)
+        #expect(Crashes.cli(["list", "extra"], json: false) == 2)
+        #expect(Crashes.cli(["show", "1", "2"], json: false) == 2)
+
+        // Without a dSYM it says which asset and where.
+        let scratch = try Scratch()
+        let entry = try #require(Crashes.parse(report: fixture(), name: "Copper-2026-10-06-231345.ips", modified: Date()))
+        #expect(Crashes.isRelease("1.0.20261007.31") && !Crashes.isRelease("1.0"))
+        let said = Crashes.symbolicated(entry, data: scratch.root)
+        #expect(said.contains("No dSYM with UUID d49a7245-c237-36a4-a379-f31aa7241115"))
+        #expect(said.contains("https://github.com/copper-browser/Copper/releases/download/v1.0.20261007.31/copper-1.0.20261007.31-macos-arm64.dSYM.zip"))
+        #expect(said.contains(scratch.root.appendingPathComponent("dsyms/1.0.20261007.31").path))
+    }
+
 }
 
 @Suite struct Ingest {
+    private let earlier = [
+        line("launch", "2026-10-07T01:00:00Z", pid: 100, [("version", "1.0.20261006.30")]),
+        line("pulse", "2026-10-07T01:01:00Z", pid: 100),
+        line("quit", "2026-10-07T01:02:00Z", pid: 100),
+    ]
+
     @Test func takesEachReportOnceWithItsBreadcrumbs() throws {
         let scratch = try Scratch()
         let data = try scratch.folder("data"), reports = try scratch.folder("reports")
@@ -177,7 +209,8 @@ private func writeTrail(_ lines: [String], in data: URL) throws {
         #expect(Crashes.current(data: data).entries.map(\.id) == index.entries.map(\.id))
     }
 
-    @Test func keepsTheNewestFifty() throws {
+    @Test func rotationCapsKeepTheNewestReportsAndOnePreviousTrail() throws {
+        // Keeps the newest fifty.
         let scratch = try Scratch()
         let data = try scratch.folder("data"), reports = try scratch.folder("reports")
         let text = String(decoding: try fixture(), as: UTF8.self)
@@ -193,49 +226,34 @@ private func writeTrail(_ lines: [String], in data: URL) throws {
         let kept = try FileManager.default.contentsOfDirectory(atPath: data.appendingPathComponent("crashes").path).filter { $0.hasSuffix(".ips") }
         #expect(kept.count == Crashes.keep)
         #expect(!kept.contains("Copper-2026-09-01-000000.ips"))
-    }
-}
 
-@Suite struct Trail {
-    @Test func rotatesKeepingOnePreviousFile() throws {
-        let scratch = try Scratch()
-        let folder = try scratch.folder("logs")
-        let log = Breadcrumbs.Log(folder: folder, cap: 1_000)
-        let lines = (0..<60).map { n in
-            Breadcrumbs.format("tool", [("name", "browser_click"), ("n", String(n))], at: Date(timeIntervalSince1970: 1_800_000_000 + Double(n)), pid: 42)
+        // Rotates keeping one previous file.
+        do {
+            let scratch = try Scratch()
+            let folder = try scratch.folder("logs")
+            let log = Breadcrumbs.Log(folder: folder, cap: 1_000)
+            let lines = (0..<60).map { n in
+                Breadcrumbs.format("tool", [("name", "browser_click"), ("n", String(n))], at: Date(timeIntervalSince1970: 1_800_000_000 + Double(n)), pid: 42)
+            }
+            for line in lines { log.append(line) }
+
+            let files = try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted()
+            #expect(files == ["trail.log", "trail.previous.log"])
+            for name in files {
+                let size = try #require(try FileManager.default.attributesOfItem(atPath: folder.appendingPathComponent(name).path)[.size] as? Int)
+                #expect(size <= 1_000)
+            }
+            // Oldest first across both files, ending with the last line written;
+            // what rotated out twice is gone.
+            let read = Breadcrumbs.read(in: folder).map(\.line)
+            #expect(read.last == lines.last)
+            #expect(read == Array(lines.suffix(read.count)))
+            #expect(read.count < lines.count)
         }
-        for line in lines { log.append(line) }
-
-        let files = try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted()
-        #expect(files == ["trail.log", "trail.previous.log"])
-        for name in files {
-            let size = try #require(try FileManager.default.attributesOfItem(atPath: folder.appendingPathComponent(name).path)[.size] as? Int)
-            #expect(size <= 1_000)
-        }
-        // Oldest first across both files, ending with the last line written;
-        // what rotated out twice is gone.
-        let read = Breadcrumbs.read(in: folder).map(\.line)
-        #expect(read.last == lines.last)
-        #expect(read == Array(lines.suffix(read.count)))
-        #expect(read.count < lines.count)
     }
 
-    @Test func linesCarryNoSpacesInValues() {
-        let text = Breadcrumbs.format("webcontent-gone", [("host", "a b\nc")], at: Date(timeIntervalSince1970: 0), pid: 7)
-        let crumb = Breadcrumbs.Crumb(text)
-        #expect(crumb?.fields["host"] == "a_b_c")
-        #expect(crumb?.pid == 7 && crumb?.event == "webcontent-gone")
-    }
-}
-
-@Suite struct UncleanShutdown {
-    private let earlier = [
-        line("launch", "2026-10-07T01:00:00Z", pid: 100, [("version", "1.0.20261006.30")]),
-        line("pulse", "2026-10-07T01:01:00Z", pid: 100),
-        line("quit", "2026-10-07T01:02:00Z", pid: 100),
-    ]
-
-    @Test func aLaunchWithNoQuitAfterItIsARunThatDied() throws {
+    @Test func aRunThatDiedWithoutQuittingIsRecordedUntilItsReportExplainsIt() throws {
+        // A launch with no quit after it is a run that died.
         let died = earlier + [
             line("launch", "2026-10-07T02:35:22Z", pid: 5511, [("version", "1.0.20261007.31"), ("build", "202610070207")]),
             line("tool", "2026-10-07T04:13:40Z", pid: 5511, [("name", "browser_evaluate")]),
@@ -248,63 +266,44 @@ private func writeTrail(_ lines: [String], in data: URL) throws {
 
         #expect(Crashes.unclean(earlier.compactMap(Breadcrumbs.Crumb.init)) == nil)
         #expect(Crashes.unclean([]) == nil)
-    }
 
-    @Test func itIsRecordedAndThenExplainedByItsReport() throws {
-        let scratch = try Scratch()
-        let data = try scratch.folder("data"), reports = try scratch.folder("reports")
-        let lines = earlier + [
-            line("launch", "2026-10-07T02:35:22Z", pid: 5511, [("version", "1.0.20261007.31")]),
-            line("tool", "2026-10-07T04:13:40Z", pid: 5511, [("name", "browser_evaluate")]),
-        ]
-        try writeTrail(lines, in: data)
-        let run = try #require(Crashes.unclean(lines.compactMap(Breadcrumbs.Crumb.init)))
+        // It is recorded and then explained by its report.
+        do {
+            let scratch = try Scratch()
+            let data = try scratch.folder("data"), reports = try scratch.folder("reports")
+            let lines = earlier + [
+                line("launch", "2026-10-07T02:35:22Z", pid: 5511, [("version", "1.0.20261007.31")]),
+                line("tool", "2026-10-07T04:13:40Z", pid: 5511, [("name", "browser_evaluate")]),
+            ]
+            try writeTrail(lines, in: data)
+            let run = try #require(Crashes.unclean(lines.compactMap(Breadcrumbs.Crumb.init)))
 
-        // No report yet (jetsam, kill -9, or ReportCrash still writing).
-        let first = Crashes.ingest(data: data, from: reports, previous: run, binary: installed)
-        #expect(first.entries.count == 1)
-        let unclean = try #require(first.entries.first)
-        #expect(unclean.kind == .unclean && unclean.pid == 5511 && unclean.version == "1.0.20261007.31")
-        #expect(unclean.headline == "quit unexpectedly, no report")
-        #expect(unclean.trail == Array(lines.suffix(2)))
-        // The same run again (a second ingest that's told of it) is not a second entry.
-        #expect(Crashes.ingest(data: data, from: reports, previous: run, binary: installed).entries.count == 1)
+            // No report yet (jetsam, kill -9, or ReportCrash still writing).
+            let first = Crashes.ingest(data: data, from: reports, previous: run, binary: installed)
+            #expect(first.entries.count == 1)
+            let unclean = try #require(first.entries.first)
+            #expect(unclean.kind == .unclean && unclean.pid == 5511 && unclean.version == "1.0.20261007.31")
+            #expect(unclean.headline == "quit unexpectedly, no report")
+            #expect(unclean.trail == Array(lines.suffix(2)))
+            // The same run again (a second ingest that's told of it) is not a second entry.
+            #expect(Crashes.ingest(data: data, from: reports, previous: run, binary: installed).entries.count == 1)
 
-        // Its report turns up: it takes the entry's place.
-        try fixture().write(to: reports.appendingPathComponent("Copper-2026-10-06-231345.ips"))
-        let second = Crashes.ingest(data: data, from: reports, binary: installed)
-        #expect(second.entries.count == 1)
-        #expect(second.entries.first?.kind == .report)
-        #expect(second.entries.first?.trail == Array(lines.suffix(2)))
-    }
+            // Its report turns up: it takes the entry's place.
+            try fixture().write(to: reports.appendingPathComponent("Copper-2026-10-06-231345.ips"))
+            let second = Crashes.ingest(data: data, from: reports, binary: installed)
+            #expect(second.entries.count == 1)
+            #expect(second.entries.first?.kind == .report)
+            #expect(second.entries.first?.trail == Array(lines.suffix(2)))
+        }
 
-    @Test func aReportAlreadyThereMeansNoUncleanEntry() throws {
-        let scratch = try Scratch()
-        let data = try scratch.folder("data"), reports = try scratch.folder("reports")
-        try fixture().write(to: reports.appendingPathComponent("Copper-2026-10-06-231345.ips"))
-        let run = Crashes.Run(pid: 5511, launched: utc("2026-10-07T02:35:22Z"), last: utc("2026-10-07T04:13:40Z"))
-        let index = Crashes.ingest(data: data, from: reports, previous: run, binary: installed)
-        #expect(index.entries.map(\.kind) == [.report])
-    }
-}
-
-@Suite struct Reading {
-    /// Only the refusals that come before anything is read: the rest of
-    /// `copper crashes` takes reports into the real data folder.
-    @Test func cliRefusesBadArgumentsWithUsageExit() {
-        #expect(Crashes.cli(["help"], json: false) == 0)
-        #expect(Crashes.cli(["frobnicate"], json: false) == 2)
-        #expect(Crashes.cli(["list", "extra"], json: false) == 2)
-        #expect(Crashes.cli(["show", "1", "2"], json: false) == 2)
-    }
-
-    @Test func withoutADSYMItSaysWhichAssetAndWhere() throws {
-        let scratch = try Scratch()
-        let entry = try #require(Crashes.parse(report: fixture(), name: "Copper-2026-10-06-231345.ips", modified: Date()))
-        #expect(Crashes.isRelease("1.0.20261007.31") && !Crashes.isRelease("1.0"))
-        let said = Crashes.symbolicated(entry, data: scratch.root)
-        #expect(said.contains("No dSYM with UUID d49a7245-c237-36a4-a379-f31aa7241115"))
-        #expect(said.contains("https://github.com/copper-browser/Copper/releases/download/v1.0.20261007.31/copper-1.0.20261007.31-macos-arm64.dSYM.zip"))
-        #expect(said.contains(scratch.root.appendingPathComponent("dsyms/1.0.20261007.31").path))
+        // A report already there means no unclean entry.
+        do {
+            let scratch = try Scratch()
+            let data = try scratch.folder("data"), reports = try scratch.folder("reports")
+            try fixture().write(to: reports.appendingPathComponent("Copper-2026-10-06-231345.ips"))
+            let run = Crashes.Run(pid: 5511, launched: utc("2026-10-07T02:35:22Z"), last: utc("2026-10-07T04:13:40Z"))
+            let index = Crashes.ingest(data: data, from: reports, previous: run, binary: installed)
+            #expect(index.entries.map(\.kind) == [.report])
+        }
     }
 }

@@ -34,160 +34,6 @@ private func spot(_ target: SavedDrop.Target?) -> SavedDrop.Spot? {
     return nil
 }
 
-@Suite("Saved: where a drop lands")
-struct SavedDropTargetTests {
-    @Test("A Today row is over Saved the moment the pointer is over New Tab, and not before")
-    func todayCrossesAtTheSeam() {
-        #expect(SavedDrop.target(y: 320, from: .today, in: saved) == nil)
-        #expect(SavedDrop.target(y: 298, from: .today, in: saved) == nil)
-        // A short drag: from the first Today row's middle (≈ 319) to the
-        // New Tab row is ~25 points, and lands at the end of Saved.
-        let seam = spot(SavedDrop.target(y: 290, from: .today, in: saved))
-        #expect(seam?.anchor == .end)
-        #expect(seam?.group == nil)
-        #expect(seam?.depth == 0)
-        #expect(spot(SavedDrop.target(y: 250, from: .today, in: saved))?.anchor == .end)
-    }
-
-    @Test("Between two rows: before the lower one, after the upper one")
-    func betweenRows() {
-        #expect(spot(SavedDrop.target(y: 40, from: .today, in: saved))?.anchor == .before(a))
-        // The lower half of a, with b a sibling below it: the same gap as above b.
-        #expect(spot(SavedDrop.target(y: 60, from: .today, in: saved))?.anchor == .before(b))
-        #expect(spot(SavedDrop.target(y: 80, from: .today, in: saved))?.anchor == .before(b))
-        // Above the first row, over the space's name: the top of Saved.
-        #expect(spot(SavedDrop.target(y: 10, from: .today, in: saved))?.anchor == .before(a))
-        // The line sits in the gap, half way between the two rows.
-        #expect(spot(SavedDrop.target(y: 80, from: .today, in: saved))?.y == 73)
-    }
-
-    @Test("A folder's line: above it, into it, or above its first row")
-    func folders() {
-        let above = spot(SavedDrop.target(y: 118, from: .today, in: saved))
-        #expect(above?.anchor == .beforeFolder(work))
-        #expect(above?.group == nil)
-        let into = spot(SavedDrop.target(y: 134, from: .today, in: saved))
-        #expect(into?.anchor == .into(work))
-        #expect(into?.group == work)
-        #expect(into?.depth == 1)
-        let first = spot(SavedDrop.target(y: 150, from: .today, in: saved))
-        #expect(first?.anchor == .before(c))
-        #expect(first?.group == work)
-        #expect(first?.depth == 1)
-    }
-
-    @Test("Below a folder's last row: still in it; below that, the top level")
-    func endOfAFolder() {
-        let inside = spot(SavedDrop.target(y: 225, from: .today, in: saved))
-        #expect(inside?.anchor == .after(d))
-        #expect(inside?.group == work)
-        #expect(inside?.depth == 1)
-        let out = spot(SavedDrop.target(y: 240, from: .today, in: saved))
-        #expect(out?.anchor == .end)
-        #expect(out?.group == nil)
-    }
-
-    @Test("A shut folder is all one target")
-    func shutFolder() {
-        var shut = saved
-        shut.lines = [line(.tab(a), 34), line(.folder(work, collapsed: true), 75)]
-        shut.bottom = 112
-        #expect(spot(SavedDrop.target(y: 108, from: .today, in: shut))?.anchor == .into(work))
-        #expect(spot(SavedDrop.target(y: 92, from: .today, in: shut))?.anchor == .into(work))
-        #expect(spot(SavedDrop.target(y: 77, from: .today, in: shut))?.anchor == .beforeFolder(work))
-    }
-
-    @Test("An empty Saved block still takes a drop, at its slot")
-    func emptySaved() {
-        let empty = SavedDrop.Layout(lines: [], top: 52, bottom: 52, seamTop: 90, seamBottom: 127)
-        let slot = spot(SavedDrop.target(y: 100, from: .today, in: empty))
-        #expect(slot?.anchor == .end)
-        #expect(slot?.y == 52)
-        #expect(SavedDrop.target(y: 140, from: .today, in: empty) == nil)
-    }
-
-    @Test("A Saved row is over Today once it is past the middle of New Tab")
-    func savedCrossesDown() {
-        // Inside Saved it lands at the gap, as a Today row does.
-        #expect(spot(SavedDrop.target(y: 200, from: .saved, in: saved))?.anchor == .before(d))
-        #expect(spot(SavedDrop.target(y: 238, from: .saved, in: saved))?.anchor == .end)
-        #expect(spot(SavedDrop.target(y: 270, from: .saved, in: saved))?.anchor == .end)
-        #expect(SavedDrop.target(y: 280, from: .saved, in: saved) == .today(y: 299))
-        #expect(SavedDrop.target(y: 400, from: .saved, in: saved) == .today(y: 299))
-    }
-}
-
-@Suite("Saved: a row moved inside Saved")
-struct SavedDropOwnBlockTests {
-    let row: [(id: Tab.ID, pinned: Bool, saved: Bool)] = [(a, false, true), (b, false, true), (c, false, true), (d, false, true)]
-    func inWork(_ id: Tab.ID, _ group: UUID) -> Bool { group == work && (id == c || id == d) }
-
-    @Test("Out of a folder: just under its last row is the top level")
-    func outOfAFolder() {
-        // d, the folder's last row, dragged a little down past its own line.
-        let out = spot(SavedDrop.target(y: 240, from: .saved, in: saved))
-        #expect(out?.anchor == .end)
-        #expect(out?.group == nil)
-        #expect(out.map { SavedDrop.stays($0, moving: d, in: work, row: row, inFolder: inWork) } == false)
-        // c dragged up above the folder's line: out, before it.
-        let above = spot(SavedDrop.target(y: 118, from: .saved, in: saved))
-        #expect(above?.anchor == .beforeFolder(work))
-        #expect(above?.group == nil)
-        #expect(above.map { SavedDrop.stays($0, moving: c, in: work, row: row, inFolder: inWork) } == false)
-    }
-
-    @Test("Over its own place a row stays put: no gap opens")
-    func ownPlace() {
-        // d over its own line, either half.
-        #expect(spot(SavedDrop.target(y: 205, from: .saved, in: saved)).map {
-            SavedDrop.stays($0, moving: d, in: work, row: row, inFolder: inWork) } == true)
-        #expect(spot(SavedDrop.target(y: 225, from: .saved, in: saved)).map {
-            SavedDrop.stays($0, moving: d, in: work, row: row, inFolder: inWork) } == true)
-        // c's lower half is the gap above d: the same place.
-        #expect(spot(SavedDrop.target(y: 185, from: .saved, in: saved)).map {
-            SavedDrop.stays($0, moving: c, in: work, row: row, inFolder: inWork) } == true)
-        // a over b's lower half moves.
-        #expect(spot(SavedDrop.target(y: 105, from: .saved, in: saved)).map {
-            SavedDrop.stays($0, moving: a, in: nil, row: row, inFolder: inWork) } == false)
-    }
-}
-
-@Suite("Saved: where in the row a drop goes")
-struct SavedDropIndexTests {
-    let pin = UUID(), t1 = UUID(), t2 = UUID()
-
-    var row: [(id: Tab.ID, pinned: Bool, saved: Bool)] {
-        [(pin, true, false), (a, false, true), (b, false, true), (c, false, true), (d, false, true), (t1, false, false), (t2, false, false)]
-    }
-
-    func inWork(_ id: Tab.ID, _ group: UUID) -> Bool { group == work && (id == c || id == d) }
-
-    @Test("A Today row lands at the line")
-    func todayRow() {
-        #expect(SavedDrop.index(for: .before(b), moving: t2, row: row, inFolder: inWork) == 2)
-        #expect(SavedDrop.index(for: .after(d), moving: t2, row: row, inFolder: inWork) == 5)
-        #expect(SavedDrop.index(for: .end, moving: t2, row: row, inFolder: inWork) == 5)
-        #expect(SavedDrop.index(for: .into(work), moving: t2, row: row, inFolder: inWork) == 3)
-        #expect(SavedDrop.index(for: .beforeFolder(work), moving: t2, row: row, inFolder: inWork) == 3)
-        #expect(SavedDrop.index(for: .before(a), moving: t1, row: row, inFolder: inWork) == 1)
-    }
-
-    @Test("A row already in Saved is counted out of its own place first")
-    func savedRow() {
-        #expect(SavedDrop.index(for: .end, moving: a, row: row, inFolder: inWork) == 4)
-        #expect(SavedDrop.index(for: .before(a), moving: b, row: row, inFolder: inWork) == 1)
-    }
-
-    @Test("No Saved rows: after the favourites, or at the very top")
-    func emptySaved() {
-        let bare: [(id: Tab.ID, pinned: Bool, saved: Bool)] = [(t1, false, false), (t2, false, false)]
-        #expect(SavedDrop.index(for: .end, moving: t2, row: bare, inFolder: inWork) == 0)
-        let pinned: [(id: Tab.ID, pinned: Bool, saved: Bool)] = [(pin, true, false), (t1, false, false), (t2, false, false)]
-        #expect(SavedDrop.index(for: .end, moving: t2, row: pinned, inFolder: inWork) == 1)
-        #expect(SavedDrop.index(for: .into(work), moving: t2, row: pinned, inFolder: inWork) == 1)
-    }
-}
-
 // MARK: - closing against removing
 
 /// A tab draws its mark from the app's appearance: the test process needs
@@ -206,11 +52,83 @@ private func restored(_ url: String, saved on: Bool) -> Tab {
     return tab
 }
 
-@Suite("Saved: close puts down, the cross removes")
 @MainActor
-struct SavedCloseTests {
-    @Test("Only a Saved row on a page is put down by a close")
-    func whoIsPutDown() {
+@Suite("Saved tabs: where a drop lands, close against removing")
+struct SavedTabsTests {
+    let pin = UUID(), t1 = UUID(), t2 = UUID()
+
+    /// Saved rows only, for a row moved inside Saved.
+    let ownRow: [(id: Tab.ID, pinned: Bool, saved: Bool)] = [(a, false, true), (b, false, true), (c, false, true), (d, false, true)]
+
+    /// A favourite, the four Saved rows, then two Today rows.
+    var row: [(id: Tab.ID, pinned: Bool, saved: Bool)] {
+        [(pin, true, false), (a, false, true), (b, false, true), (c, false, true), (d, false, true), (t1, false, false), (t2, false, false)]
+    }
+
+    func inWork(_ id: Tab.ID, _ group: UUID) -> Bool { group == work && (id == c || id == d) }
+
+    @Test func aDropLandsAtTheSeamBetweenRowsInAndOutOfFoldersAndOnShutOrEmptySaved() {
+        #expect(SavedDrop.target(y: 320, from: .today, in: saved) == nil)
+        #expect(SavedDrop.target(y: 298, from: .today, in: saved) == nil)
+        // The anchors: a short drag past the seam lands at the end of Saved; between rows the line is
+        // in the gap; above the first row is the top of Saved; a folder's top edge, its middle and its
+        // first row are three places; the last row of a folder and below it are two; inside Saved a row lands at the gap as a Today row does.
+        let anchors: [(CGFloat, SavedDrop.Block, SavedDrop.Anchor)] = [
+            (290, .today, .end), (250, .today, .end),
+            (40, .today, .before(a)), (60, .today, .before(b)), (80, .today, .before(b)), (10, .today, .before(a)),
+            (118, .today, .beforeFolder(work)), (134, .today, .into(work)), (150, .today, .before(c)),
+            (225, .today, .after(d)), (240, .today, .end),
+            (200, .saved, .before(d)), (238, .saved, .end), (270, .saved, .end),
+        ]
+        for (y, from, anchor) in anchors { #expect(spot(SavedDrop.target(y: y, from: from, in: saved))?.anchor == anchor, "y \(y) from \(from)") }
+        // And the folder and depth each lands in (nil: not checked).
+        let places: [(CGFloat, UUID?, Int?)] = [(290, nil, 0), (118, nil, nil), (134, work, 1), (150, work, 1), (225, work, 1), (240, nil, nil)]
+        for (y, group, depth) in places {
+            let landed = spot(SavedDrop.target(y: y, from: .today, in: saved))
+            #expect(landed?.group == group, "y \(y)")
+            if let depth { #expect(landed?.depth == depth, "y \(y)") }
+        }
+        // The line sits in the gap, half way between the two rows.
+        #expect(spot(SavedDrop.target(y: 80, from: .today, in: saved))?.y == 73)
+
+        var shut = saved
+        shut.lines = [line(.tab(a), 34), line(.folder(work, collapsed: true), 75)]
+        shut.bottom = 112
+        for (y, anchor) in [(108, SavedDrop.Anchor.into(work)), (92, .into(work)), (77, .beforeFolder(work))] {
+            #expect(spot(SavedDrop.target(y: CGFloat(y), from: .today, in: shut))?.anchor == anchor, "shut y \(y)")
+        }
+
+        let empty = SavedDrop.Layout(lines: [], top: 52, bottom: 52, seamTop: 90, seamBottom: 127)
+        let slot = spot(SavedDrop.target(y: 100, from: .today, in: empty))
+        #expect(slot?.anchor == .end && slot?.y == 52)
+        #expect(SavedDrop.target(y: 140, from: .today, in: empty) == nil)
+
+        #expect(SavedDrop.target(y: 280, from: .saved, in: saved) == .today(y: 299))
+        #expect(SavedDrop.target(y: 400, from: .saved, in: saved) == .today(y: 299))
+    }
+
+    @Test func aRowMovedInsideSavedLeavesAFolderOrStaysPutAndTheDropIndexCountsItOutOfItsOwnPlace() {
+        // d, the folder's last row, dragged a little down past its own line; c dragged up above the folder's line: both out.
+        #expect(spot(SavedDrop.target(y: 240, from: .saved, in: saved))?.anchor == .end)
+        #expect(spot(SavedDrop.target(y: 240, from: .saved, in: saved))?.group == nil)
+        #expect(spot(SavedDrop.target(y: 118, from: .saved, in: saved))?.anchor == .beforeFolder(work))
+        #expect(spot(SavedDrop.target(y: 118, from: .saved, in: saved))?.group == nil)
+        // d over its own line, either half; c's lower half is the gap above d (the same place); a over b's lower half moves.
+        let stays: [(CGFloat, Tab.ID, UUID?, Bool)] = [(240, d, work, false), (118, c, work, false),
+                                                       (205, d, work, true), (225, d, work, true), (185, c, work, true), (105, a, nil, false)]
+        for (y, moving, group, expected) in stays {
+            let landed = spot(SavedDrop.target(y: y, from: .saved, in: saved))
+            #expect(landed.map { SavedDrop.stays($0, moving: moving, in: group, row: ownRow, inFolder: inWork) } == expected, "y \(y)")
+        }
+        // A Today row (t1, t2) and a Saved row (a, b) dropped by anchor: the index counts the row out of its own place.
+        let indexes: [(SavedDrop.Anchor, Tab.ID, Int)] = [(.before(b), t2, 2), (.after(d), t2, 5), (.end, t2, 5), (.into(work), t2, 3),
+                                                          (.beforeFolder(work), t2, 3), (.before(a), t1, 1), (.end, a, 4), (.before(a), b, 1)]
+        for (anchor, moving, index) in indexes {
+            #expect(SavedDrop.index(for: anchor, moving: moving, row: row, inFolder: inWork) == index, "\(anchor)")
+        }
+    }
+
+    @Test func aCloseOnlyPutsDownASavedRowOnAPageAndItStaysKept() throws {
         let sections = Sections.shared
         #expect(sections.putsDown(restored("https://example.com/kept", saved: true)))
         #expect(!sections.putsDown(restored("https://example.com/today", saved: false)))
@@ -220,89 +138,75 @@ struct SavedCloseTests {
         let blank = newTab()
         sections.restore(blank, saved: true, seen: nil)
         #expect(!sections.putsDown(blank))
-    }
 
-    @Test("A put-down Saved row is still written to the session, saved, and still kept in the cloud")
-    func putDownStaysKept() throws {
         let tab = restored("https://example.com/put-down", saved: true)
         tab.rest()
         #expect(tab.asleep)
-        #expect(Sections.shared.isSaved(tab))
+        #expect(sections.isSaved(tab))
         let entry = try #require(Session.Entry(tab))
         #expect(entry.url == "https://example.com/put-down")
         #expect(entry.title == "Title of https://example.com/put-down")
         // The flag Spaces.shape writes for it, and back.
         var written = entry
-        written.saved = Sections.shared.isSaved(tab)
+        written.saved = sections.isSaved(tab)
         let read = try JSONDecoder().decode(Session.Entry.self, from: JSONEncoder().encode(written))
         #expect(read.saved == true)
-        #expect(CloudApply.keptURL(of: tab, saved: Sections.shared.isSaved(tab))?.absoluteString == "https://example.com/put-down")
+        #expect(CloudApply.keptURL(of: tab, saved: sections.isSaved(tab))?.absoluteString == "https://example.com/put-down")
         // Today's rows were never kept; a favourite always is.
-        let today = restored("https://example.com/loose", saved: false)
-        #expect(CloudApply.keptURL(of: today, saved: false) == nil)
-        let favourite = restored("https://example.com/favourite", saved: false)
-        favourite.pin = "F"
-        #expect(CloudApply.keptURL(of: favourite, saved: false) != nil)
+        #expect(CloudApply.keptURL(of: restored("https://example.com/loose", saved: false), saved: false) == nil)
+        let kept = restored("https://example.com/favourite", saved: false)
+        kept.pin = "F"
+        #expect(CloudApply.keptURL(of: kept, saved: false) != nil)
     }
 
-    @Test("The cloud merge keeps a put-down kept tab and deletes a removed one")
-    func cloudOps() {
+    @Test func theCrossRemovesAndTheCloudMergeKeepsOnePinPerSiteAndTheAccountsExtra() {
         let home = Space(name: "Home")
-        func kept(_ name: String) -> CloudDocs.KeptTab {
+        func keep(_ name: String) -> CloudDocs.KeptTab {
             CloudDocs.KeptTab(key: "\(home.id.uuidString.lowercased())|saved|example.com|\(name)", space: home.id,
                               url: "https://example.com/\(name)", title: name, pinned: false, pin: nil)
         }
-        let base = CloudDocs.Spaces(spaces: [home], tabs: [kept("closed"), kept("crossed")])
+        let base = CloudDocs.Spaces(spaces: [home], tabs: [keep("closed"), keep("crossed")])
         // ⌘W on "closed": the row is still kept, so this Mac's document is unchanged.
-        let afterClose = CloudMerge.spaces(base: base, local: base, server: base)
-        #expect(afterClose.tabs.map(\.key) == base.tabs.map(\.key))
+        #expect(CloudMerge.spaces(base: base, local: base, server: base).tabs.map(\.key) == base.tabs.map(\.key))
         // The cross on "crossed": gone from this Mac's document, and so from the merge.
-        let local = CloudDocs.Spaces(spaces: [home], tabs: [kept("closed")])
-        let afterCross = CloudMerge.spaces(base: base, local: local, server: base)
-        #expect(afterCross.tabs.map(\.key) == [kept("closed").key])
-    }
+        let crossed = CloudDocs.Spaces(spaces: [home], tabs: [keep("closed")])
+        #expect(CloudMerge.spaces(base: base, local: crossed, server: base).tabs.map(\.key) == [keep("closed").key])
 
-    @Test("Pins sync one per site: copies under other keys or spaces fold into the lowest key")
-    func onePinPerSite() {
-        let casual = Space(name: "Casual"), work = Space(name: "Work")
-        func pin(_ space: Space, _ url: String, _ n: String = "") -> CloudDocs.KeptTab {
+        let casual = Space(name: "Casual"), job = Space(name: "Work")
+        func pinned(_ space: Space, _ url: String, _ n: String = "") -> CloudDocs.KeptTab {
             let host = URL(string: url)?.host() ?? ""
             return CloudDocs.KeptTab(key: "\(space.id.uuidString.lowercased())|pin|\(host)|\(url)\(n)", space: space.id,
                                      url: url, title: host, pinned: true, pin: "X")
         }
-        let saved = CloudDocs.KeptTab(key: "\(casual.id.uuidString.lowercased())|saved|x.com|https://x.com/a", space: casual.id,
+        let loose = CloudDocs.KeptTab(key: "\(casual.id.uuidString.lowercased())|saved|x.com|https://x.com/a", space: casual.id,
                                       url: "https://x.com/a", title: "a", pinned: false, pin: nil)
-        let x = pin(casual, "https://x.com/home"), y = pin(casual, "https://www.youtube.com/watch?v=1")
-        let tabs = [pin(work, "https://x.com/home"), x, pin(casual, "https://x.com/home", "#2"), y,
-                    pin(casual, "https://www.youtube.com/watch?v=1", "#3"), saved]
-        let kept = CloudMerge.onePinPerSite(tabs)
-        let low = [x, pin(work, "https://x.com/home")].map(\.key).min()!
-        #expect(kept.filter(\.pinned).count == 2)
-        #expect(kept.contains { $0.key == low })
-        #expect(kept.contains { $0.key == y.key })
-        #expect(kept.contains(saved)) // a Saved row on a pinned site stays
+        let x = pinned(casual, "https://x.com/home"), y = pinned(casual, "https://www.youtube.com/watch?v=1")
+        let tabs = [pinned(job, "https://x.com/home"), x, pinned(casual, "https://x.com/home", "#2"), y,
+                    pinned(casual, "https://www.youtube.com/watch?v=1", "#3"), loose]
+        let folded = CloudMerge.onePinPerSite(tabs)
+        let low = [x, pinned(job, "https://x.com/home")].map(\.key).min()!
+        #expect(folded.filter(\.pinned).count == 2)
+        #expect(folded.contains { $0.key == low })
+        #expect(folded.contains { $0.key == y.key })
+        #expect(folded.contains(loose)) // a Saved row on a pinned site stays
         // The merge folds too, whatever either side sent.
-        let doc = CloudDocs.Spaces(spaces: [casual, work], tabs: tabs)
+        let doc = CloudDocs.Spaces(spaces: [casual, job], tabs: tabs)
         #expect(CloudMerge.spaces(base: nil, local: doc, server: doc).tabs.filter(\.pinned).count == 2)
-    }
 
-    @Test("A joining Mac's copy of the account's other pin never takes its place or its folder")
-    func joiningCopyKeepsTheAccountsExtra() {
-        let home = Space(name: "Home"), folder = UUID()
-        func pin(_ prefix: String, _ url: String, group: UUID? = nil) -> CloudDocs.KeptTab {
+        let folder = UUID()
+        func orgPin(_ prefix: String, _ url: String, group: UUID? = nil) -> CloudDocs.KeptTab {
             CloudDocs.KeptTab(key: "\(prefix)|pin|example.org|\(url)", space: home.id, url: url, title: "e", pinned: true, pin: "E", group: group)
         }
-        let p = pin("f", "https://example.org/p"), filed = pin("f", "https://example.org/a", group: folder)
-        let server = CloudDocs.Spaces(spaces: [home], tabs: [p], extra: [filed])
+        let shared = orgPin("f", "https://example.org/p"), filed = orgPin("f", "https://example.org/a", group: folder)
+        let server = CloudDocs.Spaces(spaces: [home], tabs: [shared], extra: [filed])
         // The joining copy's key sorts first (another first space), unfiled.
-        let local = CloudDocs.Spaces(spaces: [home], tabs: [pin("0", "https://example.org/p")], extra: [pin("0", "https://example.org/a")])
-        let merged = CloudMerge.spaces(base: nil, local: local, server: server)
-        #expect(merged.tabs.filter(\.pinned).map(\.key) == [p.key])
+        let joining = CloudDocs.Spaces(spaces: [home], tabs: [orgPin("0", "https://example.org/p")], extra: [orgPin("0", "https://example.org/a")])
+        let merged = CloudMerge.spaces(base: nil, local: joining, server: server)
+        #expect(merged.tabs.filter(\.pinned).map(\.key) == [shared.key])
         #expect(merged.extra == [filed])
     }
 
-    @Test("A launch keeps a pin written only in a row, once, and not the rows' copy of the pins")
-    func strayPinsComeBack() {
+    @Test func strayPinsComeBack() {
         func entry(_ url: String, _ pin: String?) -> Session.Entry { Session.Entry(url: url, title: url, pin: pin) }
         let github = entry("https://github.com/", "G")
         let rows = [github, entry("https://mail.google.com/mail/u/0/#inbox", "M"),
@@ -315,8 +219,7 @@ struct SavedCloseTests {
             == ["https://github.com/", "https://mail.google.com/mail/u/0/#inbox"])
     }
 
-    @Test("Reopen Closed Tab brings a removed Saved row back into Saved, in its folder")
-    func reopenIntoSaved() {
+    @Test func reopenClosedTabBringsASavedRowBackButNotATodayRow() {
         let sections = Sections.shared
         let folder = Groups.shared.create(named: "Reopen test \(UUID().uuidString.prefix(6))", hue: nil)
         defer { Groups.shared.dissolve(folder.id) }
@@ -336,13 +239,10 @@ struct SavedCloseTests {
         sections.remember(.init(group: nil), for: new, keeping: [new])
         #expect(sections.removedPlace(old) == nil)
         #expect(sections.removedPlace(new) != nil)
-    }
 
-    @Test("A Today row reopened is not made Saved")
-    func reopenToday() {
         let tab = newTab()
         tab.restore(url: URL(string: "https://example.com/today-back")!, title: "Today")
-        Sections.shared.reopened(UUID(), as: tab)
-        #expect(!Sections.shared.isSaved(tab))
+        sections.reopened(UUID(), as: tab)
+        #expect(!sections.isSaved(tab))
     }
 }

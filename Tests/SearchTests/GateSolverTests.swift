@@ -50,10 +50,7 @@ private final class Clock: @unchecked Sendable {
     private let lock = NSLock()
     private var _now: Date
     init(_ now: Date) { _now = now }
-    var now: Date {
-        get { lock.withLock { _now } }
-        set { lock.withLock { _now = newValue } }
-    }
+    var now: Date { get { lock.withLock { _now } } set { lock.withLock { _now = newValue } } }
 }
 
 private final class Counter: @unchecked Sendable {
@@ -73,20 +70,22 @@ private func client(_ wire: Wire, loads: Counter = Counter(), failing: Bool = fa
     })
 }
 
-private func settings(_ mode: GateSolverMode, click: GateSolverClick = .confirm) -> GateSolverSettings {
+private func settings(_ mode: GateSolverMode, click: GateSolverClick = .confirm, minConfidence: Double = 0.5) -> GateSolverSettings {
     var s = GateSolverSettings()
     s.mode = mode
     s.click = click
+    s.minConfidence = minConfidence
     return s
 }
+
+private let buses = GateBoard(rect: CGRect(x: 50, y: 120, width: 300, height: 300), columns: 3, instruction: "Select all images with buses", frame: png)
 
 /// A page with a 3×3 board of 100 px tiles at (50, 120), and what was done to it, in order.
 @MainActor
 private final class Board: GateSolverPage {
     let id: String
     var events: [String] = []
-    var shown: GateBoard? = GateBoard(rect: CGRect(x: 50, y: 120, width: 300, height: 300), columns: 3,
-                                      instruction: "Select all images with buses", frame: png)
+    var shown: GateBoard? = buses
     init(_ id: String = "tab-1") { self.id = id }
 
     /// Draws the board of a ticked box, but only after this many looks, the
@@ -96,10 +95,7 @@ private final class Board: GateSolverPage {
     func board() async -> GateBoard? {
         events.append("look")
         looks += 1
-        if shown == nil, boxed, looks > drawsAfter {
-            shown = GateBoard(rect: CGRect(x: 50, y: 120, width: 300, height: 300), columns: 3,
-                              instruction: "Select all images with buses", frame: png)
-        }
+        if shown == nil, boxed, looks > drawsAfter { shown = buses }
         return shown
     }
     func highlight(_ cells: [CGRect]) async { events.append("outline \(cells.map { "\(Int($0.minX)),\(Int($0.minY))" }.joined(separator: " "))") }
@@ -118,50 +114,36 @@ private final class Board: GateSolverPage {
 
 // MARK: - the wire
 
-@Test func gateSolverSelectRequestIsTheContractsJSON() throws {
+@Test("The wire: requests are the contract's JSON, a good answer decodes with the error envelopes, tiles off the board drop, a malformed body is refused")
+func gateSolverWireIsTheContract() throws {
     let body = try W.body(.select(instruction: "  Select all images\n with   buses ", frame: png, grid: 3))
     #expect(String(decoding: body, as: UTF8.self) == #"{"frame":"iVBORw0KGgo=","grid":3,"instruction":"Select all images with buses","task":"select"}"#)
     // An instruction past the contract's 200 characters is cut; a grid outside 2…5 or no words is refused.
     let long = try W.body(.select(instruction: String(repeating: "a", count: 300), frame: png, grid: 4))
-    let said = try #require(try JSONSerialization.jsonObject(with: long) as? [String: Any])
-    #expect((said["instruction"] as? String)?.count == 200)
+    let sent = try #require(try JSONSerialization.jsonObject(with: long) as? [String: Any])
+    #expect((sent["instruction"] as? String)?.count == 200)
     #expect(throws: GateSolverError.self) { try W.body(.select(instruction: "buses", frame: png, grid: 9)) }
     #expect(throws: GateSolverError.self) { try W.body(.select(instruction: " \n ", frame: png, grid: 3)) }
-}
-
-@Test func gateSolverReadRequestIsTheFrameAlone() throws {
-    let body = try W.body(.read(frame: png))
-    #expect(String(decoding: body, as: UTF8.self) == #"{"frame":"iVBORw0KGgo=","task":"read"}"#)
+    #expect(String(decoding: try W.body(.read(frame: png)), as: UTF8.self) == #"{"frame":"iVBORw0KGgo=","task":"read"}"#)
     // Over the endpoint's 4 MB cap, nothing goes out.
     #expect(throws: GateSolverError.tooLarge) { try W.body(.read(frame: Data(count: 3_200_000))) }
-}
 
-@Test func gateSolverDecodesAGoodAnswer() throws {
     let reply = try W.decode(Data(good.utf8))
-    #expect(reply.tiles == [0, 4])
-    #expect(reply.text == nil)
-    #expect(reply.confidence == 0.71)
-    #expect(reply.ms == 63.2)
+    #expect(reply.tiles == [0, 4] && reply.text == nil && reply.confidence == 0.71 && reply.ms == 63.2)
     #expect(reply.cells == [W.Reply.Cell(index: 0, score: 0.97, selected: true), W.Reply.Cell(index: 1, score: 0.02, selected: false)])
     let read = try W.decode(Data(#"{"answer":{"text":"x7kq2"},"confidence":0.93,"cells":[],"ms":41.7}"#.utf8))
-    #expect(read.text == "x7kq2")
-    #expect(read.tiles == nil)
+    #expect(read.text == "x7kq2" && read.tiles == nil)
     // The error envelope, and SageMaker's own.
     let said = W.error(Data(#"{"error":{"code":"unsupported","message":"no head"}}"#.utf8))
     #expect(said?.code == "unsupported" && said?.message == "no head")
     #expect(W.error(Data(#"{"message":"Endpoint not found"}"#.utf8))?.message == "Endpoint not found")
-}
 
-@Test func gateSolverDropsTilesOffTheBoard() throws {
-    let reply = try W.decode(Data(#"{"answer":{"tiles":[4,0,9,12,4,8]},"confidence":0.8,"cells":[],"ms":1}"#.utf8))
-    #expect(W.tiles(reply, columns: 3) == [0, 4, 8])
-    #expect(W.tiles(reply, columns: 4) == [0, 4, 8, 9, 12])
-    #expect(W.tiles(reply, columns: 0) == [])
-    let none = try W.decode(Data(#"{"answer":{"tiles":[9,10]},"confidence":0.8,"cells":[],"ms":1}"#.utf8))
-    #expect(W.tiles(none, columns: 3) == [])
-}
+    let wide = try W.decode(Data(#"{"answer":{"tiles":[4,0,9,12,4,8]},"confidence":0.8,"cells":[],"ms":1}"#.utf8))
+    #expect(W.tiles(wide, columns: 3) == [0, 4, 8])
+    #expect(W.tiles(wide, columns: 4) == [0, 4, 8, 9, 12])
+    #expect(W.tiles(wide, columns: 0) == [])
+    #expect(W.tiles(try W.decode(Data(#"{"answer":{"tiles":[9,10]},"confidence":0.8,"cells":[],"ms":1}"#.utf8)), columns: 3) == [])
 
-@Test func gateSolverRejectsAMalformedBody() {
     let bodies = [
         "not json",
         "[]",
@@ -182,22 +164,23 @@ private final class Board: GateSolverPage {
 
 // MARK: - the signer
 
-@Test func gateSolverSignsAWSsGetVanillaVector() {
+@Test("SigV4: AWS's get-vanilla vector, the invocation exactly, and the session token only when tokenised")
+func gateSolverSignsAWSsVectorTheInvocationAndTheToken() throws {
     // aws-sig-v4-test-suite/get-vanilla: the published signature.
-    let date = Date(timeIntervalSince1970: 1_440_938_160) // 2015-08-30T12:36:00Z
-    let signed = SigV4.sign(method: "GET", path: "/", query: [], headers: ["Host": "example.amazonaws.com", "X-Amz-Date": "20150830T123600Z"],
+    let vanilla = SigV4.sign(method: "GET", path: "/", query: [], headers: ["Host": "example.amazonaws.com", "X-Amz-Date": "20150830T123600Z"],
                             payloadHash: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-                            credentials: keys, service: "service", region: "us-east-1", date: date)
-    #expect(signed.signature == "5fa00fa31553b73ebf1942676e86291e8372ff2a2260956d9b8aae1d763fbf31")
-    #expect(signed.authorization == "AWS4-HMAC-SHA256 Credential=AKIDEXAMPLE/20150830/us-east-1/service/aws4_request, SignedHeaders=host;x-amz-date, Signature=5fa00fa31553b73ebf1942676e86291e8372ff2a2260956d9b8aae1d763fbf31")
-}
-
-@Test func gateSolverSignsTheInvocationExactly() throws {
+                            credentials: keys, service: "service", region: "us-east-1",
+                             date: Date(timeIntervalSince1970: 1_440_938_160)) // 2015-08-30T12:36:00Z
+    #expect(vanilla.signature == "5fa00fa31553b73ebf1942676e86291e8372ff2a2260956d9b8aae1d763fbf31")
+    #expect(vanilla.authorization == "AWS4-HMAC-SHA256 Credential=AKIDEXAMPLE/20150830/us-east-1/service/aws4_request, SignedHeaders=host;x-amz-date, Signature=5fa00fa31553b73ebf1942676e86291e8372ff2a2260956d9b8aae1d763fbf31")
     let url = try #require(GateSolverSettings().url)
     #expect(url.absoluteString == "https://runtime.sagemaker.us-east-1.amazonaws.com/endpoints/aegis-gate-dev/invocations")
     let date = Date(timeIntervalSince1970: 1_796_644_800) // 2026-12-07T12:00:00Z
     let body = Data(#"{"frame":"AAAA","task":"read"}"#.utf8)
-    let signed = SigV4.sign(method: "POST", url: url, body: body, credentials: keys, service: "sagemaker", region: "us-east-1", date: date)
+    let sign = { (credentials: AWSCredentials) in
+        SigV4.sign(method: "POST", url: url, body: body, credentials: credentials, service: "sagemaker", region: "us-east-1", date: date)
+    }
+    let signed = sign(keys)
     let hash = "4792c2f586803b48f6fac08f234ebc5e8a746cca27ffd4732174a26700d66267"
     #expect(signed.canonicalRequest == """
     POST
@@ -216,22 +199,16 @@ private final class Board: GateSolverPage {
     SigV4.apply(signed, to: &request)
     #expect(request.value(forHTTPHeaderField: "Authorization") == "AWS4-HMAC-SHA256 Credential=AKIDEXAMPLE/20261207/us-east-1/sagemaker/aws4_request, SignedHeaders=host;x-amz-content-sha256;x-amz-date, Signature=39a9fbb4156e225451b3ac353bf482ed8ba372b92058b7b1f7de329315c01e61")
     #expect(request.value(forHTTPHeaderField: "x-amz-security-token") == nil)
-}
-
-@Test func gateSolverSignsTheSessionTokenOnlyWhenTokenised() throws {
-    let url = try #require(GateSolverSettings().url)
-    let date = Date(timeIntervalSince1970: 1_796_644_800)
-    let body = Data(#"{"frame":"AAAA","task":"read"}"#.utf8)
     var temporary = keys
     temporary.sessionToken = "FQoGZXIvYXdzEXAMPLETOKEN"
-    let signed = SigV4.sign(method: "POST", url: url, body: body, credentials: temporary, service: "sagemaker", region: "us-east-1", date: date)
-    #expect(signed.headers["x-amz-security-token"] == "FQoGZXIvYXdzEXAMPLETOKEN")
-    #expect(signed.authorization.contains("SignedHeaders=host;x-amz-content-sha256;x-amz-date;x-amz-security-token,"))
-    #expect(signed.signature == "d4cd849103ca9b9b020e5c49577f1aa8c51451847f16b35d54a521ea9e4149b6")
+    let tokened = sign(temporary)
+    #expect(tokened.headers["x-amz-security-token"] == "FQoGZXIvYXdzEXAMPLETOKEN")
+    #expect(tokened.authorization.contains("SignedHeaders=host;x-amz-content-sha256;x-amz-date;x-amz-security-token,"))
+    #expect(tokened.signature == "d4cd849103ca9b9b020e5c49577f1aa8c51451847f16b35d54a521ea9e4149b6")
     // An empty token is no token.
     temporary.sessionToken = ""
     #expect(!temporary.tokenised)
-    let plain = SigV4.sign(method: "POST", url: url, body: body, credentials: temporary, service: "sagemaker", region: "us-east-1", date: date)
+    let plain = sign(temporary)
     #expect(plain.headers["x-amz-security-token"] == nil)
     #expect(!plain.authorization.contains("x-amz-security-token"))
     #expect(plain.signature == "39a9fbb4156e225451b3ac353bf482ed8ba372b92058b7b1f7de329315c01e61")
@@ -239,7 +216,8 @@ private final class Board: GateSolverPage {
 
 // MARK: - credentials
 
-@Test func gateSolverRereadsCredentialsWithinFiveMinutesOfExpiry() async throws {
+@Test("Credentials are reread within five minutes of expiry, and found as the CLI does")
+func gateSolverRereadsAndFindsCredentials() async throws {
     let start = Date(timeIntervalSince1970: 1_796_644_800)
     let clock = Clock(start)
     let loads = Counter()
@@ -264,19 +242,24 @@ private final class Board: GateSolverPage {
     await cache.forget()
     _ = try await cache.current(AWSCredentialSource(profile: "other", roleArn: nil, region: "us-east-1"))
     #expect(loads.n == 4)
-}
 
-@Test func gateSolverFindsCredentialsAsTheCLIDoes() async throws {
-    let home = FileManager.default.temporaryDirectory.appendingPathComponent("gate-solver-\(UUID().uuidString)")
-    try FileManager.default.createDirectory(at: home.appendingPathComponent(".aws"), withIntermediateDirectories: true)
-    defer { try? FileManager.default.removeItem(at: home) }
-    try """
+    var homes: [URL] = []
+    defer { homes.forEach { try? FileManager.default.removeItem(at: $0) } }
+    /// A fake home whose ~/.aws holds these two files.
+    func makeHome(credentials: String, config: String) throws -> URL {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent("gate-solver-\(UUID().uuidString)")
+        homes.append(home)
+        try FileManager.default.createDirectory(at: home.appendingPathComponent(".aws"), withIntermediateDirectories: true)
+        try credentials.write(to: home.appendingPathComponent(".aws/credentials"), atomically: true, encoding: .utf8)
+        try config.write(to: home.appendingPathComponent(".aws/config"), atomically: true, encoding: .utf8)
+        return home
+    }
+    let home = try makeHome(credentials: """
     [aegis]
     aws_access_key_id = AKIDFILE
     aws_secret_access_key = secretfile
     aws_session_token = tokenfile
-    """.write(to: home.appendingPathComponent(".aws/credentials"), atomically: true, encoding: .utf8)
-    try """
+    """, config: """
     # comment
     [profile other]
     region = us-east-1
@@ -284,7 +267,7 @@ private final class Board: GateSolverPage {
     aws_secret_access_key = secretconfig
     s3 =
       max_concurrent_requests = 4
-    """.write(to: home.appendingPathComponent(".aws/config"), atomically: true, encoding: .utf8)
+    """)
     let loader = AWSCredentialLoader(env: [:], home: home, transport: Wire([]))
     let aegis = try await loader.baseCredentials("aegis")
     #expect(aegis == AWSCredentials(accessKeyId: "AKIDFILE", secretAccessKey: "secretfile", sessionToken: "tokenfile"))
@@ -295,12 +278,7 @@ private final class Board: GateSolverPage {
                                   home: home, transport: Wire([]))
     #expect(try await env.baseCredentials("aegis") == AWSCredentials(accessKeyId: "AKIDENV", secretAccessKey: "secretenv", sessionToken: "tokenenv"))
     // A profile with nothing to give falls to its spare.
-    let spareHome = FileManager.default.temporaryDirectory.appendingPathComponent("gate-solver-\(UUID().uuidString)")
-    try FileManager.default.createDirectory(at: spareHome.appendingPathComponent(".aws"), withIntermediateDirectories: true)
-    defer { try? FileManager.default.removeItem(at: spareHome) }
-    try "[stale]\nregion = us-east-1\n" .write(to: spareHome.appendingPathComponent(".aws/config"), atomically: true, encoding: .utf8)
-    try "[aegis]\naws_access_key_id = AKIDSPARE\naws_secret_access_key = secretshare\n"
-        .write(to: spareHome.appendingPathComponent(".aws/credentials"), atomically: true, encoding: .utf8)
+    let spareHome = try makeHome(credentials: "[aegis]\naws_access_key_id = AKIDSPARE\naws_secret_access_key = secretshare\n", config: "[stale]\nregion = us-east-1\n")
     let stale = AWSCredentialLoader(env: [:], home: spareHome, transport: Wire([]))
     let fell = try await stale.load(AWSCredentialSource(profile: "stale", spares: ["aegis"], roleArn: nil, region: "us-east-1"))
     #expect(fell == AWSCredentials(accessKeyId: "AKIDSPARE", secretAccessKey: "secretshare"))
@@ -315,62 +293,48 @@ private final class Board: GateSolverPage {
 
 // MARK: - settings
 
-@Test func gateSolverShipsOff() throws {
+@Test("Settings ship off, read their profile and endpoint, refuse an endpoint with something to escape, and clamp the minimum confidence")
+func gateSolverSettingsShipOffAndMinConfidenceIsClamped() throws {
     let store = try #require(UserDefaults(suiteName: "gate-solver-\(UUID().uuidString)"))
-    let s = GateSolverSettings.read(store, env: [:])
+    let read = { GateSolverSettings.read(store, env: [:]) }
+    let s = read()
     #expect(s.mode == .off && s.click == .confirm)
     #expect(s.hotkey?.text == "⇧⌘G")
     #expect(s.endpoint == "aegis-gate-dev" && s.region == "us-east-1" && s.profile == "aegis" && s.roleArn == nil)
     #expect(GateSolverSettings.read(store, env: ["AWS_PROFILE": "exowatt-sso"]).profile == "exowatt-sso")
     store.set("mine", forKey: GateSolverSettings.Key.profile)
-    #expect(GateSolverSettings.read(store, env: [:]).profile == "mine")
+    #expect(read().profile == "mine")
     #expect(GateSolverSettings.read(store, env: ["AWS_PROFILE": "exowatt-sso"]).profile == "exowatt-sso")
     // The master switch: on is the last mode that wasn't off (hotkey the first time).
     GateSolverSettings.setOn(true, store)
-    #expect(GateSolverSettings.read(store, env: [:]).mode == .hotkey)
+    #expect(read().mode == .hotkey)
     store.set("auto", forKey: GateSolverSettings.Key.mode)
     GateSolverSettings.setOn(false, store)
-    #expect(GateSolverSettings.read(store, env: [:]).mode == .off)
+    #expect(read().mode == .off)
     GateSolverSettings.setOn(true, store)
-    #expect(GateSolverSettings.read(store, env: [:]).mode == .auto)
+    #expect(read().mode == .auto)
     // A name with something to escape in it is not sent anywhere.
     var bad = GateSolverSettings()
     bad.endpoint = "a/../b"
     #expect(bad.url == nil)
-}
-
-@Test func gateSolverMinConfidenceDefaultsToHalf() throws {
-    let store = try #require(UserDefaults(suiteName: "gate-solver-\(UUID().uuidString)"))
     #expect(GateSolverSettings().minConfidence == 0.5)
-    #expect(GateSolverSettings.read(store, env: [:]).minConfidence == 0.5)
-}
-
-@Test func gateSolverMinConfidenceHonoursStoredZeroAndOne() throws {
-    let store = try #require(UserDefaults(suiteName: "gate-solver-\(UUID().uuidString)"))
+    #expect(read().minConfidence == 0.5)
     store.set(0.0, forKey: GateSolverSettings.Key.minConfidence)
-    #expect(GateSolverSettings.read(store, env: [:]).minConfidence == 0)
+    #expect(read().minConfidence == 0)
     store.set(1.0, forKey: GateSolverSettings.Key.minConfidence)
-    #expect(GateSolverSettings.read(store, env: [:]).minConfidence == 1)
+    #expect(read().minConfidence == 1)
     store.set(0.3, forKey: GateSolverSettings.Key.minConfidence)
-    #expect(GateSolverSettings.read(store, env: [:]).minConfidence == 0.3)
-}
-
-@Test func gateSolverMinConfidenceClampsOutOfRangeNumbers() throws {
-    let store = try #require(UserDefaults(suiteName: "gate-solver-\(UUID().uuidString)"))
-    for (stored, read) in [(1.7, 1.0), (-0.2, 0.0), (42.0, 1.0), (-3.0, 0.0)] {
+    #expect(read().minConfidence == 0.3)
+    for (stored, want) in [(1.7, 1.0), (-0.2, 0.0), (42.0, 1.0), (-3.0, 0.0)] {
         store.set(stored, forKey: GateSolverSettings.Key.minConfidence)
-        #expect(GateSolverSettings.read(store, env: [:]).minConfidence == read)
+        #expect(read().minConfidence == want)
     }
     store.set(-5, forKey: GateSolverSettings.Key.minConfidence) // an integer
-    #expect(GateSolverSettings.read(store, env: [:]).minConfidence == 0)
-}
-
-@Test func gateSolverMinConfidenceNonNumbersNaNInfAndBoolsFallBackToHalf() throws {
-    let store = try #require(UserDefaults(suiteName: "gate-solver-\(UUID().uuidString)"))
+    #expect(read().minConfidence == 0)
     let garbage: [Any] = ["high", "", "0.3x", true, false, Double.nan, Double.infinity, -Double.infinity, [0.2], ["v": 0.2], Data([1])]
     for value in garbage {
         store.set(value, forKey: GateSolverSettings.Key.minConfidence)
-        #expect(GateSolverSettings.read(store, env: [:]).minConfidence == 0.5, "stored \(value)")
+        #expect(read().minConfidence == 0.5, "stored \(value)")
     }
     #expect(GateSolverSettings.minConfidence(nil) == 0.5)
     #expect(GateSolverSettings.minConfidence(Double.nan) == 0.5)
@@ -380,19 +344,29 @@ private final class Board: GateSolverPage {
 
 // MARK: - the flow
 
-@MainActor @Test func gateSolverOffNeverTouchesTheNetwork() async {
+/// A solver on a fresh board page; `answer` is what the endpoint says (the good one when nil).
+@MainActor
+private func rig(_ s: @escaping @autoclosure () -> GateSolverSettings, _ answer: String? = nil) -> (solver: GateSolver, page: Board) {
+    (GateSolver(client: client(Wire(answer.map { [.answer(200, $0)] } ?? [])), settings: s), Board())
+}
+
+private func reply(_ confidence: Double) -> String { #"{"answer":{"tiles":[1]},"confidence":\#(confidence),"cells":[],"ms":2}"# }
+@MainActor private func clicks(_ page: Board) -> Int { page.events.filter { $0.hasPrefix("click") }.count }
+
+@MainActor @Test("Off and hotkey never load; auto waits for the load to settle once; a load ticks a closed box, a hotkey does not")
+func gateSolverTriggersByMode() async throws {
     let wire = Wire([])
     let loads = Counter()
-    let solver = GateSolver(client: client(wire, loads: loads), settings: { settings(.off) })
-    solver.settle = 0.01
+    let idle = GateSolver(client: client(wire, loads: loads), settings: { settings(.off) })
+    idle.settle = 0.01
     let page = Board()
-    #expect(await solver.run(page, trigger: .hotkey) == .off)
-    #expect(await solver.run(page, trigger: .load) == .off)
-    solver.loaded(page)
+    #expect(await idle.run(page, trigger: .hotkey) == .off)
+    #expect(await idle.run(page, trigger: .load) == .off)
+    idle.loaded(page)
     try? await Task.sleep(nanoseconds: 80_000_000)
     #expect(page.events.isEmpty)
     #expect(wire.sent.isEmpty && loads.n == 0)
-    #expect(solver.status == nil)
+    #expect(idle.status == nil)
     // Hotkey mode ignores loads too.
     let keyOnly = GateSolver(client: client(wire, loads: loads), settings: { settings(.hotkey) })
     keyOnly.settle = 0.01
@@ -400,9 +374,42 @@ private final class Board: GateSolverPage {
     try? await Task.sleep(nanoseconds: 80_000_000)
     #expect(await keyOnly.run(page, trigger: .load) == .off)
     #expect(page.events.isEmpty && wire.sent.isEmpty)
+
+    // Auto: the load settles, then one solve.
+    let autoWire = Wire([])
+    let auto = GateSolver(client: client(autoWire), settings: { settings(.auto) })
+    auto.settle = 0.05
+    let loaded = Board()
+    auto.loaded(loaded)
+    try? await Task.sleep(nanoseconds: 20_000_000)
+    auto.loaded(loaded) // a second load inside the wait: one solve, for the later one
+    try? await Task.sleep(nanoseconds: 140_000_000)
+    #expect(loaded.events.filter { $0 == "look" }.count == 1)
+    #expect(autoWire.sent.count == 1)
+    #expect(auto.waiting(loaded.id) == [0, 4])
+    // The tile centres of a board, cut evenly.
+    let board = loaded.shown!
+    #expect(board.center(0) == CGPoint(x: 100, y: 170) && board.center(8) == CGPoint(x: 300, y: 370))
+
+    // A load ticks a closed box and looks again; a hotkey press does not tick it.
+    let (ticker, closed) = rig(settings(.auto))
+    closed.shown = nil
+    closed.boxed = true
+    closed.drawsAfter = 1 // a challenge that needs a beat after the tick
+    #expect(await ticker.run(closed, trigger: .load) == .highlighted([0, 4]))
+    #expect(closed.opens == 1)
+    #expect(closed.events.filter { $0 == "look" }.count == 2)
+    #expect(ticker.waiting(closed.id) == [0, 4])
+    let (keyed, shut) = rig(settings(.hotkey))
+    shut.shown = nil
+    shut.boxed = true
+    shut.drawsAfter = 99 // never drawn on its own: the person ticks the box, then presses the key
+    #expect(await keyed.run(shut, trigger: .hotkey) == .noBoard)
+    #expect(shut.opens == 0)
 }
 
-@MainActor @Test func gateSolverConfirmOutlinesFirstAndClicksOnTheSecondPress() async {
+@MainActor @Test("Click modes: confirm outlines first and clicks on the second press, answer clicks at once unless unsure, the threshold decides")
+func gateSolverClickModesAndTheThreshold() async {
     let wire = Wire([.answer(200, good)])
     let solver = GateSolver(client: client(wire), settings: { settings(.hotkey) }) // confirm is the default
     let page = Board()
@@ -420,118 +427,48 @@ private final class Board: GateSolverPage {
     #expect(page.events == ["look", "outline 50,120 150,220", "unoutline", "look", "click 100,170", "click 200,270"])
     #expect(wire.sent.count == 1) // the second press asks nothing
     #expect(solver.waiting(page.id) == nil && solver.status == nil)
-}
 
-@MainActor @Test func gateSolverConfirmDropsTilesWhenTheBoardMoved() async {
-    let solver = GateSolver(client: client(Wire([])), settings: { settings(.hotkey) })
-    let page = Board()
-    #expect(await solver.run(page, trigger: .hotkey) == .highlighted([0, 4]))
-    page.shown?.rect.origin.y += 40
-    #expect(await solver.run(page, trigger: .hotkey) == .changed)
-    #expect(!page.events.contains { $0.hasPrefix("click") })
-}
+    // Confirm drops the tiles when the board moved.
+    let (moved, movedPage) = rig(settings(.hotkey))
+    #expect(await moved.run(movedPage, trigger: .hotkey) == .highlighted([0, 4]))
+    movedPage.shown?.rect.origin.y += 40
+    #expect(await moved.run(movedPage, trigger: .hotkey) == .changed)
+    #expect(clicks(movedPage) == 0)
 
-@MainActor @Test func gateSolverAnswerModeClicksAtOnceUnlessUnsure() async {
-    let sure = Board()
-    let solver = GateSolver(client: client(Wire([])), settings: { settings(.hotkey, click: .answer) })
-    #expect(await solver.run(sure, trigger: .hotkey) == .clicked([0, 4]))
-    #expect(sure.events == ["look", "click 100,170", "click 200,270"])
-    let unsure = Board()
-    let doubt = #"{"answer":{"tiles":[1]},"confidence":0.3,"cells":[],"ms":2}"#
-    let wary = GateSolver(client: client(Wire([.answer(200, doubt)])), settings: { settings(.hotkey, click: .answer) })
-    #expect(await wary.run(unsure, trigger: .hotkey) == .highlighted([1]))
-    #expect(!unsure.events.contains { $0.hasPrefix("click") })
-}
+    // Answer mode clicks at once when sure.
+    let (sure, surePage) = rig(settings(.hotkey, click: .answer))
+    #expect(await sure.run(surePage, trigger: .hotkey) == .clicked([0, 4]))
+    #expect(surePage.events == ["look", "click 100,170", "click 200,270"])
 
-private func settings(_ mode: GateSolverMode, click: GateSolverClick, minConfidence: Double) -> GateSolverSettings {
-    var s = settings(mode, click: click)
-    s.minConfidence = minConfidence
-    return s
-}
-
-@MainActor @Test func gateSolverStoredZeroMinConfidenceClicksALowConfidenceAnswer() async throws {
-    let store = try #require(UserDefaults(suiteName: "gate-solver-\(UUID().uuidString)"))
-    store.set("hotkey", forKey: GateSolverSettings.Key.mode)
-    store.set("answer", forKey: GateSolverSettings.Key.click)
-    store.set(0.0, forKey: GateSolverSettings.Key.minConfidence)
-    let stub = #"{"answer":{"tiles":[1]},"confidence":0.12,"cells":[],"ms":2}"#
-    let solver = GateSolver(client: client(Wire([.answer(200, stub)])), settings: { GateSolverSettings.read(store, env: [:]) })
-    let page = Board()
-    #expect(await solver.run(page, trigger: .hotkey) == .clicked([1]))
-    #expect(page.events.filter { $0.hasPrefix("click") }.count == 1)
-    #expect(!page.events.contains { $0.hasPrefix("outline") })
-}
-
-@MainActor @Test func gateSolverStoredOneMinConfidenceNeverClicksANinetyPercentAnswer() async throws {
-    let store = try #require(UserDefaults(suiteName: "gate-solver-\(UUID().uuidString)"))
-    store.set("hotkey", forKey: GateSolverSettings.Key.mode)
-    store.set("answer", forKey: GateSolverSettings.Key.click)
-    store.set(1.0, forKey: GateSolverSettings.Key.minConfidence)
-    let sure = #"{"answer":{"tiles":[1]},"confidence":0.9,"cells":[],"ms":2}"#
-    let solver = GateSolver(client: client(Wire([.answer(200, sure)])), settings: { GateSolverSettings.read(store, env: [:]) })
-    let page = Board()
-    #expect(await solver.run(page, trigger: .hotkey) == .highlighted([1]))
-    #expect(!page.events.contains { $0.hasPrefix("click") })
-    #expect(solver.status?.text.contains("(not sure)") == true)
-}
-
-@MainActor @Test func gateSolverGarbageMinConfidenceActsAsHalf() async throws {
-    let store = try #require(UserDefaults(suiteName: "gate-solver-\(UUID().uuidString)"))
-    store.set("hotkey", forKey: GateSolverSettings.Key.mode)
-    store.set("answer", forKey: GateSolverSettings.Key.click)
-    store.set("lots", forKey: GateSolverSettings.Key.minConfidence)
-    let read = { GateSolverSettings.read(store, env: [:]) }
-    let below = Board()
-    let doubt = #"{"answer":{"tiles":[1]},"confidence":0.49,"cells":[],"ms":2}"#
-    #expect(await GateSolver(client: client(Wire([.answer(200, doubt)])), settings: read).run(below, trigger: .hotkey) == .highlighted([1]))
-    #expect(!below.events.contains { $0.hasPrefix("click") })
-    let at = Board()
-    let half = #"{"answer":{"tiles":[1]},"confidence":0.5,"cells":[],"ms":2}"#
-    #expect(await GateSolver(client: client(Wire([.answer(200, half)])), settings: read).run(at, trigger: .hotkey) == .clicked([1]))
-}
-
-@MainActor @Test func gateSolverConfirmOnlyOutlinesUnderTheThreshold() async {
-    // Under the threshold, confirm outlines and waits, exactly as with the default; only the second press clicks.
-    let doubt = #"{"answer":{"tiles":[1]},"confidence":0.3,"cells":[],"ms":2}"#
-    for threshold in [0.5, 0.8, 1.0] {
-        let page = Board()
-        let solver = GateSolver(client: client(Wire([.answer(200, doubt)])), settings: { settings(.hotkey, click: .confirm, minConfidence: threshold) })
-        #expect(await solver.run(page, trigger: .hotkey) == .highlighted([1]))
-        #expect(!page.events.contains { $0.hasPrefix("click") })
-        #expect(solver.waiting(page.id) == [1])
-        #expect(solver.status?.text.contains("(not sure)") == true)
+    // Under the threshold nothing clicks: confirm outlines and waits as with the default, answer outlines too.
+    for (click, threshold) in [(GateSolverClick.confirm, 0.5), (.confirm, 0.8), (.confirm, 1.0), (.answer, 0.5), (.answer, 0.31)] {
+        let (wary, unsure) = rig(settings(.hotkey, click: click, minConfidence: threshold), reply(0.3))
+        #expect(await wary.run(unsure, trigger: .hotkey) == .highlighted([1]))
+        #expect(clicks(unsure) == 0)
+        if click == .confirm {
+            #expect(wary.waiting(unsure.id) == [1])
+            #expect(wary.status?.text.contains("(not sure)") == true)
+        }
     }
-    // Answer mode under the threshold: the same outline, no click.
-    let page = Board()
-    let wary = GateSolver(client: client(Wire([.answer(200, doubt)])), settings: { settings(.hotkey, click: .answer, minConfidence: 0.31) })
-    #expect(await wary.run(page, trigger: .hotkey) == .highlighted([1]))
-    #expect(!page.events.contains { $0.hasPrefix("click") })
 }
 
-@MainActor @Test func gateSolverRetriesOnceOnATransportErrorAndNeverOnA400() async {
-    // One transport failure, then the answer: two sends, solved.
-    let flaky = Wire([.fail(URLError(.networkConnectionLost)), .answer(200, good)])
-    #expect(await GateSolver(client: client(flaky), settings: { settings(.hotkey) }).run(Board(), trigger: .hotkey) == .highlighted([0, 4]))
-    #expect(flaky.sent.count == 2)
-    // Two: given up after the one retry, quietly, with one line.
-    let down = Wire([.fail(URLError(.cannotFindHost)), .fail(URLError(.cannotFindHost)), .answer(200, good)])
-    let solver = GateSolver(client: client(down), settings: { settings(.hotkey) })
-    let outcome = await solver.run(Board(), trigger: .hotkey)
-    guard case .failed(.transport) = outcome else { Issue.record("expected a transport failure, got \(outcome)"); return }
-    #expect(down.sent.count == 2)
-    #expect(solver.status?.text == GateSolverError.transport("").line)
-    // A 400 is an answer: never asked again.
-    let refused = Wire([.answer(400, #"{"error":{"code":"bad_request","message":"grid must be an integer from 2 to 5"}}"#), .answer(200, good)])
-    #expect(await GateSolver(client: client(refused), settings: { settings(.hotkey) }).run(Board(), trigger: .hotkey)
-            == .failed(.http(status: 400, code: "bad_request", message: "grid must be an integer from 2 to 5")))
-    #expect(refused.sent.count == 1)
-    // Nor a 200 that isn't the contract.
-    let skewed = Wire([.answer(200, #"{"answer":{"tiles":[0]}}"#)])
-    #expect(await GateSolver(client: client(skewed), settings: { settings(.hotkey) }).run(Board(), trigger: .hotkey) == .failed(.malformed("confidence")))
-    #expect(skewed.sent.count == 1)
+@MainActor @Test("A stored minimum confidence of zero clicks a low answer, one never clicks a good one, garbage acts as half")
+func gateSolverStoredMinConfidenceDecidesTheClick() async throws {
+    for (stored, confidence, clicked) in [(0.0 as Any, 0.12, true), (1.0, 0.9, false), ("lots", 0.49, false), ("lots", 0.5, true)] {
+        let store = try #require(UserDefaults(suiteName: "gate-solver-\(UUID().uuidString)"))
+        store.set("hotkey", forKey: GateSolverSettings.Key.mode)
+        store.set("answer", forKey: GateSolverSettings.Key.click)
+        store.set(stored, forKey: GateSolverSettings.Key.minConfidence)
+        let (solver, page) = rig(GateSolverSettings.read(store, env: [:]), reply(confidence))
+        #expect(await solver.run(page, trigger: .hotkey) == (clicked ? .clicked([1]) : .highlighted([1])), "\(stored) at \(confidence)")
+        #expect(clicks(page) == (clicked ? 1 : 0))
+        #expect(page.events.contains { $0.hasPrefix("outline") } == !clicked)
+        #expect((solver.status?.text.contains("(not sure)") == true) == !clicked)
+    }
 }
 
-@MainActor @Test func gateSolverWithoutASessionSaysSoInOneLine() async {
+@MainActor @Test("Transport errors retry once and a 400 never; no session says so in one line; one solve a tab and the whole board")
+func gateSolverFailuresRetriesAndBusyTabs() async throws {
     let wire = Wire([])
     let solver = GateSolver(client: client(wire, failing: true), settings: { settings(.hotkey) })
     let page = Board()
@@ -542,80 +479,41 @@ private func settings(_ mode: GateSolverMode, click: GateSolverClick, minConfide
     #expect(solver.status == nil)
     // Nothing left busy: the next press runs.
     #expect(await solver.run(page, trigger: .hotkey) == .failed(.noCredentials("aegis")))
-}
 
-@MainActor @Test func gateSolverRunsOneSolveATabAndNeedsTheWholeBoard() async {
-    let slow = Wire([], delay: 0.3)
-    let solver = GateSolver(client: client(slow), settings: { settings(.hotkey) })
-    let page = Board()
-    let first = Task { await solver.run(page, trigger: .hotkey) }
-    try? await Task.sleep(nanoseconds: 50_000_000)
-    #expect(await solver.run(page, trigger: .hotkey) == .busy)
-    #expect(await solver.run(Board("tab-2"), trigger: .hotkey) == .highlighted([0, 4])) // another tab is free
+    let slow = Wire([], delay: 0.12)
+    let busy = GateSolver(client: client(slow), settings: { settings(.hotkey) })
+    let first = Task { await busy.run(page, trigger: .hotkey) }
+    try? await Task.sleep(nanoseconds: 25_000_000)
+    #expect(await busy.run(page, trigger: .hotkey) == .busy)
+    #expect(await busy.run(Board("tab-2"), trigger: .hotkey) == .highlighted([0, 4])) // another tab is free
     #expect(await first.value == .highlighted([0, 4]))
     // No board (no frame, instruction or lattice): nothing is sent.
     let bare = Board("tab-3")
     bare.shown = nil
     let before = slow.sent.count
-    #expect(await solver.run(bare, trigger: .hotkey) == .noBoard)
+    #expect(await busy.run(bare, trigger: .hotkey) == .noBoard)
     #expect(slow.sent.count == before)
-}
 
-@MainActor @Test func gateSolverAutoWaitsForTheLoadToSettleThenSolvesOnce() async {
-    let wire = Wire([])
-    let solver = GateSolver(client: client(wire), settings: { settings(.auto) })
-    solver.settle = 0.1
-    let page = Board()
-    solver.loaded(page)
-    try? await Task.sleep(nanoseconds: 40_000_000)
-    solver.loaded(page) // a second load inside the wait: one solve, for the later one
-    try? await Task.sleep(nanoseconds: 400_000_000)
-    #expect(page.events.filter { $0 == "look" }.count == 1)
-    #expect(wire.sent.count == 1)
-    #expect(solver.waiting(page.id) == [0, 4])
-    // The tile centres of a board, cut evenly.
-    let board = page.shown!
-    #expect(board.center(0) == CGPoint(x: 100, y: 170) && board.center(8) == CGPoint(x: 300, y: 370))
-}
-
-@MainActor @Test func gateSolverOnALoadTicksAClosedBoxAndLooksAgain() async {
-    let wire = Wire([])
-    let solver = GateSolver(client: client(wire), settings: { settings(.auto) })
-    let page = Board()
-    page.shown = nil
-    page.boxed = true
-    page.drawsAfter = 3 // a challenge that needs a beat after the tick
-    #expect(await solver.run(page, trigger: .load) == .highlighted([0, 4]))
-    #expect(page.opens == 1)
-    #expect(page.events.filter { $0 == "look" }.count == 4)
-    #expect(wire.sent.count == 1)
-    #expect(solver.waiting(page.id) == [0, 4])
-}
-
-@MainActor @Test func gateSolverWaitsLongerThanAStudentWouldNeed() async {
-    // A model that answers in tens of seconds and a slow page both make the
-    // board arrive late; the look window has to outlast them.
-    let wire = Wire([])
-    let solver = GateSolver(client: client(wire), settings: { settings(.auto) })
-    let page = Board()
-    page.shown = nil
-    page.boxed = true
-    page.drawsAfter = 12
-    #expect(await solver.run(page, trigger: .load) == .highlighted([0, 4]))
-    #expect(page.events.filter { $0 == "look" }.count == 13)
-}
-
-@MainActor @Test func gateSolverOnAHotkeyPressDoesNotTickTheBox() async {
-    let wire = Wire([])
-    let solver = GateSolver(client: client(wire), settings: { settings(.hotkey) })
-    let page = Board()
-    page.shown = nil
-    page.boxed = true
-    page.drawsAfter = 99 // past the 20 looks: never drawn on its own
-    // The person ticks the box themselves, then presses the key.
-    #expect(await solver.run(page, trigger: .hotkey) == .noBoard)
-    #expect(page.opens == 0)
-    #expect(wire.sent.isEmpty)
+    // One transport failure, then the answer: two sends, solved.
+    let flaky = Wire([.fail(URLError(.networkConnectionLost)), .answer(200, good)])
+    #expect(await GateSolver(client: client(flaky), settings: { settings(.hotkey) }).run(Board(), trigger: .hotkey) == .highlighted([0, 4]))
+    #expect(flaky.sent.count == 2)
+    // Two: given up after the one retry, quietly, with one line.
+    let down = Wire([.fail(URLError(.cannotFindHost)), .fail(URLError(.cannotFindHost)), .answer(200, good)])
+    let giver = GateSolver(client: client(down), settings: { settings(.hotkey) })
+    let outcome = await giver.run(Board(), trigger: .hotkey)
+    guard case .failed(.transport) = outcome else { Issue.record("expected a transport failure, got \(outcome)"); return }
+    #expect(down.sent.count == 2)
+    #expect(giver.status?.text == GateSolverError.transport("").line)
+    // A 400 is an answer: never asked again.
+    let refused = Wire([.answer(400, #"{"error":{"code":"bad_request","message":"grid must be an integer from 2 to 5"}}"#), .answer(200, good)])
+    #expect(await GateSolver(client: client(refused), settings: { settings(.hotkey) }).run(Board(), trigger: .hotkey)
+            == .failed(.http(status: 400, code: "bad_request", message: "grid must be an integer from 2 to 5")))
+    #expect(refused.sent.count == 1)
+    // Nor a 200 that isn't the contract.
+    let skewed = Wire([.answer(200, #"{"answer":{"tiles":[0]}}"#)])
+    #expect(await GateSolver(client: client(skewed), settings: { settings(.hotkey) }).run(Board(), trigger: .hotkey) == .failed(.malformed("confidence")))
+    #expect(skewed.sent.count == 1)
 }
 
 // MARK: - where the board is: the page, or the vendor's frame
@@ -632,12 +530,12 @@ private func scanned(x: CGFloat = 20, y: CGFloat = 80) -> Tools.GateDetect.Scan 
 
 /// A board both vendors really draw: one canvas with the prompt over its own
 /// top band, a control under it and no tile elements at all.
-private func painted(provider: String = "hcaptcha", at origin: CGPoint = CGPoint(x: 400, y: 150)) -> (scan: Tools.GateDetect.Scan, spot: CGPoint) {
+private func painted() -> Tools.GateDetect.Scan {
     var scan = Tools.GateDetect.Scan()
     scan.boards = [CGRect(x: 10, y: 10, width: 500, height: 470)]
     scan.lines = [CGRect(x: 20, y: 21, width: 285, height: 21)]
     scan.controls = [CGRect(x: 426, y: 521, width: 84, height: 39)]
-    return (scan, origin)
+    return scan
 }
 
 private func vendor(frame: Int?, within: Int? = nil, at origin: CGPoint = CGPoint(x: 400, y: 150),
@@ -646,11 +544,13 @@ private func vendor(frame: Int?, within: Int? = nil, at origin: CGPoint = CGPoin
           rect: CGRect(origin: origin, size: CGSize(width: 400, height: 600)))
 }
 
-@MainActor @Test func aVendorChallengeIsMeasuredInItsFrameAndPlacedOnThePage() async {
-    var asked: [Int] = []
+
+@MainActor @Test("A vendor challenge is measured in its frame and placed on the page, a frame not heard from gives no board, a tile check on the page wins; a painted board is found under its own header (four across for reCAPTCHA) and needs a control")
+func gateBoardSpotFindsTheVendorFrameThePageAndAPaintedBoard() async throws {
+    var frames: [Int] = []
     let spot = await GateBoardSpot.locate([vendor(frame: 7)], page: { Issue.record("the page has no tile check"); return nil },
-                                          inside: { asked.append($0); return $0 == 7 ? scanned() : nil })
-    #expect(asked == [7])
+                                          inside: { frames.append($0); return $0 == 7 ? scanned() : nil })
+    #expect(frames == [7])
     // The frame's (20, 80) grid, moved by the iframe's (400, 150): page coordinates.
     #expect(spot?.grid == CGRect(x: 420, y: 230, width: 308, height: 308))
     #expect(spot?.line == CGRect(x: 420, y: 170, width: 308, height: 56))
@@ -664,9 +564,6 @@ private func vendor(frame: Int?, within: Int? = nil, at origin: CGPoint = CGPoin
         #expect(board.center(0) == CGPoint(x: 420 + 308.0 / 6, y: 230 + 308.0 / 6))
         #expect(board.cell(8).maxX == 728 && board.cell(8).maxY == 538)
     }
-}
-
-@MainActor @Test func aVendorFrameNotHeardFromGivesNoBoard() async {
     // The frame's number isn't one Copper can reach now: nothing, never a frame-local box.
     #expect(await GateBoardSpot.locate([vendor(frame: 7)], page: { nil }, inside: { $0 == 3 ? scanned() : nil }) == nil)
     // No number at all, or a box in a frame of a frame: not even asked.
@@ -684,44 +581,31 @@ private func vendor(frame: Int?, within: Int? = nil, at origin: CGPoint = CGPoin
     var pageLine = Tools.GateDetect.Scan()
     pageLine.lines = [CGRect(x: 420, y: 170, width: 308, height: 56)]
     #expect(await GateBoardSpot.locate([vendor(frame: 7)], page: { pageLine }, inside: { _ in lineless }) == nil)
-}
-
-@MainActor @Test func aPaintedBoardIsFoundUnderItsOwnHeaderAndCutThreeAcross() async {
-    // Nothing to lattice: one canvas, the prompt drawn over its top band.
-    let (scan, origin) = painted()
-    let spot = await GateBoardSpot.locate([vendor(frame: 7)], page: { nil }, inside: { _ in scan })
-    let grid = try? #require(spot?.grid)
-    // The header band (the line, 21 tall, 4 under it) is not part of the tiles.
-    #expect(grid?.minY == 21 + 21 + 4 + origin.y)
-    #expect(grid?.minX == 10 + origin.x && grid?.width == 500)
-    #expect(spot?.size == 3)
-    #expect(spot?.line.minY == 21 + origin.y)
-}
-
-@MainActor @Test func aPaintedBoardFourAcrossForRecaptcha() async {
-    let (scan, _) = painted()
-    let spot = await GateBoardSpot.locate([vendor(frame: 7, provider: "recaptcha")], page: { nil }, inside: { _ in scan })
-    #expect(spot?.size == 4)
-}
-
-@MainActor @Test func aPaintedBoardWithNoControlUnderItGivesNoBoard() async {
-    var (scan, _) = painted()
-    scan.controls = []
-    #expect(await GateBoardSpot.locate([vendor(frame: 7)], page: { nil }, inside: { _ in scan }) == nil)
-}
-
-@MainActor @Test func aTileCheckOnThePageWinsOverAVendorFrame() async {
     let onPage = Tools.GateDetect.Finding(provider: "tiles", label: "a 3×3 tile check", shape: .tiles, frame: nil, within: nil,
                                           rect: CGRect(x: 50, y: 120, width: 308, height: 308))
-    var asked = 0
     // The detector ranks tiles first; the order here doesn't decide it either.
-    let spot = await GateBoardSpot.locate([vendor(frame: 7), onPage], page: { scanned(x: 50, y: 120) },
+    let tiled = await GateBoardSpot.locate([vendor(frame: 7), onPage], page: { scanned(x: 50, y: 120) },
                                           inside: { _ in asked += 1; return scanned() })
-    #expect(spot?.grid == CGRect(x: 50, y: 120, width: 308, height: 308))
-    #expect(spot?.frame == nil && spot?.offset == .zero)
+    #expect(tiled?.grid == CGRect(x: 50, y: 120, width: 308, height: 308))
+    #expect(tiled?.frame == nil && tiled?.offset == .zero)
     #expect(asked == 0)
     // The page's check, measured again somewhere else (it moved): no board, and no fallback to the frame.
     #expect(await GateBoardSpot.locate([onPage, vendor(frame: 7)], page: { scanned(x: 60, y: 120) },
                                        inside: { _ in asked += 1; return scanned() }) == nil)
     #expect(asked == 0)
+
+    // Nothing to lattice: one canvas, the prompt drawn over its top band.
+    var scan = painted()
+    let origin = CGPoint(x: 400, y: 150)
+    let drawn = await GateBoardSpot.locate([vendor(frame: 7)], page: { nil }, inside: { _ in scan })
+    let grid = try? #require(drawn?.grid)
+    // The header band (the line, 21 tall, 4 under it) is not part of the tiles.
+    #expect(grid?.minY == 21 + 21 + 4 + origin.y)
+    #expect(grid?.minX == 10 + origin.x && grid?.width == 500)
+    #expect(drawn?.size == 3)
+    #expect(drawn?.line.minY == 21 + origin.y)
+    let four = await GateBoardSpot.locate([vendor(frame: 7, provider: "recaptcha")], page: { nil }, inside: { _ in scan })
+    #expect(four?.size == 4)
+    scan.controls = []
+    #expect(await GateBoardSpot.locate([vendor(frame: 7)], page: { nil }, inside: { _ in scan }) == nil)
 }

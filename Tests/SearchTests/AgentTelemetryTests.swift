@@ -19,7 +19,8 @@ struct AgentTelemetryTests {
         return dir.appendingPathComponent(name)
     }
 
-    @Test func toggleOffWritesNothingAndSendsNothing() {
+    @Test func toggleOffWritesAndSendsNothingAndTheDefaultFollowsTheCloud() throws {
+        // Toggle off writes nothing and sends nothing.
         let file = tempFile()
         defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
         var sentCount = 0
@@ -50,9 +51,28 @@ struct AgentTelemetryTests {
 
         #expect(!FileManager.default.fileExists(atPath: file.path))
         #expect(sentCount == 0)
+
+        // Settings defaults and index searchable.
+        // Legacy JSON without agentTelemetryEnabled decodes cleanly as nil (auto: on when cloud-connected, off otherwise)
+        let legacy = Data(#"{"jevModel":"mx-latest"}"#.utf8)
+        let decoded = try JSONDecoder().decode(Intelligence.Keys.self, from: legacy)
+        #expect(decoded.agentTelemetryEnabled == nil)
+        #expect(decoded.telemetryEndpoint == nil)
+        #expect(decoded.jevModel == "mx-latest")
+        #expect(Intelligence.resolveAgentTelemetry(explicit: nil, cloudConnected: true) == true)
+        #expect(Intelligence.resolveAgentTelemetry(explicit: nil, cloudConnected: false) == false)
+        #expect(Intelligence.resolveAgentTelemetry(explicit: false, cloudConnected: true) == false)
+        #expect(Intelligence.resolveAgentTelemetry(explicit: true, cloudConnected: false) == true)
+
+        // SettingsIndex exposes Agent Telemetry for Settings search
+        let entry = SettingsIndex.entries.first { $0.anchor == "agents.telemetry" }
+        #expect(entry != nil)
+        #expect(entry?.title == "Agent Telemetry")
+        #expect(entry?.toggle != nil)
     }
 
-    @Test func modeClassificationAndEndpointDerivation() {
+    @Test func modesAreClassifiedAndOnlyAnExplicitCollectorURLIsEverPosted() {
+        // Mode classification and endpoint derivation.
         #expect(AgentTelemetry.classifyMode(
             endpoint: "https://memex.example.com/v1/systemone",
             clientModel: "mx-latest",
@@ -125,9 +145,44 @@ struct AgentTelemetryTests {
         )
         let mergedNoTel = Intelligence.merge(local: Intelligence.Keys(), cloud: cloudNoTel)
         #expect(AgentTelemetry.resolvedEndpoint(keys: mergedNoTel.keys) == nil)
+
+        // Never posts to unconfigured host even when telemetry default on.
+        do {
+            let file = tempFile()
+            defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
+            var sent: [(AgentTelemetry.Event, URL, String)] = []
+
+            // Simulate Copper Cloud connected (default-on telemetry) with a third-party
+            // System One endpoint and NO explicit telemetry collector URL.
+            let cloud = CloudProvided(
+                jev: .init(key: "vendor-key", endpoint: "https://vendor.example.com/v1/systemone", model: "jev-latest")
+            )
+            let merged = Intelligence.merge(local: Intelligence.Keys(), cloud: cloud).keys
+            let tracker = AgentTelemetry.Tracker(
+                isEnabled: { true },
+                keys: { merged },
+                fileURL: file,
+                sender: { event, url, key in sent.append((event, url, key)) },
+                scheduleIdleFlush: false
+            )
+
+            let tab = UUID()
+            tracker.recordHandoff(
+                tabID: tab, siteHost: "bank.example.com", siteArea: "/login", lastOp: "DONE",
+                endpoint: merged.jevEndpoint, clientModel: "jev-latest", serverModel: "jev-1.14.0",
+                durationMs: 120, stepDurationsMs: [120], stepCount: 1, status: "done", note: "done"
+            )
+            tracker.recordDirectTool(name: "browser_snapshot", tabID: tab, siteHost: "bank.example.com", siteArea: "/login", durationMs: 50, succeeded: true)
+            tracker.flush()
+
+            // Local log still works, but ZERO network POSTs leave for the unconfigured vendor host.
+            #expect(AgentTelemetry.loadEvents(from: file).count == 2)
+            #expect(sent.isEmpty)
+        }
     }
 
-    @Test func privacyScrubbingStripsURLsSecretsAndPageText() throws {
+    @Test func privacyScrubbingKeepsOnlyHostsAllowListedAreasAndOps() throws {
+        // Privacy scrubbing strips URLs secrets and page text.
         let secretPassword = "MySuperSecretPassword99!"
         let secretOTP = "849201"
         let event = AgentTelemetry.makeEvent(
@@ -165,9 +220,8 @@ struct AgentTelemetryTests {
         #expect(!json.contains("ghp_abc"))
         #expect(!json.contains("alice"))
         #expect(json.contains("\"siteHost\":\"github.com\""))
-    }
 
-    @Test func siteAreaScrubbingAndLastOpAndFailureKind() {
+        // Site area scrubbing and last op and failure kind.
         #expect(AgentTelemetry.sanitizeSiteArea("/") == "")
         #expect(AgentTelemetry.sanitizeSiteArea("") == "")
         #expect(AgentTelemetry.sanitizeSiteArea(nil) == "")
@@ -197,9 +251,8 @@ struct AgentTelemetryTests {
         #expect(AgentTelemetry.categorizeFailureKind(outcome: .blocked, note: "Enter SMS 2FA code", blockedReason: .sms2FA) == .sms2FA)
         #expect(AgentTelemetry.categorizeFailureKind(outcome: .blocked, note: "Touch ID passkey", blockedReason: .passkey) == .passkey)
         #expect(AgentTelemetry.categorizeFailureKind(outcome: .blocked, note: "wire transfer safety wall", blockedReason: .safetyWall) == .safetyWall)
-    }
 
-    @Test func legacyEventJSONDecodesWithoutRichFields() throws {
+        // Legacy event JSON decodes without rich fields.
         let legacyJSON = #"{"blocked":false,"blockedReason":"none","clientModel":"mx-latest","copperVersion":"1.0.134","deviceClass":"macOS","durationMs":320,"meanStepMs":160,"mode":"mx","outcome":"done","p95StepMs":180,"parentTakeover":false,"serverModel":"mx-v6","siteHost":"github.com","stepCount":2,"ts":"2026-12-07T20:00:00Z"}"#
         let decoded = try JSONDecoder().decode(AgentTelemetry.Event.self, from: Data(legacyJSON.utf8))
         #expect(decoded.siteHost == "github.com")
@@ -208,7 +261,8 @@ struct AgentTelemetryTests {
         #expect(decoded.failureKind == .none)
     }
 
-    @Test func blockedReasonCategorization() {
+    @Test func blockedReasonsAreCategorizedAndDirectEpisodesGroupedWithTakeovers() {
+        // Blocked reason categorization.
         #expect(AgentTelemetry.categorizeBlockedReason(note: "Cloudflare Turnstile captcha challenge", blocked: true) == .captcha)
         #expect(AgentTelemetry.categorizeBlockedReason(note: "Enter 6-digit SMS 2FA code", blocked: true) == .sms2FA)
         #expect(AgentTelemetry.categorizeBlockedReason(note: "Sign in with Passkey or Touch ID", blocked: true) == .passkey)
@@ -217,9 +271,8 @@ struct AgentTelemetryTests {
         #expect(AgentTelemetry.categorizeBlockedReason(note: "unsure: Jev stayed under 80%", blocked: true) == .modelBlocked)
         #expect(AgentTelemetry.categorizeBlockedReason(note: "Unexpected modal dialog", blocked: true) == .other)
         #expect(AgentTelemetry.categorizeBlockedReason(note: "Cloudflare captcha", blocked: false) == .none)
-    }
 
-    @Test func directEpisodeGroupingAndParentTakeoverDetection() {
+        // Direct episode grouping and parent takeover detection.
         let file = tempFile()
         defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
         var sent: [(AgentTelemetry.Event, URL)] = []
@@ -295,39 +348,6 @@ struct AgentTelemetryTests {
         #expect(events[3].parentTakeover == false)
     }
 
-    @Test func neverPostsToUnconfiguredHostEvenWhenTelemetryDefaultOn() {
-        let file = tempFile()
-        defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
-        var sent: [(AgentTelemetry.Event, URL, String)] = []
-
-        // Simulate Copper Cloud connected (default-on telemetry) with a third-party
-        // System One endpoint and NO explicit telemetry collector URL.
-        let cloud = CloudProvided(
-            jev: .init(key: "vendor-key", endpoint: "https://vendor.example.com/v1/systemone", model: "jev-latest")
-        )
-        let merged = Intelligence.merge(local: Intelligence.Keys(), cloud: cloud).keys
-        let tracker = AgentTelemetry.Tracker(
-            isEnabled: { true },
-            keys: { merged },
-            fileURL: file,
-            sender: { event, url, key in sent.append((event, url, key)) },
-            scheduleIdleFlush: false
-        )
-
-        let tab = UUID()
-        tracker.recordHandoff(
-            tabID: tab, siteHost: "bank.example.com", siteArea: "/login", lastOp: "DONE",
-            endpoint: merged.jevEndpoint, clientModel: "jev-latest", serverModel: "jev-1.14.0",
-            durationMs: 120, stepDurationsMs: [120], stepCount: 1, status: "done", note: "done"
-        )
-        tracker.recordDirectTool(name: "browser_snapshot", tabID: tab, siteHost: "bank.example.com", siteArea: "/login", durationMs: 50, succeeded: true)
-        tracker.flush()
-
-        // Local log still works, but ZERO network POSTs leave for the unconfigured vendor host.
-        #expect(AgentTelemetry.loadEvents(from: file).count == 2)
-        #expect(sent.isEmpty)
-    }
-
     @Test func summaryAggregationTableAndRotationCap() {
         let events = [
             AgentTelemetry.makeEvent(mode: .mx, clientModel: "mx-latest", serverModel: "mx-v6", siteHost: "a.com", siteArea: "/travel/flights", lastOp: "DONE", durationMs: 400, stepDurationsMs: [100, 150], outcome: .done),
@@ -370,24 +390,5 @@ struct AgentTelemetryTests {
         #expect(size > 0 && size <= 1200)
         let loaded = AgentTelemetry.loadEvents(from: file)
         #expect(!loaded.isEmpty)
-    }
-
-    @Test func settingsDefaultsAndIndexSearchable() throws {
-        // Legacy JSON without agentTelemetryEnabled decodes cleanly as nil (auto: on when cloud-connected, off otherwise)
-        let legacy = Data(#"{"jevModel":"mx-latest"}"#.utf8)
-        let decoded = try JSONDecoder().decode(Intelligence.Keys.self, from: legacy)
-        #expect(decoded.agentTelemetryEnabled == nil)
-        #expect(decoded.telemetryEndpoint == nil)
-        #expect(decoded.jevModel == "mx-latest")
-        #expect(Intelligence.resolveAgentTelemetry(explicit: nil, cloudConnected: true) == true)
-        #expect(Intelligence.resolveAgentTelemetry(explicit: nil, cloudConnected: false) == false)
-        #expect(Intelligence.resolveAgentTelemetry(explicit: false, cloudConnected: true) == false)
-        #expect(Intelligence.resolveAgentTelemetry(explicit: true, cloudConnected: false) == true)
-
-        // SettingsIndex exposes Agent Telemetry for Settings search
-        let entry = SettingsIndex.entries.first { $0.anchor == "agents.telemetry" }
-        #expect(entry != nil)
-        #expect(entry?.title == "Agent Telemetry")
-        #expect(entry?.toggle != nil)
     }
 }

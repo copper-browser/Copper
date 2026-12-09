@@ -12,31 +12,30 @@ private func route(main: Bool = true, audio: Bool = true, video: Bool = false, o
                        macOSAllows: macOS, headless: headless)
 }
 
-@Test func aSecondPageAskingForTheMicrophoneGetsCoppersOwn() {
+@Test func onlyASecondPageAskingForSoundAloneGetsCoppersMicrophone() {
+    // A second page asking for the microphone gets Copper's own.
     // Meet is on a call in one tab; a transcriber asks for the microphone in another.
     #expect(route() == .copper)
-}
 
-@Test func withNoOtherPageCapturingWebKitHasItsOwnWay() {
+    // With no other page capturing WebKit has its own way.
     #expect(route(others: false) == .webkit)
-}
 
-@Test func theCameraTooIsWebKitsAsBefore() {
+    // The camera too is WebKit's as before.
     // WebKit would pause the call for the camera anyway; the page keeps its
     // echo cancellation and its device choice.
     #expect(route(video: true) == .webkit)
     #expect(route(audio: false, video: true) == .webkit)
     #expect(route(audio: false) == .webkit)
-}
 
-@Test func aFrameAPageAlreadyCapturingMacOSAndHeadlessAreWebKits() {
+    // A frame a page already capturing macOS and headless are WebKit's.
     #expect(route(main: false) == .webkit)
     #expect(route(me: true) == .webkit)
     #expect(route(macOS: false) == .webkit)
     #expect(route(headless: true) == .webkit)
 }
 
-@Test func theChosenMicrophoneIsFoundByTheNameWebKitGaveIt() {
+@Test func theMicrophoneIsFoundNamedAndLetGo() {
+    // The chosen microphone is found by the name WebKit gave it.
     let names = ["MacBook Pro Microphone", "AirPods Pro", "Shure MV7"]
     #expect(PageMicRules.device(named: "AirPods Pro", among: names) == "AirPods Pro")
     #expect(PageMicRules.device(named: "shure mv7", among: names) == "Shure MV7")
@@ -45,15 +44,13 @@ private func route(main: Bool = true, audio: Bool = true, video: Bool = false, o
     #expect(PageMicRules.device(named: "Studio Display Microphone", among: names) == nil)
     #expect(PageMicRules.device(named: "", among: names) == nil)
     #expect(PageMicRules.device(named: nil, among: names) == nil)
-}
 
-@Test func theTrackIsNamedForTheDeviceItHears() {
+    // The track is named for the device it hears.
     #expect(PageMicRules.label(device: "AirPods Pro", fallback: "MacBook Pro Microphone") == "AirPods Pro")
     #expect(PageMicRules.label(device: nil, fallback: "MacBook Pro Microphone") == "MacBook Pro Microphone")
     #expect(PageMicRules.label(device: nil, fallback: nil) == "Microphone")
-}
 
-@Test func aPageThatStopsAskingForSoundLetsTheMicrophoneGo() {
+    // A page that stops asking for sound lets the microphone go.
     #expect(!PageMicRules.quiet(sinceAsked: 1))
     #expect(PageMicRules.quiet(sinceAsked: PageMicRules.quietSeconds + 1))
 }

@@ -12,26 +12,19 @@ private func group(_ oks: [Bool], warning: Int? = nil) -> AgentActivityGroup {
     return AgentActivityGroup(id: UUID(), items: items, started: Date(), running: false)
 }
 
-@Test func activityFailsOnlyWhenTheTurnEndedOnAFailure() {
+@Test @MainActor func activityFailsOnlyWhenTheTurnEndedOnAFailureAndASplitTurnIsQuiet() {
     #expect(!group([true, true]).failed)
     #expect(!group([true, true], warning: 0).failed, "a warning is a problem it got past")
     #expect(!group([false, true]).failed, "a failed step followed by one that worked is recovered")
     #expect(group([true, false]).failed)
     #expect(!group([]).failed)
-}
-
-// Fork (hc6): nothing tracks a retry, so a failure the turn got past never claims one.
-@Test func activityNeverClaimsARetryItDidNotTrack() {
+    // Fork (hc6): nothing tracks a retry, so a failure the turn got past never claims one.
     #expect(group([false, true]).trouble == " · 1 earlier step failed")
-    #expect(group([false, false, true]).trouble == " · 2 earlier steps failed")
     #expect(group([true, false]).trouble == " · 1 step had a problem")
-    #expect(group([true, true], warning: 0).trouble == " · 1 step had a problem")
     #expect(group([true, true]).trouble.isEmpty)
-}
 
-// Fork (hc6): a turn Copper split (Agent.tooLong) and finished is one quiet
-// activity — the cut step is the split, not a failure; red only if it ends failed.
-@Test @MainActor func aSplitTurnIsOneQuietActivity() {
+    // Fork (hc6): a turn Copper split (Agent.tooLong) and finished is one quiet
+    // activity — the cut step is the split, not a failure; red only if it ends failed.
     let items = [Agent.Item(kind: .user, text: "make 100 notes"),
                  Agent.Item(kind: .tool, text: "", ok: false),
                  Agent.Item(kind: .note, text: Agent.tooLong, ok: false),

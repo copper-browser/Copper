@@ -7,22 +7,21 @@ import Testing
 
 private func url(_ text: String) -> URL { URL(string: text)! }
 
-@Test @MainActor func aHostTakesItsSubdomainsAndWww() {
+@Test @MainActor func aRuleMatchesItsSiteGlobAndApp() {
+    // A host takes its subdomains and www.
     #expect(AirTraffic.site("github.com", matches: url("https://github.com/x")))
     #expect(AirTraffic.site("github.com", matches: url("https://www.github.com/")))
     #expect(AirTraffic.site("github.com", matches: url("https://gist.github.com/a")))
     #expect(AirTraffic.site("https://GitHub.com", matches: url("https://github.com/x")))
     #expect(!AirTraffic.site("github.com", matches: url("https://notgithub.com/")))
     #expect(!AirTraffic.site("github.com", matches: url("https://github.com.evil.io/")))
-}
 
-@Test @MainActor func aPathTakesWhatIsUnderIt() {
+    // A path takes what is under it.
     #expect(AirTraffic.site("github.com/copper-browser", matches: url("https://github.com/copper-browser/Copper/pulls")))
     #expect(AirTraffic.site("github.com/copper-browser/", matches: url("https://github.com/copper-browser")))
     #expect(!AirTraffic.site("github.com/copper", matches: url("https://github.com/copper-browser")))
-}
 
-@Test @MainActor func starsMatchAnyRun() {
+    // Stars match any run.
     #expect(AirTraffic.site("*.google.com", matches: url("https://maps.google.com/x")))
     #expect(!AirTraffic.site("*.google.com", matches: url("https://google.com/")))
     #expect(AirTraffic.site("*google.com/maps*", matches: url("https://www.google.com/maps/place/x")))
@@ -31,9 +30,8 @@ private func url(_ text: String) -> URL { URL(string: text)! }
     #expect(AirTraffic.glob(Array("a*b*c"), Array("aXXbYYc")))
     #expect(!AirTraffic.glob(Array("a*b*c"), Array("aXXbYY")))
     #expect(AirTraffic.glob(Array("*"), Array("")))
-}
 
-@Test @MainActor func anyOrOneApp() {
+    // Any or one app.
     let any = AirTraffic.Rule(site: "github.com")
     let slack = AirTraffic.Rule(app: "com.tinyspeck.slackmacgap", site: "")
     #expect(AirTraffic.matches(any, url("https://github.com/x"), from: nil))

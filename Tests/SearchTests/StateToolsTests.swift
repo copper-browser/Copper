@@ -9,7 +9,8 @@ import Testing
 // cookies are a tab's site's, where a PDF goes and how it is paged, how
 // requests are listed, and how a space is named.
 
-@Test func uploadTakesOnlyAbsolutePathsThatExist() throws {
+@Test func uploadsAndPdfsTakeOnlyRealPathsWithoutOverwriting() throws {
+    // Upload takes only absolute paths that exist.
     let folder = FileManager.default.temporaryDirectory.appendingPathComponent("hc-upload-\(UUID().uuidString)")
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: folder) }
@@ -21,9 +22,25 @@ import Testing
     #expect(throws: Tools.Failure.self) { try FileChooser.checked([folder.appendingPathComponent("nope").path], directories: false) }
     #expect(throws: Tools.Failure.self) { try FileChooser.checked([folder.path], directories: false) }
     #expect(try FileChooser.checked([folder.path], directories: true).count == 1)
+
+    // A PDF goes where it is told or into downloads without overwriting.
+    do {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("hc-pdf-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+
+        let named = try StateTools.destination(nil, title: "Report: Q3/Q4", in: folder)
+        #expect(named.lastPathComponent == "Report- Q3-Q4.pdf")
+        try Data().write(to: named)
+        #expect(try StateTools.destination(nil, title: "Report: Q3/Q4", in: folder).lastPathComponent == "Report- Q3-Q4 2.pdf")
+        #expect(try StateTools.destination("out", title: "x", in: folder).lastPathComponent == "out.pdf")
+        #expect(try StateTools.destination(folder.appendingPathComponent("abs.pdf").path, title: "x", in: folder).path == folder.appendingPathComponent("abs.pdf").path)
+        #expect(throws: Tools.Failure.self) { try StateTools.destination("/no/such/folder/x.pdf", title: "x", in: folder) }
+    }
 }
 
-@Test func cookiesBelongToTheHostAndItsParents() {
+@Test func cookiesBelongToTheHostAndItsParentsAndSpacesAreNamedExactly() {
+    // Cookies belong to the host and its parents.
     #expect(CookieRules.matches(".example.com", host: "shop.example.com"))
     #expect(CookieRules.matches("example.com", host: "example.com"))
     #expect(!CookieRules.matches("example.com", host: "notexample.com"))
@@ -35,23 +52,17 @@ import Testing
     #expect(!CookieRules.mayScope("com", host: "example.com"))
     #expect(!CookieRules.mayScope("other.com", host: "example.com"))
     #expect(!CookieRules.mayScope("0.0.1", host: "127.0.0.1"))
+
+    // A space is named by index name or id.
+    let a = Space(name: "Work"), b = Space(name: "Home"), c = Space(name: "work")
+    #expect(StateTools.pick("1", in: [a, b])?.id == b.id)
+    #expect(StateTools.pick("home", in: [a, b])?.id == b.id)
+    #expect(StateTools.pick("work", in: [a, b, c]) == nil) // two by that name
+    #expect(StateTools.pick(String(a.id.uuidString.prefix(8)), in: [a, b, c])?.id == a.id)
 }
 
-@Test func aPdfGoesWhereItIsToldOrIntoDownloadsWithoutOverwriting() throws {
-    let folder = FileManager.default.temporaryDirectory.appendingPathComponent("hc-pdf-\(UUID().uuidString)")
-    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-    defer { try? FileManager.default.removeItem(at: folder) }
-
-    let named = try StateTools.destination(nil, title: "Report: Q3/Q4", in: folder)
-    #expect(named.lastPathComponent == "Report- Q3-Q4.pdf")
-    try Data().write(to: named)
-    #expect(try StateTools.destination(nil, title: "Report: Q3/Q4", in: folder).lastPathComponent == "Report- Q3-Q4 2.pdf")
-    #expect(try StateTools.destination("out", title: "x", in: folder).lastPathComponent == "out.pdf")
-    #expect(try StateTools.destination(folder.appendingPathComponent("abs.pdf").path, title: "x", in: folder).path == folder.appendingPathComponent("abs.pdf").path)
-    #expect(throws: Tools.Failure.self) { try StateTools.destination("/no/such/folder/x.pdf", title: "x", in: folder) }
-}
-
-@Test func aTallPdfIsCutIntoLetterPages() throws {
+@Test func aTallPdfIsCutIntoLetterPagesAndNetworkLinesSkipLoadedAssets() throws {
+    // A tall PDF is cut into letter pages.
     // One 612 × 2400 pt sheet, as WebKit draws a long page.
     let data = NSMutableData()
     var box = CGRect(x: 0, y: 0, width: 612, height: 2400)
@@ -66,9 +77,8 @@ import Testing
     #expect(paged.pages == 4) // 792 pt pages: 2400 / 792 → 4
     #expect(PDFDocument(data: paged.data)?.pageCount == 4)
     #expect(paged.data.prefix(5) == Data("%PDF-".utf8))
-}
 
-@Test func networkLinesLeaveOutStaticAssetsThatLoaded() {
+    // Network lines leave out static assets that loaded.
     let entries = [
         NetLog.Entry(id: 1, method: "GET", url: "https://a.test/", kind: "document", status: 200),
         NetLog.Entry(id: 2, method: "GET", url: "https://a.test/logo.png", kind: "image", status: 200),
@@ -86,12 +96,4 @@ import Testing
     #expect(NetLog.lines(entries, includeStatic: true, limit: 100).count == 5)
     #expect(NetLog.lines(entries, includeStatic: true, limit: 2).count == 2)
     #expect(NetLog.kind(3) == "document" && NetLog.kind(5) == "fetch" && NetLog.kind(12) == "xhr" && NetLog.kind(-1) == "other")
-}
-
-@Test func aSpaceIsNamedByIndexNameOrId() {
-    let a = Space(name: "Work"), b = Space(name: "Home"), c = Space(name: "work")
-    #expect(StateTools.pick("1", in: [a, b])?.id == b.id)
-    #expect(StateTools.pick("home", in: [a, b])?.id == b.id)
-    #expect(StateTools.pick("work", in: [a, b, c]) == nil) // two by that name
-    #expect(StateTools.pick(String(a.id.uuidString.prefix(8)), in: [a, b, c])?.id == a.id)
 }
