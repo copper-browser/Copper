@@ -89,14 +89,17 @@ final class ImageRelay: NSObject, WKScriptMessageHandler {
         let sel = noted.view.view === view && ProcessInfo.processInfo.systemUptime - noted.at < 2 ? noted.info["sel"] : nil
         let engine = SearchEngines.current
         let ours = ImageMenuItem("Search with \(engine.name)") { [weak browser, weak view] in
-            func go(_ text: String?) {
+            @MainActor func go(_ text: String?) {
                 let words = (text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !words.isEmpty, let url = engine.url(for: words) else { return }
                 browser?.open(url, foreground: true)
             }
             if let sel, !sel.isEmpty { return go(sel) }
             // The listener missed it (a page that stops the event): ask the page now.
-            view?.evaluateJavaScript("String(window.getSelection())") { value, _ in go(value as? String) }
+            view?.evaluateJavaScript("String(window.getSelection())") { value, _ in
+                let text = value as? String
+                MainActor.assumeIsolated { go(text) } // WebKit answers on the main thread
+            }
         }
         ours.identifier = menu.items[at].identifier
         menu.removeItem(at: at)
