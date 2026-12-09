@@ -13,12 +13,16 @@ struct GroupedRows: View {
     @ObservedObject var prefs: Preferences
     @ObservedObject var groups = Groups.shared
     @ObservedObject private var heat = Heat.shared // Fork (space-perf): once for the block, not once a row
+    @ObservedObject private var drive = Drive.shared // Fork (space-perf): once for the block, not once a row
+    @ObservedObject private var benchHover = SideRowHover.shared // Fork (space-perf): once for the block, not once a row
     let pill: Namespace.ID
     let tint: SpaceTint
     /// The sidebar draws the loose list as two blocks (Saved, Today); each
     /// hands in the ids it owns and this draws only those.
     var only: Set<Tab.ID>? = nil
-    /// The Saved block also draws the space's empty top-level folders.
+    /// Over the other block its card is drawn by the column (SideDragCard)
+    /// and its own place here is left empty.
+    var dragTarget: SavedDrop.Target? = nil
     var homeless = false
     /// Where this block starts in the whole loose list, so a drag inside it
     /// moves the tab to the right place in the row and not to the row's top.
@@ -51,14 +55,6 @@ struct GroupedRows: View {
         FolderTree.plan(loose, homeless: homeless ? groups.homeless(in: Spaces.shared.current(in: browser)) : [], space: Spaces.shared.current(in: browser))
     }
 
-    /// Rows the column shows beyond one per tab: a header for each folder,
-    /// less the rows a folded one hides. For sizing a block before it is
-    /// drawn (see SideBar.today).
-    static func extraRows(in tabs: [Tab]) -> Int {
-        let loose = tabs.filter { $0.pin == nil }
-        return FolderTree.plan(loose).count - loose.count
-    }
-
     /// Fork (polish r5): a kept split whose panes sit next to each other is
     /// one row — the top one's — and the others' rows are not drawn.
     @ObservedObject private var paired = SplitPairs.shared
@@ -79,18 +75,24 @@ struct GroupedRows: View {
         let rows = self.rows
         let merged = paired.ids.isEmpty ? [:] : GroupedRows.merged(rows) { Split.shared.index[$0] }
         let hidden = Set(merged.values.flatMap { $0.map(\.id) })
-        VStack(spacing: GroupedRows.gap) {
+        let saved = block == .saved
+        let anyHands = !drive.hands.isEmpty
+        let activeID = browser.activeID
+        let editingID = browser.editingTab
+        let refusals = browser.refusals
+        LazyVStack(spacing: GroupedRows.gap) {
             ForEach(rows) { row in
                 switch row {
                 case .head(let group, let count, _, let depth, let label):
-                    if block == .saved { SavedDropGap(drag: drag, anchor: .beforeFolder(group.id), tint: tint) }
+                    if saved, let spot = drag.opens(.beforeFolder(group.id), in: dragTarget) { SavedDropPlace(tint: tint, depth: spot.depth) }
                     GroupHead(browser: browser, group: group, count: count, label: label, tint: tint)
+                        .equatable()
                         .padding(.leading, CGFloat(depth) * Folders.step)
                         .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(SavedDrop.space)) } action: { frame in
-                            if block == .saved { drag.heads[group.id] = frame }
+                            if saved { drag.heads[group.id] = frame }
                         }
                     // Onto the folder: its first place opens under it, open or shut.
-                    if block == .saved { SavedDropGap(drag: drag, anchor: .into(group.id), tint: tint) }
+                    if saved, let spot = drag.opens(.into(group.id), in: dragTarget) { SavedDropPlace(tint: tint, depth: spot.depth) }
                 case .tab(let tab, _, _, _) where hidden.contains(tab.id):
                     // shortcut: a drag past a merged pair counts its hidden row, so the
                     // held row jumps one row there; fold pairs into FolderTree if it matters.
@@ -99,16 +101,19 @@ struct GroupedRows: View {
                     let step = GroupedRows.row + GroupedRows.gap
                     let pair = merged[tab.id] ?? []
                     let held = dragging == tab.id
-                    if block == .saved { SavedDropGap(drag: drag, anchor: .before(tab.id), tint: tint) }
+                    if saved, let spot = drag.opens(.before(tab.id), in: dragTarget) { SavedDropPlace(tint: tint, depth: spot.depth) }
                     VStack(spacing: GroupedRows.gap) {
-                        let editing = browser.editingTab == tab.id
+                        let editing = editingID == tab.id
                         SideRow(
                             browser: browser,
                             tab: tab,
-                            live: tab.id == browser.activeID || pair.contains { $0.id == browser.activeID },
+                            live: tab.id == activeID || pair.contains { $0.id == activeID },
                             editing: editing,
                             hot: heat.isHot(tab),
-                            refusals: editing ? browser.refusals : 0,
+                            inPair: paired.ids.contains(tab.id),
+                            hasHands: anyHands && !drive.hands(on: tab.id).isEmpty,
+                            benchHover: benchHover.forced == tab.id,
+                            refusals: editing ? refusals : 0,
                             tint: tint,
                             pill: pill,
                             // Fork (saved-close): the cross (and Close Tab on the
@@ -116,7 +121,7 @@ struct GroupedRows: View {
                             // out of Saved; ⌘W only puts it down.
                             close: { Sections.shared.remove(tab, in: browser) },
                             pair: pair,
-                            pairLive: pair.first { $0.id == browser.activeID }?.id
+                            pairLive: pair.first { $0.id == activeID }?.id
                         )
                         .equatable() // Fork (space-perf): only the rows whose values changed draw again
                         .padding(.leading, CGFloat(depth) * Folders.step)
@@ -144,27 +149,28 @@ struct GroupedRows: View {
                     }
                     // Over the other block its card is drawn by the column
                     // (SideDragCard) and its own place here is left empty.
-                    .modifier(SideDragHidden(drag: drag, held: held))
+                    .opacity(held && dragTarget != nil ? 0 : 1)
+                    .animation(nil, value: held && dragTarget != nil)
                     .offset(y: held ? travel - CGFloat(index - from) * step : 0)
                     .zIndex(held ? 1 : 0)
                     .modifier(SideDragLift(held: held)) // Fork (motion): scale 1.02, shadow .12 r8 y3
                     .gesture(reorder(tab: tab, index: index, step: step))
-                    if block == .saved { SavedDropGap(drag: drag, anchor: .after(tab.id), tint: tint) }
+                    if saved, let spot = drag.opens(.after(tab.id), in: dragTarget) { SavedDropPlace(tint: tint, depth: spot.depth) }
                 }
             }
-            if block == .saved { SavedDropGap(drag: drag, anchor: .end, tint: tint) }
+            if saved, let spot = drag.opens(.end, in: dragTarget) { SavedDropPlace(tint: tint, depth: spot.depth) }
         }
         .coordinateSpace(name: "rows")
         // The Saved block's own frame: where it ends, for a row on its way
         // down out of it, whatever is in the hand.
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(SavedDrop.space)) } action: { frame in
-            if block == .saved { drag.saved = frame }
+            if saved { drag.saved = frame }
         }
         .onChange(of: browser.tabs.map(\.id)) { _, _ in
             // Every window's tabs, not this one's: with two windows open,
             // `parkedTabs` leaves out the front window's space, and pruning
             // against it took every tab there out of its folder.
-            groups.prune(keeping: browser.tabs + Spaces.shared.everyTab)
+            if saved { groups.prune(keeping: browser.tabs + Spaces.shared.everyTab) }
         }
     }
 
@@ -230,10 +236,9 @@ struct GroupedRows: View {
 /// it step in — one mark's width, once per level. The chevron costs no
 /// width at all: it takes the glyph's place under the pointer, which is
 /// where Arc keeps its own, and rotates as the folder opens.
-struct GroupHead: View {
+struct GroupHead: View, Equatable {
     let browser: Browser
     var scale = Metrics.ui // Fork (ardia layout): a new interface size draws it again
-    @ObservedObject var groups = Groups.shared
     let group: TabGroup
     let count: Int
     /// The part of the name below the folder it is in — `BuildrFi`, not
@@ -241,48 +246,45 @@ struct GroupHead: View {
     var label: String? = nil
     let tint: SpaceTint
 
+    static func == (a: GroupHead, b: GroupHead) -> Bool {
+        a.group == b.group && a.count == b.count && a.label == b.label
+            && a.tint.theme == b.tint.theme && a.tint.dark == b.tint.dark && a.tint.night == b.tint.night
+            && a.scale == b.scale
+    }
+
     @State private var hovering = false
     @State private var renaming = false
     @State private var adding = false
     @State private var draft = ""
 
-    /// A folder with no colour of its own wears the space's, as Arc's do.
-    /// Deeper than the column it sits on, either way round: the folder is
-    /// the one drawn thing in a row of photographed ones, and a wash of the
-    /// ground's own hue would leave it a smudge among real favicons.
-    private var colour: Color {
-        guard let hue = group.hue ?? tint.hue else { return Palette.muted }
-        return Color(hue: hue, saturation: tint.dark ? 0.52 : 0.82, brightness: tint.dark ? 0.82 : 0.66)
-    }
-
-    /// What the folder is made of: paper, not paint. Arc's folder is a pale
-    /// near-white card with the space's colour around it, which is what
-    /// lets it sit in a column of real favicons without shouting over them.
-    private var paper: Color {
-        tint.dark ? Color(hue: group.hue ?? tint.hue ?? 0, saturation: 0.10, brightness: 0.90)
-                  : Color.white.opacity(0.92)
+    static func folderGlyph(_ group: TabGroup, tint: SpaceTint) -> some View {
+        let colour: Color = (group.hue ?? tint.hue).map {
+            Color(hue: $0, saturation: tint.dark ? 0.52 : 0.82, brightness: tint.dark ? 0.82 : 0.66)
+        } ?? Palette.muted
+        let paper: Color = tint.dark
+            ? Color(hue: group.hue ?? tint.hue ?? 0, saturation: 0.10, brightness: 0.90)
+            : Color.white.opacity(0.92)
+        return ZStack {
+            if group.collapsed {
+                Image(systemName: "folder.fill").foregroundStyle(colour)
+            } else {
+                Image(systemName: "folder.fill").foregroundStyle(paper)
+                Image(systemName: "folder").foregroundStyle(colour)
+                Image(systemName: "ellipsis")
+                    .font(.system(size: 7.ui, weight: .heavy))
+                    .foregroundStyle(colour)
+                    .offset(y: 1.5)
+            }
+        }
+        .font(.system(size: 15.ui))
     }
 
     /// The mark column: the folder, or — under the pointer, in its place —
     /// the chevron that says which way a click will go.
     private var mark: some View {
         ZStack {
-            // Arc's pair: shut, a solid folder in the space's colour; open,
-            // a paper one in an outline of it, showing it holds something.
-            ZStack {
-                if group.collapsed {
-                    Image(systemName: "folder.fill").foregroundStyle(colour)
-                } else {
-                    Image(systemName: "folder.fill").foregroundStyle(paper)
-                    Image(systemName: "folder").foregroundStyle(colour)
-                    Image(systemName: "ellipsis")
-                        .font(.system(size: 7.ui, weight: .heavy))
-                        .foregroundStyle(colour)
-                        .offset(y: 1.5)
-                }
-            }
-            .font(.system(size: 15.ui))
-            .opacity(hovering ? 0 : 1)
+            GroupHead.folderGlyph(group, tint: tint)
+                .opacity(hovering ? 0 : 1)
 
             Image(systemName: "chevron.right")
                 .font(.system(size: 9.ui, weight: .semibold))
@@ -321,7 +323,7 @@ struct GroupHead: View {
                 .fill(hovering ? tint.hover : .clear)
         )
         .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .onTapGesture { withAnimation(Motion.settle) { groups.toggleCollapsed(group.id) } }
+        .onTapGesture { withAnimation(Motion.settle) { Groups.shared.toggleCollapsed(group.id) } }
         .onHover { hovering = $0 }
         .contextMenu { menu }
         .popover(isPresented: $renaming) {
@@ -329,7 +331,7 @@ struct GroupHead: View {
                 .textFieldStyle(.roundedBorder)
                 .frame(width: 160)
                 .padding(8)
-                .onSubmit { groups.rename(group.id, to: draft); renaming = false }
+                .onSubmit { Groups.shared.rename(group.id, to: draft); renaming = false }
         }
         .popover(isPresented: $adding) {
             TextField("Folder name", text: $draft)
@@ -337,7 +339,7 @@ struct GroupHead: View {
                 .frame(width: 160)
                 .padding(8)
                 .onSubmit {
-                    groups.createInside(group, named: draft)
+                    Groups.shared.createInside(group, named: draft)
                     adding = false
                 }
         }
@@ -350,21 +352,21 @@ struct GroupHead: View {
     private var menu: some View {
         Button("Rename…") { draft = group.name; renaming = true }
         Menu("Colour") {
-            Button("Grey") { groups.tint(group.id, hue: nil) }
+            Button("Grey") { Groups.shared.tint(group.id, hue: nil) }
             ForEach(Array(stride(from: 0.0, to: 1.0, by: 0.125)), id: \.self) { hue in
-                Button { groups.tint(group.id, hue: hue) } label: {
+                Button { Groups.shared.tint(group.id, hue: hue) } label: {
                     Label { Text(String(format: "%.0f°", hue * 360)) } icon: {
                         Image(systemName: "circle.fill").foregroundStyle(Color(hue: hue, saturation: 0.55, brightness: 0.75))
                     }
                 }
             }
         }
-        Button(group.collapsed ? "Expand" : "Collapse") { groups.toggleCollapsed(group.id) }
+        Button(group.collapsed ? "Expand" : "Collapse") { Groups.shared.toggleCollapsed(group.id) }
         Button("New Folder Inside…") { draft = ""; adding = true }
         SharedFolderMenu(browser: browser, group: group) // Fork (ardia folders): Share Folder…, Fork/SharedFoldersUI.swift
         Divider()
-        Button("Ungroup") { groups.dissolve(group.id) }
-        Button("Close Tabs in Group", role: .destructive) { groups.closeAll(group.id, in: browser) }
+        Button("Ungroup") { Groups.shared.dissolve(group.id) }
+        Button("Close Tabs in Group", role: .destructive) { Groups.shared.closeAll(group.id, in: browser) }
     }
 }
 

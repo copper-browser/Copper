@@ -255,6 +255,19 @@ final class SideDrag: ObservableObject {
     private(set) var picked: CGRect = .zero
     private(set) var grip: CGFloat = 0
 
+    /// Frames of the favourites and the scroll viewport in SwiftUI's global
+    /// space, for the wheel-button close (Fork: MouseButtons).
+    var pins: [Tab.ID: CGRect] = [:]
+    var viewport: CGRect = .zero
+
+    /// The tab under a point in SwiftUI's global space (favourites first, then
+    /// loose rows inside the scroll viewport).
+    func hit(_ point: CGPoint, among tabs: [Tab]) -> Tab.ID? {
+        if let pin = pins.first(where: { $0.value.contains(point) }) { return pin.key }
+        guard viewport.contains(point) else { return nil }
+        return row(at: point, among: tabs)
+    }
+
     var rows: [Tab.ID: CGRect] = [:]
     var heads: [UUID: CGRect] = [:]
     var saved: CGRect = .zero
@@ -402,29 +415,13 @@ final class SideDrag: ObservableObject {
     }
 
     /// Whether the gap for `anchor` is the one open now.
-    func opens(_ anchor: SavedDrop.Anchor) -> SavedDrop.Spot? {
+    func opens(_ anchor: SavedDrop.Anchor, in target: SavedDrop.Target?) -> SavedDrop.Spot? {
         guard case .saved(let spot)? = target, spot.anchor == anchor else { return nil }
         if case .end = anchor, slot { return nil }
         return spot
     }
 
     var overToday: Bool { if case .today? = target { return true } else { return false } }
-}
-
-/// Where the row would land: a row's room opens there, as the rows make way
-/// for one another inside a block, and a soft place is laid in it, stepped
-/// in like the rows of the folder it would join. It is drawn in the
-/// favourites' resting square — the column's own quiet surface.
-struct SavedDropGap: View {
-    @ObservedObject var drag: SideDrag
-    let anchor: SavedDrop.Anchor
-    let tint: SpaceTint
-
-    var body: some View {
-        if let spot = drag.opens(anchor) {
-            SavedDropPlace(tint: tint, depth: spot.depth)
-        }
-    }
 }
 
 /// Above Today's first row, for a Saved row on its way out.
@@ -437,7 +434,9 @@ struct TodayDropGap: View {
     }
 }
 
-private struct SavedDropPlace: View {
+/// Where the row would land: a row's room opens there, stepped in like the
+/// rows of the folder it would join, in the favourites' resting square.
+struct SavedDropPlace: View {
     let tint: SpaceTint
     let depth: Int
 
@@ -558,20 +557,6 @@ struct SideDragCardGround: View {
             .fill(.regularMaterial)
             .overlay { RoundedRectangle(cornerRadius: 10, style: .continuous).fill(tint.pill) }
             .overlay { RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(tint.rim, lineWidth: 1) }
-    }
-}
-
-/// The held row hides while its card is over the other block.
-struct SideDragHidden: ViewModifier {
-    @ObservedObject var drag: SideDrag
-    let held: Bool
-
-    // Fork (motion): at once, never faded — the target changes inside the
-    // gaps' spring, and a fade left the row and its card both on screen for
-    // ~3 frames.
-    func body(content: Content) -> some View {
-        let hidden = held && drag.target != nil
-        content.opacity(hidden ? 0 : 1).animation(nil, value: hidden)
     }
 }
 

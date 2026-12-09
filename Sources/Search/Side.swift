@@ -137,18 +137,13 @@ struct SideBar: View {
         }
         .overlay(alignment: prefs.sideRight ? .leading : .trailing) { edge }
         // Fork: the wheel button closes the favourite or row under it — one
-        // listener for the column, reading where every row is from the
-        // frames they hand up, rather than one per row (see SideTargets).
-        .overlayPreferenceValue(SideTargets.self) { targets in
-            GeometryReader { geo in
-                Color.clear.onReceive(NotificationCenter.default.publisher(for: MouseButtons.middleClickedSidebar)) { note in
-                    guard let point = MouseButtons.point(of: note),
-                          let id = targets.hit(point, in: geo, row: { drag.row(at: $0, among: SideBar.shown(browser)) }), browser.editingTab != id,
-                          let tab = browser.tabs.first(where: { $0.id == id }) else { return }
-                    browser.close(tab)
-                }
-            }
-            .allowsHitTesting(false)
+        // listener for the column, reading frames from SideDrag rather than
+        // per-pin anchor preferences that re-evaluate on every resize frame.
+        .onReceive(NotificationCenter.default.publisher(for: MouseButtons.middleClickedSidebar)) { note in
+            guard let point = MouseButtons.point(of: note),
+                  let id = drag.hit(point, among: SideBar.shown(browser)), browser.editingTab != id,
+                  let tab = browser.tabs.first(where: { $0.id == id }) else { return }
+            browser.close(tab)
         }
         .onDrop(of: [.url, .text], isTargeted: $landing) { providers in
             browser.take(providers)
@@ -265,11 +260,13 @@ struct SideBar: View {
                     browser: browser,
                     tab: tab,
                     live: tab.id == browser.activeID,
+                    editing: browser.editingPin == tab.id,
                     tint: tint,
                     pill: pill,
                     width: width,
                     height: height
                 )
+                .equatable()
                 .offset(pinOffset(held: held, index: index, columns: cols))
                 .zIndex(held ? 1 : 0)
                 .shadow(color: .black.opacity(held ? 0.16 : 0), radius: 10, y: 3)
@@ -389,15 +386,13 @@ struct SideBar: View {
                 .padding(.horizontal, SideBar.inset)
                 .padding(.top, SideBar.contentTop)
                 .padding(.bottom, 12)
-                // The scroll view, for the space slide and the bench (Fork: scroll-bounce).
-                .background(SideScrollElasticity())
         })
             .frame(maxHeight: .infinity)
-            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { drag.pinLine = $0 } // Fork (saved-drag): above it, the favourites
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
+                drag.pinLine = $0.minY
+                drag.viewport = $0
+            } // Fork (saved-drag): above it, the favourites; inside it, wheel-click hits
             .mask(SideBar.fade)
-            // Fork: the rows are only under the pointer inside the scroll —
-            // one scrolled off the top still has a frame, under the favourites.
-            .transformAnchorPreference(key: SideTargets.self, value: .bounds) { $0.window = $1 }
             // A row saved from far down Today lands at the end of the kept
             // rows, which may be well above. Go and show it — once it has
             // finished moving, and without an animation of its own: a scroll
@@ -439,6 +434,7 @@ struct SideBar: View {
             pill: pill,
             tint: tint,
             only: Set(list.map(\.tab.id)),
+            dragTarget: drag.target,
             homeless: homeless,
             offset: list.first?.index ?? 0,
             block: block,
@@ -572,15 +568,23 @@ private struct PinDropGhost: View {
 /// A favourite: a wide, soft square holding the site's mark. Arc's grid, and
 /// the same cell Copper's pins have always been, only with the icon in front
 /// and the letter behind it.
-private struct PinSquare: View {
+private struct PinSquare: View, Equatable {
     let browser: Browser
     @ObservedObject var tab: Tab
     let live: Bool
+    var editing = false
     let tint: SpaceTint
     let pill: Namespace.ID
     var width: CGFloat = 34
     var height: CGFloat = 34
     var scale = Metrics.ui // Fork (ardia layout): a new interface size draws it again
+
+    static func == (a: PinSquare, b: PinSquare) -> Bool {
+        a.tab === b.tab && a.live == b.live && a.editing == b.editing
+            && a.width == b.width && a.height == b.height && a.pill == b.pill
+            && a.tint.theme == b.tint.theme && a.tint.dark == b.tint.dark && a.tint.night == b.tint.night
+            && a.scale == b.scale
+    }
 
     @State private var pointing = false
     @ObservedObject private var benchHover = SideRowHover.shared // Fork (calendar-peek): `bench sections hover ID` peeks too
@@ -596,8 +600,9 @@ private struct PinSquare: View {
     private var mark: CGFloat { min(16.ui, max(14.ui, height * 0.46)) }
 
     var body: some View {
-        Group {
-            if browser.editingPin == tab.id {
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        return Group {
+            if editing {
                 PinField(browser: browser, tab: tab)
             } else {
                 RowMark(icon: tab.pinMark, tint: tint, size: mark) // Fork (polish r5): always the site icon
@@ -609,20 +614,16 @@ private struct PinSquare: View {
             if live {
                 // The live row's paper, ring and lift, without its bar: a
                 // square in a grid of squares is found by its edge alone.
-                RoundedRectangle(cornerRadius: radius, style: .continuous)
+                shape
                     .fill(tint.pill)
-                    .overlay {
-                        RoundedRectangle(cornerRadius: radius, style: .continuous)
-                            .strokeBorder(tint.rim, lineWidth: 1)
-                    }
+                    .overlay { shape.strokeBorder(tint.rim, lineWidth: 1) }
                     .shadow(color: tint.lift, radius: 5, y: 1.5)
                     .matchedGeometryEffect(id: "live", in: pill)
             } else {
-                RoundedRectangle(cornerRadius: radius, style: .continuous)
-                    .fill(hovering ? tint.hover : tint.square)
+                shape.fill(hovering ? tint.hover : tint.square)
             }
         }
-        .contentShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
+        .contentShape(shape)
         .modifier(OneClick(double: live) {
             if live { browser.editLetter(tab) } else { browser.select(tab) }
         })
@@ -635,7 +636,8 @@ private struct PinSquare: View {
             CalendarPeekCard(browser: browser).onHover { overCard = $0 }
         }
         .contextMenu { TabMenu(browser: browser, tab: tab, close: { browser.close(tab) }) }
-        .anchorPreference(key: SideTargets.self, value: .bounds) { SideTargets(pins: [tab.id: $0]) } // Fork: wheel click closes, see SideBar
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { SideDrag.of(browser).pins[tab.id] = $0 }
+        .onDisappear { SideDrag.of(browser).pins.removeValue(forKey: tab.id) }
         .help(CalendarPeek.peeks(tab.pending ?? tab.address) ? "" : tab.label)
         .animation(Motion.quick, value: hovering)
         .transition(.scale(scale: 0.8).combined(with: .opacity))
@@ -697,6 +699,12 @@ struct SideRow: View, Equatable { // Fork: was private; GroupedRows draws it
     var editing = false
     /// Heat says its page is burning a core.
     var hot = false
+    /// Whether this tab is part of a split (passed from GroupedRows so every row doesn't observe SplitPairs).
+    var inPair = false
+    /// Whether an agent hand is on this tab (passed from GroupedRows so every row doesn't observe Drive).
+    var hasHands = false
+    /// Whether bench hover forces this row to appear hovered (passed from GroupedRows so every row doesn't observe SideRowHover).
+    var benchHover = false
     /// The window's refusals while this row is the field (else 0): each one shakes it.
     var refusals = 0
     let tint: SpaceTint
@@ -710,19 +718,18 @@ struct SideRow: View, Equatable { // Fork: was private; GroupedRows draws it
     var scale = Metrics.ui // Fork (ardia layout): a new interface size draws it again
 
     static func == (a: SideRow, b: SideRow) -> Bool {
-        a.tab === b.tab && a.live == b.live && a.editing == b.editing && a.hot == b.hot && a.refusals == b.refusals
+        a.tab === b.tab && a.live == b.live && a.editing == b.editing && a.hot == b.hot
+            && a.inPair == b.inPair && a.hasHands == b.hasHands && a.benchHover == b.benchHover
+            && a.refusals == b.refusals
             && a.pair.elementsEqual(b.pair, by: ===) && a.pairLive == b.pairLive
             && a.pill == b.pill && a.tint.theme == b.tint.theme && a.tint.dark == b.tint.dark && a.tint.night == b.tint.night
             && a.scale == b.scale // Fork (ardia layout)
     }
 
     @State private var pointing = false
-    @ObservedObject private var benchHover = SideRowHover.shared // Fork (saved-close): `bench sections hover ID`
     /// Under the pointer — or, for a picture, under the bench's.
-    private var hovering: Bool { pointing || benchHover.forced == tab.id }
+    private var hovering: Bool { pointing || benchHover }
     @State private var shake: CGFloat = 0
-    @ObservedObject private var paired = SplitPairs.shared // Fork (motion): changes only when a split is made or undone
-    private var inPair: Bool { paired.ids.contains(tab.id) }
 
     var body: some View {
         HStack(spacing: 10) {
@@ -756,7 +763,7 @@ struct SideRow: View, Equatable { // Fork: was private; GroupedRows draws it
 
             Spacer(minLength: 2)
 
-            if !editing { HandBadges(tab: tab.id) } // Fork: agents' hands (Hands.swift)
+            if !editing, hasHands { HandBadges(tab: tab.id) } // Fork: agents' hands (Hands.swift)
         }
         // Fork (uitype): the cross and the ring take no room at rest — a slot
         // kept for them cut every title 22 pt short. They are drawn over the
@@ -769,7 +776,7 @@ struct SideRow: View, Equatable { // Fork: was private; GroupedRows draws it
         .padding(.leading, SideBar.rowInset)
         .frame(height: SideBar.row)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background { ground }
+        .background { ground.animation(Motion.glide, value: live) }
         .overlay(alignment: .leading) { if inPair, pair.isEmpty { SplitBracket(tint: tint) } } // Fork (motion): the two halves of a split, when apart
         .modifier(Shake(travel: shake))
         .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
@@ -903,7 +910,7 @@ struct RowEndFade: ViewModifier {
                     Rectangle()
                     LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing)
                         .frame(width: 24)
-                    Color.clear.frame(width: clear)
+                    if clear > 0 { Color.clear.frame(width: clear) }
                 }
             }
         } else {

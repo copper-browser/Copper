@@ -90,9 +90,21 @@ final class CanvasRenaming: ObservableObject {
 }
 
 /// On SideRow: the name field a canvas's row shows, and the row's place for
-/// `ask` and the bench. Every row wears it; only a canvas's ever opens.
+/// `ask` and the bench. Non-canvas tabs pay zero modifiers/observers.
 struct CanvasTabRow: ViewModifier {
-    @ObservedObject var tab: Tab
+    let tab: Tab
+
+    func body(content: Content) -> some View {
+        if CanvasTabs.showing(tab) != nil {
+            content.modifier(CanvasRowPopover(tab: tab))
+        } else {
+            content
+        }
+    }
+}
+
+private struct CanvasRowPopover: ViewModifier {
+    let tab: Tab
     @ObservedObject private var renaming = CanvasRenaming.shared
 
     func body(content: Content) -> some View {
@@ -102,17 +114,11 @@ struct CanvasTabRow: ViewModifier {
                      arrowEdge: Windows.main.prefs.awayEdge) { // Fork (ardia layout): toward the page
                 CanvasRenameField(tab: tab)
             }
-            .background { if CanvasTabs.showing(tab) != nil { CanvasRowSpot(id: tab.id) } }
-    }
-}
-
-private struct CanvasRowSpot: View {
-    let id: Tab.ID
-
-    var body: some View {
-        Color.clear
-            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { CanvasRenaming.shared.rows[id] = $0 }
-            .onDisappear { CanvasRenaming.shared.rows[id] = nil }
+            .background {
+                Color.clear
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { CanvasRenaming.shared.rows[tab.id] = $0 }
+                    .onDisappear { CanvasRenaming.shared.rows[tab.id] = nil }
+            }
     }
 }
 

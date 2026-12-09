@@ -72,14 +72,24 @@ struct SideScroll<Content: View>: NSViewRepresentable {
         if let old = kept.space { kept.frames[old] = [drag.saved, drag.header, drag.seam, drag.slotFrame] }
         if let f = kept.frames[space] { (drag.saved, drag.header, drag.seam, drag.slotFrame) = (f[0], f[1], f[2], f[3]) }
         let host: ColumnHost<Content>
-        if let had = kept.hosts[space] { host = had; host.rootView = content } else { host = ColumnHost(rootView: content) }
-        host.translatesAutoresizingMaskIntoConstraints = false
+        if let had = kept.hosts[space] {
+            host = had
+            host.rootView = content
+        } else {
+            host = ColumnHost(rootView: content)
+            host.translatesAutoresizingMaskIntoConstraints = false
+        }
+        // Only activate clip-edge constraints when attaching a host whose width
+        // isn't already constrained to this clip view.
+        let needConstraints = host.superview !== clip
         scroll.documentView = host
-        NSLayoutConstraint.activate([
-            host.topAnchor.constraint(equalTo: clip.topAnchor),
-            host.leadingAnchor.constraint(equalTo: clip.leadingAnchor),
-            host.trailingAnchor.constraint(equalTo: clip.trailingAnchor),
-        ])
+        if needConstraints {
+            NSLayoutConstraint.activate([
+                host.topAnchor.constraint(equalTo: clip.topAnchor),
+                host.leadingAnchor.constraint(equalTo: clip.leadingAnchor),
+                host.trailingAnchor.constraint(equalTo: clip.trailingAnchor),
+            ])
+        }
         clip.scroll(to: origin)
         scroll.reflectScrolledClipView(clip)
         kept.hosts[space] = host
@@ -94,9 +104,31 @@ final class ColumnScrollView: NSScrollView {
     @MainActor static var benchWheel = false
     @MainActor static var wheeling: Bool { benchWheel || NSApp.currentEvent?.type == .scrollWheel }
 
+    /// The first window's column, for the bench and previews.
+    @MainActor static weak var column: NSScrollView?
+    /// Every window's column — the layer a space switch slides (`SpaceSlide.ride`).
+    @MainActor static let columns = NSMapTable<NSWindow, NSScrollView>.weakToWeakObjects()
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        guard let window else { return }
+        if window == Links.window { ColumnScrollView.column = self }
+        ColumnScrollView.columns.setObject(self, forKey: window)
+    }
+
     override func hitTest(_ point: NSPoint) -> NSView? {
         guard ColumnScrollView.wheeling, frame.contains(point) else { return super.hitTest(point) }
         return self
+    }
+
+    /// `spaces scroll`: the column's scroll view as it stands.
+    @MainActor static func script(_ arg: String) -> [String: Any] {
+        guard let scroll = column else { return ["error": "no column"] }
+        func name(_ e: NSScrollView.Elasticity) -> String { e == .allowed ? "allowed" : e == .none ? "none" : "automatic" }
+        return ["y": Double(scroll.contentView.bounds.minY.rounded()),
+                "visible": Double(scroll.contentView.bounds.height.rounded()),
+                "document": Double((scroll.documentView?.frame.height ?? 0).rounded()),
+                "vertical": name(scroll.verticalScrollElasticity), "horizontal": name(scroll.horizontalScrollElasticity)]
     }
 }
 
@@ -123,7 +155,6 @@ final class ColumnClip: NSClipView {
 final class ColumnHost<Content: View>: NSHostingView<Content>, ColumnCatchUp {
     /// A scroll step asked for a pass that has not been given yet.
     private var owed = false
-
     override var needsLayout: Bool {
         get { super.needsLayout }
         set { if newValue, ColumnClip.stepping { owed = true } else { super.needsLayout = newValue } }
@@ -161,7 +192,6 @@ struct ColumnMotion<Content: View>: View {
 
     var body: some View {
         content()
-            .animation(Motion.glide, value: browser.activeID) // Fork (sidebar-perf): the live row's glide
             .animation(Motion.glide, value: browser.editingTab)
             .animation(Motion.settle, value: browser.tabs.map(\.id))
     }

@@ -50,21 +50,29 @@ struct TabBar: View {
                     ScrollViewReader { reader in
                         ScrollView(.horizontal, showsIndicators: false) {
                             HStack(spacing: Metrics.tabGap) {
+                                let looseWidth = width(in: geo.size.width)
+                                let activeWidth = liveWidth(in: geo.size.width)
+                                let stripRoom = geo.size.width - Metrics.lights - 12
                                 ForEach(Array(browser.tabs.enumerated()), id: \.element.id) { index, tab in
                                     // A pinned square moves among pinned squares, a title
                                     // among titles: each has its own stride.
-                                    let step = (tab.pin != nil ? Metrics.pinWidth : width(in: geo.size.width)) + Metrics.tabGap
+                                    let step = (tab.pin != nil ? Metrics.pinWidth : looseWidth) + Metrics.tabGap
                                     let held = dragging == tab.id
                                     let live = tab.id == browser.activeID
+                                    let editing = browser.editingTab == tab.id
                                     TabPill(
                                         browser: browser,
                                         tab: tab,
                                         live: live,
-                                        width: live ? liveWidth(in: geo.size.width) : width(in: geo.size.width), // Fork (uib)
-                                        room: geo.size.width - Metrics.lights - 12,
+                                        editing: editing,
+                                        editingPin: browser.editingPin == tab.id,
+                                        refusals: editing ? browser.refusals : 0,
+                                        width: live ? activeWidth : looseWidth, // Fork (uib)
+                                        room: stripRoom,
                                         pill: pill,
                                         close: { Sections.shared.remove(tab, in: browser) } // Fork (saved-close): the pill's cross takes a Saved tab out; ⌘W puts it down
                                     )
+                                    .equatable()
                                     // The row reflows around it while the pill itself keeps
                                     // up with the hand: what it has travelled, less the
                                     // ground its new place has already given it.
@@ -355,10 +363,13 @@ struct Helm: View {
     }
 }
 
-private struct TabPill: View {
+private struct TabPill: View, Equatable {
     let browser: Browser
     @ObservedObject var tab: Tab
     let live: Bool
+    var editing = false
+    var editingPin = false
+    var refusals = 0
     let width: CGFloat
     var scale = Metrics.ui // Fork (ardia layout): a new interface size draws it again
     /// How much of the strip there is, for the field that grows over it.
@@ -366,11 +377,16 @@ private struct TabPill: View {
     let pill: Namespace.ID
     let close: () -> Void
 
+    static func == (a: TabPill, b: TabPill) -> Bool {
+        a.tab === b.tab && a.live == b.live && a.editing == b.editing && a.editingPin == b.editingPin
+            && a.refusals == b.refusals && a.width == b.width && a.room == b.room
+            && a.pill == b.pill && a.scale == b.scale
+    }
+
     @State private var hovering = false
     @State private var shake: CGFloat = 0
     @Environment(\.colorScheme) private var scheme
 
-    private var editing: Bool { browser.editingTab == tab.id }
     private var pinned: Bool { tab.pin != nil && !editing }
     /// Too narrow for a title: the site's mark alone, the title in the
     /// tooltip, and ⌘W or the menu to close it — a cross on something this
@@ -388,7 +404,7 @@ private struct TabPill: View {
         Group {
             if pinned {
                 Group {
-                    if browser.editingPin == tab.id {
+                    if editingPin {
                         PinField(browser: browser, tab: tab)
                     } else {
                         // Fork (polish r5): always the pinned site's own mark (or a globe), never its letter.
@@ -434,7 +450,7 @@ private struct TabPill: View {
         .animation(Motion.quick, value: hovering)
         .animation(Motion.glide, value: editing)
         .animation(Motion.glide, value: tab.pin)
-        .onChange(of: browser.refusals) { _, _ in
+        .onChange(of: refusals) { _, _ in
             guard editing else { return }
             shake = 0
             withAnimation(.easeOut(duration: 0.5)) { shake = 1 }

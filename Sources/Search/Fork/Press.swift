@@ -70,7 +70,7 @@ struct FadingTitle: View {
     var body: some View {
         TitleLine(width: line) { text.lineLimit(1) }
             .clipped()
-            .modifier(TitleFade(on: over))
+            .modifier(RowEndFade(on: over, clear: 0))
             .onGeometryChange(for: Bool.self) { $0.size.width + 0.5 < line.natural } action: { over = $0 }
     }
 }
@@ -82,33 +82,19 @@ struct TitleLine: Layout {
     final class Width { var natural: CGFloat = 0 }
     let width: Width
 
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout CGSize?) -> CGSize {
         guard let line = subviews.first else { return .zero }
-        let ideal = line.sizeThatFits(.unspecified)
+        let ideal = cache ?? line.sizeThatFits(.unspecified)
+        cache = ideal
         width.natural = ideal.width
         return CGSize(width: min(ideal.width, proposal.width ?? ideal.width), height: ideal.height)
     }
 
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+    func makeCache(subviews: Subviews) -> CGSize? { nil }
+
+    func updateCache(_ cache: inout CGSize?, subviews: Subviews) { cache = nil }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout CGSize?) {
         subviews.first?.place(at: CGPoint(x: bounds.minX, y: bounds.midY), anchor: .leading, proposal: .unspecified)
-    }
-}
-
-/// The title's last 24 pt fading out, only while it overflows.
-private struct TitleFade: ViewModifier {
-    let on: Bool
-
-    func body(content: Content) -> some View {
-        if on {
-            content.mask {
-                HStack(spacing: 0) {
-                    Rectangle()
-                    LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing)
-                        .frame(width: 24)
-                }
-            }
-        } else {
-            content
-        }
     }
 }

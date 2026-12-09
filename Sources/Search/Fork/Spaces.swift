@@ -1377,7 +1377,7 @@ extension Spaces {
         case "slide": return ["slide": SpaceSlide.shared.bench(arg)]
         case "backdrop": return BackdropWeb.hold(arg) // Fork/AnimatedBackdrop.swift
         case "swipe": return ["slide": SpaceSwipe.script(arg, in: browser)]
-        case "scroll": return ["slide": SideScrollElasticity.script(arg)]
+        case "scroll": return ["slide": ColumnScrollView.script(arg)]
         case "preview": return ["preview": SpacePreview.bench(words, find: find, in: browser)]
         case "profile": profile(current(in: browser), named: arg)
         case "history":

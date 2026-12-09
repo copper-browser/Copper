@@ -253,7 +253,7 @@ final class SpaceSlide: ObservableObject {
         Pace.step("slide.begin") // Fork (switch)
         let model = SpacePreviewModel.live(old, in: browser, width: column.width, height: band.height)
         Pace.step("slide.planned")
-        let scroll = SideScrollElasticity.columns.object(forKey: window)
+        let scroll = ColumnScrollView.columns.object(forKey: window)
         riding = SpaceSlide.core && !still && hold == nil && scroll?.window === window && scroll?.layer != nil
         withTransaction(calm) {
             dragging = false
@@ -387,7 +387,7 @@ final class SpaceSlide: ObservableObject {
                 anchor.home = current
                 // The previews were planned against the column's scroll as
                 // it was; if it has scrolled since, they land elsewhere now.
-                let scroll = SideScrollElasticity.column?.contentView.bounds.minY ?? 0
+                let scroll = ColumnScrollView.column?.contentView.bounds.minY ?? 0
                 if abs(scroll - anchor.scrollSeen) > 0.5 { anchor.generation += 1 }
             }
             watch()
@@ -629,7 +629,7 @@ final class SpaceSlide: ObservableObject {
                                    "band": [Int(band.minX), Int(band.minY), Int(band.width), Int(band.height)]]
         if words.first == "tree" {
             // The band's scroll view and what holds it, innermost first.
-            var view: NSView? = Windows.window(of: browser).flatMap { SideScrollElasticity.columns.object(forKey: $0) }
+            var view: NSView? = Windows.window(of: browser).flatMap { ColumnScrollView.columns.object(forKey: $0) }
             var tree: [String] = []
             while let v = view, tree.count < 12 {
                 tree.append("\(type(of: v)) \(Int(v.frame.minX)),\(Int(v.frame.minY)) \(Int(v.frame.width))x\(Int(v.frame.height)) layer=\(v.layer != nil) mask=\(v.layer?.mask != nil) clips=\(v.layer?.masksToBounds ?? false) anims=\(v.layer?.animationKeys() ?? [])")
@@ -744,12 +744,19 @@ struct SpaceSlideCurtain: View {
     init(browser: Browser) { self.browser = browser }
 
     var body: some View {
+        let moving = slide.owner === browser && (slide.sliding || slide.dragging)
+        if moving || SpacePreview.premount {
+            curtain
+        }
+    }
+
+    private var curtain: some View {
         let column = slide.column(in: browser)
         let band = slide.band(in: browser)
         let top = max(0, band.minY - column.minY)
         let height = max(1, min(band.height, column.height - top))
         let width = max(1, column.width)
-        ZStack(alignment: .topLeading) {
+        return ZStack(alignment: .topLeading) {
             SpacePreviewStack(browser: browser, width: width, height: height, dark: scheme == .dark)
                 .equatable()
             if slide.owner === browser, slide.sliding, let leaving = slide.leaving {
