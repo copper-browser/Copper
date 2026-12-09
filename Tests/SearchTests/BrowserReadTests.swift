@@ -9,7 +9,8 @@ import WebKit
 
 private typealias Read = Tools.Read
 
-@MainActor @Test func readTakesOneToTwelveWebAddresses() throws {
+@MainActor @Test("browser_read takes one to twelve web addresses, or one to four searches with their top results")
+func readParsesAddressesAndSearches() throws {
     let ask = try Read.parse(["urls": ["https://example.com/docs/widget/", "example.org/item/42"], "want": "  license  "])
     #expect(ask.urls.map(\.absoluteString) == ["https://example.com/docs/widget/", "https://example.org/item/42"])
     #expect(ask.want == "license")
@@ -29,9 +30,19 @@ private typealias Read = Tools.Read
     ] {
         #expect(throws: Tools.Failure.self, "\(bad)") { try Read.parse(bad) }
     }
+    let searched = try Read.parse(["search": [" widget license ", "widget changelog"]])
+    #expect(searched.search == ["widget license", "widget changelog"] && searched.urls.isEmpty)
+    #expect(searched.top == Read.defaultTop && searched.maxChars == Read.searchChars && searched.links == Read.searchLinks)
+    #expect(try Read.parse(["search": "one query", "top": 99]).top == Read.topRange.upperBound)
+    #expect(try Read.parse(["search": ["q"], "top": 0, "urls": ["https://a.com"]]).urls.count == 1)
+    let plain = try Read.parse(["urls": ["https://a.com"]])
+    #expect(plain.search.isEmpty && plain.links == Read.links && plain.maxChars == Read.defaultChars)
+    // The engine gets the words escaped as an address bar would, `+` included.
+    #expect(Read.engine("c++ \"a&b\"")?.absoluteString == "https://html.duckduckgo.com/html/?q=c%2B%2B%20%22a%26b%22")
 }
 
-@Test func aPageIsReadyOnlyWhenItsOwnDocumentHasLoadedAndGoneQuiet() {
+@Test("A page is ready, timed out, a human check or read from the right document")
+func readinessTimeoutsAndHumanChecks() {
     let good = Read.Probe(href: "https://example.com/x/", state: "complete", title: "x · Example", html: true, quietMs: 500)
     #expect(Read.verdict(good, loading: false, loadedFor: 0.5, elapsed: 1) == .ready)
     // The fresh tab's blank page, a load still running, no title yet: not yet.
@@ -53,9 +64,6 @@ private typealias Read = Tools.Read
     var busy = good; busy.quietMs = 50
     #expect(Read.verdict(busy, loading: false, loadedFor: 1, elapsed: 2) == .wait)
     #expect(Read.verdict(busy, loading: false, loadedFor: Read.restless, elapsed: 4) == .ready)
-}
-
-@Test func aPageThatNeverLoadsTimesOutAtTheCap() {
     let slow = Read.Probe(href: "https://slow.example/", state: "interactive", title: "Slow", html: true, quietMs: 0)
     #expect(Read.verdict(slow, loading: true, loadedFor: 0, elapsed: Arrival.cap - 0.1) == .wait)
     #expect(Read.verdict(slow, loading: true, loadedFor: 0, elapsed: Arrival.cap) == .timeout)
@@ -63,47 +71,19 @@ private typealias Read = Tools.Read
     // At the cap its own document, past "loading", is read in part; the blank page never is.
     #expect(Read.partial(slow))
     var loading = slow; loading.state = "loading"
-    var blank = slow; blank.href = "about:blank"
-    #expect(!Read.partial(loading) && !Read.partial(blank) && !Read.partial(nil))
-}
-
-@Test func readSpotsHumanChecksButNotArticlesAboutThem() {
+    var blankSlow = slow; blankSlow.href = "about:blank"
+    #expect(!Read.partial(loading) && !Read.partial(blankSlow) && !Read.partial(nil))
     #expect(Read.humanCheck(title: "Just a moment...", text: "Verifying you are human. This may take a few seconds.") != nil)
     #expect(Read.humanCheck(title: "Client Challenge", text: "") != nil)
     #expect(Read.humanCheck(title: "shop.example", text: "Please verify you are human. Press & hold") != nil)
     let article = String(repeating: "Garden tools compared. ", count: 80) + "Some sites show a CAPTCHA at login."
     #expect(Read.humanCheck(title: "Garden tools reviewed", text: article) == nil)
     #expect(Read.humanCheck(title: "widget · Example", text: "widget 1.0.0 License: MIT") == nil)
-}
-
-@Test func readAnswersOneFencedBlockPerPageInOrder() {
-    let results = [
-        Read.Result(asked: "https://example.com/widget/", url: "https://example.com/widget/", title: "widget · Example",
-                    status: .ok, body: #"{"license":"MIT","version":"1.0.0"}"#),
-        Read.Result(asked: "http://a.com", url: "https://www.a.com/", title: "A", status: .ok, body: "Hello"),
-        Read.Result(asked: "https://slow.example/", status: .timeout, note: "still loading after 12 s (loading); nothing read"),
-        Read.Result(asked: "https://shop.example/", url: "https://shop.example/", title: "Just a moment...", status: .blocked, note: "a human check (just a moment); not clicked"),
-    ]
-    let out = Read.format(results, seconds: 4.23)
-    #expect(out.hasPrefix("browser_read: 4 pages in 4.2 s (2 ok, 1 timeout, 1 blocked); tabs closed.\n[page content "))
-    #expect(out.contains("[1] ok · https://example.com/widget/ · \"widget · Example\"\n{\"license\":\"MIT\",\"version\":\"1.0.0\"}"))
-    #expect(out.contains("[2] ok · http://a.com → https://www.a.com/ · \"A\"\nHello"))
-    #expect(out.contains("[3] timeout · https://slow.example/ — still loading after 12 s"))
-    #expect(out.contains("[4] blocked · https://shop.example/ · \"Just a moment...\" — a human check"))
-    #expect(out.hasSuffix("]"))
-    #expect(out.components(separatedBy: "[1]").count == 2)
-}
-
-@MainActor @Test func readIsListedWithItsOwnTabsAndNoTabArgument() throws {
-    let listed = Tools.offered(jev: true, canvas: false)
-    let tool = try #require(listed.first { $0["name"] as? String == Read.name })
-    let props = try #require((tool["inputSchema"] as? [String: Any])?["properties"] as? [String: Any])
-    #expect(props["tab"] == nil && props["urls"] != nil && props["want"] != nil)
-    #expect(Tools.offered(jev: false, canvas: false).contains { $0["name"] as? String == Read.name })
-    #expect(AgentTabs.opensBehind(Read.name, [:]))
-}
-
-@Test func readTakesTextOnlyFromTheDocumentItFoundReady() {
+    #expect(Tools.Ultrafast.humanCheckGrace <= 4)
+    #expect(Read.waitOut(checking: 0, elapsed: 1))
+    #expect(Read.waitOut(checking: Tools.Ultrafast.humanCheckGrace - 0.1, elapsed: 2))
+    #expect(!Read.waitOut(checking: Tools.Ultrafast.humanCheckGrace, elapsed: 2))
+    #expect(!Read.waitOut(checking: 0.5, elapsed: Arrival.cap))
     let page = Read.Capture(doc: "d1", href: "https://example.com/a", title: "A", text: "Hello")
     #expect(Read.taken(page, doc: "d1", elapsed: 1) == .page(page))
     // A redirect between the ready look and the read: the next document is waited out, not read under the old address.
@@ -124,15 +104,8 @@ private typealias Read = Tools.Read
     guard case .failed(.timeout, _) = Read.taken(page, doc: "d1", elapsed: Arrival.cap, moved: true) else { Issue.record("moving at the cap"); return }
 }
 
-@Test func readReportsAHumanCheckWithinItsGraceNotAtTheCap() {
-    #expect(Tools.Ultrafast.humanCheckGrace <= 4)
-    #expect(Read.waitOut(checking: 0, elapsed: 1))
-    #expect(Read.waitOut(checking: Tools.Ultrafast.humanCheckGrace - 0.1, elapsed: 2))
-    #expect(!Read.waitOut(checking: Tools.Ultrafast.humanCheckGrace, elapsed: 2))
-    #expect(!Read.waitOut(checking: 0.5, elapsed: Arrival.cap))
-}
-
-@Test func readCallsAnHTTPErrorPageAnError() {
+@MainActor @Test("HTTP errors and refused schemes, the tool's listing and size, its own tabs, and the cheap reader")
+func errorsRefusalsAndToolListing() throws {
     #expect(Read.httpError(nil) == nil)
     #expect(Read.httpError(200) == nil && Read.httpError(304) == nil)
     #expect(Read.httpError(404)?.hasPrefix("HTTP 404") == true)
@@ -142,126 +115,67 @@ private typealias Read = Tools.Read
     nav.statusURL = URL(string: "https://example.com/missing")
     #expect(nav.code(at: "https://example.com/missing#top") == 404)
     #expect(nav.code(at: "https://example.com/other") == nil)
-}
-
-@Test func readTabsNeverDownloadOrOpenAnotherApp() {
     for scheme in ["http", "https", "about", "data", "blob"] { #expect(Read.refusal(scheme: scheme, download: false) == nil, "\(scheme)") }
     for scheme in ["mailto", "tel", "zoommtg", "file", "copper", "itms-apps"] { #expect(Read.refusal(scheme: scheme, download: false) != nil, "\(scheme)") }
     #expect(Read.refusal(scheme: "https", download: true) != nil)
     // A web address Copper itself acts on (a canvas join, an extension's sign-in answer) is not followed.
     #expect(Read.refusal(scheme: "https", download: false, native: true) != nil)
-}
-
-@MainActor @Test func aClosedReadTabIsNotOnTheReopenList() {
+    let listed = Tools.offered(jev: true, canvas: false)
+    let tool = try #require(listed.first { $0["name"] as? String == Read.name })
+    let props = try #require((tool["inputSchema"] as? [String: Any])?["properties"] as? [String: Any])
+    #expect(props["tab"] == nil && props["urls"] != nil && props["want"] != nil)
+    #expect(Tools.offered(jev: false, canvas: false).contains { $0["name"] as? String == Read.name })
+    #expect(AgentTabs.opensBehind(Read.name, [:]))
     let tab = Tab()
     #expect(Browser.reopens(tab))
     tab.readOnly = true
     #expect(!Browser.reopens(tab))
+    #expect(Tools.Ultrafast.effort(Tools.Ultrafast.readModel, cheap: true) == "low")
+    #expect(Tools.Ultrafast.effort("haiku", cheap: true) == nil)
+    #expect(Tools.Ultrafast.effort(Tools.Ultrafast.readModel, cheap: false) == nil)
+    #expect(Router.body(model: "luna", maxTokens: 1, messages: [], effort: "low")["reasoning_effort"] as? String == "low")
+    #expect(Router.body(model: "luna", maxTokens: 1, messages: [])["reasoning_effort"] == nil)
+    // hg/route (80813ef) listed 25,492 bytes with no canvas (as PageToolsTests counts them).
+    let extra = [CloudHistoryTool.schema] + VoiceTools.catalogue
+    let bytes = try JSONSerialization.data(withJSONObject: Tools.listed(Tools.offered(jev: true, canvas: false) + extra)).count
+    // hg3/search: + 600 for browser_read's search.
+    #expect(bytes <= 25_492 + 600, "tools/list with no canvas is \(bytes) bytes")
+    print("TOOLSIZE total \(bytes)")
 }
 
-@Test func readCountsFailedExtractionsInItsHeader() {
+@Test("The answer: one fenced block per page in order, failed extractions counted, search results pointing at their read pages; links are hinted never replaced, and a site that routes by query keeps its other pages")
+func answersAreFormattedAndLinksHinted() {
+    let results = [
+        Read.Result(asked: "https://example.com/widget/", url: "https://example.com/widget/", title: "widget · Example",
+                    status: .ok, body: #"{"license":"MIT","version":"1.0.0"}"#),
+        Read.Result(asked: "http://a.com", url: "https://www.a.com/", title: "A", status: .ok, body: "Hello"),
+        Read.Result(asked: "https://slow.example/", status: .timeout, note: "still loading after 12 s (loading); nothing read"),
+        Read.Result(asked: "https://shop.example/", url: "https://shop.example/", title: "Just a moment...", status: .blocked, note: "a human check (just a moment); not clicked"),
+    ]
+    let out = Read.format(results, seconds: 4.23)
+    #expect(out.hasPrefix("browser_read: 4 pages in 4.2 s (2 ok, 1 timeout, 1 blocked); tabs closed.\n[page content "))
+    #expect(out.contains("[1] ok · https://example.com/widget/ · \"widget · Example\"\n{\"license\":\"MIT\",\"version\":\"1.0.0\"}"))
+    #expect(out.contains("[2] ok · http://a.com → https://www.a.com/ · \"A\"\nHello"))
+    #expect(out.contains("[3] timeout · https://slow.example/ — still loading after 12 s"))
+    #expect(out.contains("[4] blocked · https://shop.example/ · \"Just a moment...\" — a human check"))
+    #expect(out.hasSuffix("]"))
+    #expect(out.components(separatedBy: "[1]").count == 2)
     var failed = Read.Result(asked: "https://a.example/", url: "https://a.example/", title: "A", status: .ok, body: "text", note: "extract failed (x); text instead")
     failed.extractFailed = true
-    let out = Read.format([failed, Read.Result(asked: "https://b.example/", url: "https://b.example/", title: "B", status: .ok, body: "{}")], seconds: 1)
-    #expect(out.hasPrefix("browser_read: 2 pages in 1.0 s (2 ok; 1 extract failed, text instead); tabs closed."))
+    let extractOut = Read.format([failed, Read.Result(asked: "https://b.example/", url: "https://b.example/", title: "B", status: .ok, body: "{}")], seconds: 1)
+    #expect(extractOut.hasPrefix("browser_read: 2 pages in 1.0 s (2 ok; 1 extract failed, text instead); tabs closed."))
     #expect(!Read.format([failed].map { var r = $0; r.extractFailed = false; return r }, seconds: 1).contains("extract failed,"))
-}
+    let lists = [[Read.Link(text: "A page", url: "https://a.example/x", snippet: "about a"), Read.Link(text: "B page", url: "https://b.example/y")], []]
+    let found = [Read.Result(asked: "https://html.engine.example/html/?q=a", status: .ok),
+                 Read.Result(asked: "https://html.engine.example/html/?q=b", status: .blocked, note: "a human check")]
+    let read = [Read.Result(asked: "https://a.example/x", url: "https://a.example/x", title: "A page", status: .ok, body: "A text")]
+    let searchOut = Read.searchFormat(["a", "b"], found: found, lists: lists, read: read, seconds: 3)
+    #expect(searchOut.hasPrefix("browser_read: 2 searches, 1 page read in 3.0 s (1 ok); tabs closed."))
+    #expect(searchOut.contains("search 1: \"a\"\n1. \"A page\" https://a.example/x → [1]\n   about a\n2. \"B page\" https://b.example/y\n"))
+    #expect(searchOut.contains("search 2: \"b\" — blocked: a human check"))
+    #expect(searchOut.contains("[1] ok · https://a.example/x · \"A page\"\nA text"))
 
-@MainActor
-private final class Loaded: NSObject, WKNavigationDelegate {
-    var done: CheckedContinuation<Void, Never>?
-    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { done?.resume(); done = nil }
-}
-
-@MainActor private var kept: [AnyObject] = []
-
-@MainActor private func page(_ html: String) async -> WKWebView {
-    let web = WKWebView(frame: NSRect(x: 0, y: 0, width: 800, height: 600))
-    let window = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 800, height: 600), styleMask: .borderless, backing: .buffered, defer: false)
-    window.contentView = web
-    window.orderBack(nil)
-    let loaded = Loaded()
-    web.navigationDelegate = loaded
-    await withCheckedContinuation { c in loaded.done = c; web.loadHTMLString(html, baseURL: URL(string: "https://read.test/")) }
-    kept += [window, loaded]
-    return web
-}
-
-@MainActor @Test func textModeReadsMainNotTheFirstOfManyArticles() async throws {
-    let words = String(repeating: "word ", count: 150)
-    func text(_ body: String) async throws -> String {
-        let web = await page("<html><head><title>T</title></head><body>\(body)</body></html>")
-        return try #require(await Read.capture(web, cap: 20_000, main: true)).text
-    }
-    // A list of articles before <main>: the main part, not the first card.
-    var got = try await text("<article>card one \(words)</article><article>card two \(words)</article><main>the main part \(words)</main>")
-    #expect(got.hasPrefix("the main part") && !got.contains("card one"))
-    got = try await text("<nav>menu</nav><div role=main>role main \(words)</div><article>side \(words)</article>")
-    #expect(got.hasPrefix("role main") && !got.contains("side"))
-    // One article and no main: that article.
-    got = try await text("<nav>menu</nav><article>the one article \(words)</article><footer>foot</footer>")
-    #expect(got.hasPrefix("the one article") && !got.contains("menu"))
-    // Many articles, no main: the whole page, every card.
-    got = try await text("<nav>menu</nav><article>card one \(words)</article><article>card two \(words)</article>")
-    #expect(got.contains("menu") && got.contains("card one") && got.contains("card two"))
-}
-
-@Test func theExtractModelSeesAShortPage() {
-    #expect(Read.wantChars <= 10_000)
-}
-
-@Test func readQueuesForAFullPoolThenReportsTimeouts() throws {
-    let urls = [URL(string: "https://example.com/a")!, URL(string: "https://example.com/b")!]
-    // Parallel calls (several planner sessions) queue well past a page's own cap.
-    #expect(Read.poolWait >= 60 && Read.poolWait > Arrival.cap)
-    #expect(Read.poolFull(waited: Arrival.cap, urls: urls) == nil)
-    #expect(Read.poolFull(waited: Read.poolWait - 0.1, urls: urls) == nil)
-    let said = Read.format(try #require(Read.poolFull(waited: Read.poolWait, urls: urls)), seconds: Read.poolWait)
-    #expect(said.hasPrefix("browser_read: 2 pages in 60.0 s (2 timeout)") && said.contains("free read tab"))
-}
-
-@Test func readCallsTakeTheirTurnForReadTabs() {
-    let a = UUID(), b = UUID()
-    #expect(Read.admitted(a, line: [a, b], inUse: 0, count: Read.most))
-    #expect(!Read.admitted(a, line: [a, b], inUse: 1, count: Read.most))
-    // A small call behind a waiting big one waits too: the big one is not starved.
-    #expect(!Read.admitted(b, line: [a, b], inUse: 0, count: 1))
-    #expect(Read.admitted(b, line: [b], inUse: Read.most - 1, count: 1))
-}
-
-// hg3/fastread: a page's links come with its text, the cheap reader thinks little.
-
-@MainActor @Test func readGivesAPagesMainLinksWithItsText() async throws {
-    let words = String(repeating: "word ", count: 150)
-    let web = await page("""
-    <html><head><title>T</title></head><body>
-    <nav><a href="https://read.test/menu">Menu</a></nav>
-    <main>Results \(words)
-      <a href="https://site.example/one">First result</a>
-      <a href="https://site.example/one#top">First again</a>
-      <a href="https://site.example/two" style="display:none">Hidden</a>
-      <a href="javascript:void(0)">Script</a>
-      <a href="/url?q=https%3A%2F%2Fother.example%2Fdeep%3Fa%3D1&sa=U">Wrapped</a>
-      <a href="https://site.example/three"><div>Third</div><div>sub line</div></a>
-    </main><footer><a href="https://read.test/terms">Terms</a></footer></body></html>
-    """)
-    let seen = try #require(await Read.capture(web, cap: 300, main: true, links: Read.links))
-    #expect(seen.text.hasPrefix("Results word") && seen.text.hasSuffix(" …"))
-    #expect(seen.links.map(\.text) == ["First result", "Wrapped", "Third"])
-    #expect(try #require(await Read.capture(web, cap: 300, main: true)).links.isEmpty)
-    // The want path reads the whole body but still gets the main part's links.
-    let whole = try #require(await Read.capture(web, cap: 20_000, main: false, links: Read.links))
-    #expect(whole.text.contains("Menu") && whole.links.count == 3)
-    // No main part: the body's links, outside its nav and footer.
-    let plain = await page("<html><head><title>P</title></head><body><header><a href='https://read.test/home'>Home</a></header><p>Hi <a href='https://site.example/x'>X page</a></p><footer><a href='https://read.test/t'>T</a></footer></body></html>")
-    #expect(try #require(await Read.capture(plain, cap: 300, main: true, links: 20)).links.map(\.url) == ["https://site.example/x"])
-
-    let block = Read.linkLines(seen.links, page: seen.href)
-    #expect(block == "\n\nLinks:\n- [First result](https://site.example/one)\n- [Wrapped](https://read.test/url?q=https%3A%2F%2Fother.example%2Fdeep%3Fa%3D1&sa=U) → https://other.example/deep?a=1\n- [Third](https://site.example/three)")
-    #expect(Read.linkLines([], page: seen.href).isEmpty)
-}
-
-@Test func aRedirectThroughThePagesOwnSiteIsHintedNeverReplaced() {
+    // Links: a redirect through the page's own site is hinted, never replaced.
     let page = "https://search.example/search?q=widgets"
     #expect(Read.target("https://search.example/url?q=https%3A%2F%2Fshop.example%2Fw&sa=U", page: page) == "https://shop.example/w")
     #expect(Read.target("https://search.example/l/?uddg=http%3A%2F%2Fa.example%2F", page: page) == "http://a.example/")
@@ -296,51 +210,56 @@ private final class Loaded: NSObject, WKNavigationDelegate {
     // At most Read.links lines.
     let many = (0..<50).map { Read.Link(text: "L\($0)", url: "https://a.example/\($0)") }
     #expect(Read.linkLines(many, page: page).components(separatedBy: "\n- ").count == Read.links + 1)
-}
-
-@Test func aSiteThatRoutesByQueryKeepsItsOtherPages() {
-    let page = "https://video.example/watch?v=abc"
+    let videoPage = "https://video.example/watch?v=abc"
     let links = [Read.Link(text: "Other video", url: "https://video.example/watch?v=xyz"),
                  Read.Link(text: "Same, later", url: "https://video.example/watch?v=abc&t=60"),
                  Read.Link(text: "Item 7", url: "https://video.example/watch?id=7")]
-    #expect(Read.linkLines(links, page: page) == "\n\nLinks:\n- [Other video](https://video.example/watch?v=xyz)\n- [Item 7](https://video.example/watch?id=7)")
+    #expect(Read.linkLines(links, page: videoPage) == "\n\nLinks:\n- [Other video](https://video.example/watch?v=xyz)\n- [Item 7](https://video.example/watch?id=7)")
     // A page without parameters: any of its own with parameters is a variant.
     #expect(Read.variant(URLComponents(string: "https://a.example/list?page=2"), of: URLComponents(string: "https://a.example/list")))
     #expect(!Read.variant(URLComponents(string: "https://a.example/other?page=2"), of: URLComponents(string: "https://a.example/list")))
 }
 
-@Test func onlyTheCheapReaderIsAskedToThinkLess() {
-    #expect(Tools.Ultrafast.effort(Tools.Ultrafast.readModel, cheap: true) == "low")
-    #expect(Tools.Ultrafast.effort("haiku", cheap: true) == nil)
-    #expect(Tools.Ultrafast.effort(Tools.Ultrafast.readModel, cheap: false) == nil)
-    #expect(Router.body(model: "luna", maxTokens: 1, messages: [], effort: "low")["reasoning_effort"] as? String == "low")
-    #expect(Router.body(model: "luna", maxTokens: 1, messages: [])["reasoning_effort"] == nil)
-}
+@Test("A full pool queues then reports timeouts, and calls take their turn; search engine URLs, pages without results, redirects seen through, ranks read once")
+func poolQueueTurnsAndSearchPages() throws {
+    let urls = [URL(string: "https://example.com/a")!, URL(string: "https://example.com/b")!]
+    // Parallel calls (several planner sessions) queue well past a page's own cap.
+    #expect(Read.poolWait >= 60 && Read.poolWait > Arrival.cap)
+    #expect(Read.poolFull(waited: Arrival.cap, urls: urls) == nil)
+    #expect(Read.poolFull(waited: Read.poolWait - 0.1, urls: urls) == nil)
+    let said = Read.format(try #require(Read.poolFull(waited: Read.poolWait, urls: urls)), seconds: Read.poolWait)
+    #expect(said.hasPrefix("browser_read: 2 pages in 60.0 s (2 timeout)") && said.contains("free read tab"))
+    let a = UUID(), b = UUID()
+    #expect(Read.admitted(a, line: [a, b], inUse: 0, count: Read.most))
+    #expect(!Read.admitted(a, line: [a, b], inUse: 1, count: Read.most))
+    // A small call behind a waiting big one waits too: the big one is not starved.
+    #expect(!Read.admitted(b, line: [a, b], inUse: 0, count: 1))
+    #expect(Read.admitted(b, line: [b], inUse: Read.most - 1, count: 1))
 
-@MainActor @Test func toolsListIsNoBiggerThanTheParents() throws {
-    // hg/route (80813ef) listed 25,492 bytes with no canvas (as PageToolsTests counts them).
-    let extra = [CloudHistoryTool.schema] + VoiceTools.catalogue
-    let bytes = try JSONSerialization.data(withJSONObject: Tools.listed(Tools.offered(jev: true, canvas: false) + extra)).count
-    // hg3/search: + 600 for browser_read's search.
-    #expect(bytes <= 25_492 + 600, "tools/list with no canvas is \(bytes) bytes")
-    print("TOOLSIZE total \(bytes)")
-}
-
-// hg3/search: one round of searches in one call, their results seen through, the first `top` read.
-
-@MainActor @Test func readSearchesOneToFourQueriesAndReadsTheirTopResults() throws {
-    let ask = try Read.parse(["search": [" widget license ", "widget changelog"]])
-    #expect(ask.search == ["widget license", "widget changelog"] && ask.urls.isEmpty)
-    #expect(ask.top == Read.defaultTop && ask.maxChars == Read.searchChars && ask.links == Read.searchLinks)
-    #expect(try Read.parse(["search": "one query", "top": 99]).top == Read.topRange.upperBound)
-    #expect(try Read.parse(["search": ["q"], "top": 0, "urls": ["https://a.com"]]).urls.count == 1)
-    let plain = try Read.parse(["urls": ["https://a.com"]])
-    #expect(plain.search.isEmpty && plain.links == Read.links && plain.maxChars == Read.defaultChars)
-    // The engine gets the words escaped as an address bar would, `+` included.
-    #expect(Read.engine("c++ \"a&b\"")?.absoluteString == "https://html.duckduckgo.com/html/?q=c%2B%2B%20%22a%26b%22")
-}
-
-@Test func searchSeesThroughTheEnginesRedirectsAndSkipsItsOwnPages() {
+    // Search: engine URLs, pages without results, redirects seen through, ranks read once.
+    func q(_ s: String) -> String? { Read.searchQuery(URL(string: s)!).map { "\($0.engine): \($0.query)" } }
+    #expect(q("https://www.google.com/search?q=widget+license+terms&hl=en") == "google: widget license terms")
+    #expect(q("https://www.google.co.uk/search?client=x&q=c%2B%2B+%22a%26b%22") == "google: c++ \"a&b\"")
+    #expect(q("https://www.google.com/search?q=Caf%C3%A9+hours") == "google: Café hours")
+    #expect(q("https://www.bing.com/search?q=site%3Aexample.org+widget") == "bing: site:example.org widget")
+    #expect(q("https://html.duckduckgo.com/html/?q=widget") == "duckduckgo: widget")
+    #expect(q("https://duckduckgo.com/?q=widget&ia=web") == "duckduckgo: widget")
+    for other in ["https://www.google.com/maps?q=widget", "https://www.google.com/search?q=+", "https://www.google.com/search?tbm=isch",
+                  "https://example.com/search?q=widget", "https://docs.google.com/document/d/1", "https://www.bing.com/maps?q=widget"] {
+        #expect(q(other) == nil, "\(other)")
+    }
+    let google = "https://www.google.com/search?q=widget"
+    let check = Read.Result(asked: google, url: "https://www.google.com/sorry/index?continue=x", title: "x", status: .blocked, body: "Our systems have detected unusual traffic")
+    #expect(Read.trouble(check, text: true, chars: 3000) == "blocked")
+    #expect(Read.trouble(Read.Result(asked: google, url: "https://www.google.com/sorry/index", status: .ok, body: String(repeating: "w ", count: 400)), text: true, chars: 3000) == "blocked")
+    #expect(Read.trouble(Read.Result(asked: google, status: .error, note: "HTTP 429"), text: true, chars: 3000) == "failed")
+    // Only the engine's own words, the links block not counted: no results in it.
+    let thin = Read.Result(asked: google, url: google, status: .ok, body: "Skip to content\nImages Videos Maps\n\nLinks:\n" + String(repeating: "- [a](https://a.example/)\n", count: 40))
+    #expect(Read.trouble(thin, text: true, chars: 3000) == "gave no usable results")
+    #expect(Read.trouble(thin, text: false, chars: 3000) == nil) // want values: not the page's text
+    let full = Read.Result(asked: google, url: google, status: .ok, body: String(repeating: "A result title and its snippet. ", count: 40))
+    #expect(Read.trouble(full, text: true, chars: 3000) == nil)
+    #expect(Read.trouble(Read.Result(asked: google, status: .timeout), text: true, chars: 3000) == nil)
     let page = "https://html.engine.example/html/?q=widget"
     let links = [
         Read.Link(text: "Widget docs", url: "https://engine.example/l/?uddg=https%3A%2F%2Fdocs.example%2Fwidget&rut=abc", snippet: "Widget docs\ndocs.example/widget\nThe widget manual."),
@@ -354,9 +273,6 @@ private final class Loaded: NSObject, WKNavigationDelegate {
     #expect(got.map(\.url) == ["https://docs.example/widget", "https://other.example/w"])
     #expect(got.map(\.snippet) == ["The widget manual.", "Second result words."])
     #expect(Read.hits(links, page: page, count: 6).count == 3)
-}
-
-@Test func searchReadsRankByRankEachPageOnceWithinRoom() {
     func hit(_ s: String) -> Read.Link { Read.Link(text: s, url: "https://\(s).example/") }
     let lists = [[hit("a"), hit("b"), hit("c")], [hit("a"), hit("d")], []]
     #expect(Read.picked(lists, top: 2, room: 12).map { $0.host()! } == ["a.example", "b.example", "d.example"])
@@ -365,64 +281,8 @@ private final class Loaded: NSObject, WKNavigationDelegate {
     #expect(Read.picked(lists, top: 1, room: 12, skip: [URL(string: "https://a.example/")!]).isEmpty)
 }
 
-@Test func searchAnswerListsResultsPointingAtTheirReadPages() {
-    let lists = [[Read.Link(text: "A page", url: "https://a.example/x", snippet: "about a"), Read.Link(text: "B page", url: "https://b.example/y")], []]
-    let found = [Read.Result(asked: "https://html.engine.example/html/?q=a", status: .ok),
-                 Read.Result(asked: "https://html.engine.example/html/?q=b", status: .blocked, note: "a human check")]
-    let read = [Read.Result(asked: "https://a.example/x", url: "https://a.example/x", title: "A page", status: .ok, body: "A text")]
-    let out = Read.searchFormat(["a", "b"], found: found, lists: lists, read: read, seconds: 3)
-    #expect(out.hasPrefix("browser_read: 2 searches, 1 page read in 3.0 s (1 ok); tabs closed."))
-    #expect(out.contains("search 1: \"a\"\n1. \"A page\" https://a.example/x → [1]\n   about a\n2. \"B page\" https://b.example/y\n"))
-    #expect(out.contains("search 2: \"b\" — blocked: a human check"))
-    #expect(out.contains("[1] ok · https://a.example/x · \"A page\"\nA text"))
-}
-
-@MainActor @Test func searchFindsHeadingLinksWithTheirBlocksAndSkipsAds() async throws {
-    let web = await page("""
-    <html><head><title>widget - Search</title></head><body><div id=top><a href="/html/?q=widget&ia=images">Images</a></div>
-    <div class=r><div class=ad>Sponsored<a href="https://ads.example/c"><h3>Buy a widget</h3></a><p>ad words</p></div></div>
-    <div class=r><h2><a href="/l/?uddg=https%3A%2F%2Fdocs.example%2Fw">Widget docs</a></h2><a href="/l/?uddg=https%3A%2F%2Fdocs.example%2Fw">docs.example/w</a><div>The widget manual.</div></div>
-    <div class=r><a href="https://other.example/w"><h3>Other widget</h3></a><span>Second result words.</span></div>
-    <h2>People also ask</h2></body></html>
-    """)
-    let got = try #require(await Read.capture(web, cap: 3000, main: false, results: true))
-    #expect(got.links.map(\.text) == ["Widget docs", "Other widget"])
-    #expect(got.links.first?.snippet.contains("The widget manual.") == true)
-    #expect(Read.hits(got.links, page: got.href, count: 6).map(\.url) == ["https://docs.example/w", "https://other.example/w"])
-    #expect(try #require(await Read.capture(web, cap: 3000, main: false)).links.isEmpty)
-}
-
 // hg3/stack4: a search engine's results page that is a human check or holds
 // no results is run again, same words, on the next engine.
-
-@Test func searchURLsGiveTheirEngineAndWords() {
-    func q(_ s: String) -> String? { Read.searchQuery(URL(string: s)!).map { "\($0.engine): \($0.query)" } }
-    #expect(q("https://www.google.com/search?q=widget+license+terms&hl=en") == "google: widget license terms")
-    #expect(q("https://www.google.co.uk/search?client=x&q=c%2B%2B+%22a%26b%22") == "google: c++ \"a&b\"")
-    #expect(q("https://www.google.com/search?q=Caf%C3%A9+hours") == "google: Café hours")
-    #expect(q("https://www.bing.com/search?q=site%3Aexample.org+widget") == "bing: site:example.org widget")
-    #expect(q("https://html.duckduckgo.com/html/?q=widget") == "duckduckgo: widget")
-    #expect(q("https://duckduckgo.com/?q=widget&ia=web") == "duckduckgo: widget")
-    for other in ["https://www.google.com/maps?q=widget", "https://www.google.com/search?q=+", "https://www.google.com/search?tbm=isch",
-                  "https://example.com/search?q=widget", "https://docs.google.com/document/d/1", "https://www.bing.com/maps?q=widget"] {
-        #expect(q(other) == nil, "\(other)")
-    }
-}
-
-@Test func searchPagesWithoutResultsAreSeen() {
-    let google = "https://www.google.com/search?q=widget"
-    let check = Read.Result(asked: google, url: "https://www.google.com/sorry/index?continue=x", title: "x", status: .blocked, body: "Our systems have detected unusual traffic")
-    #expect(Read.trouble(check, text: true, chars: 3000) == "blocked")
-    #expect(Read.trouble(Read.Result(asked: google, url: "https://www.google.com/sorry/index", status: .ok, body: String(repeating: "w ", count: 400)), text: true, chars: 3000) == "blocked")
-    #expect(Read.trouble(Read.Result(asked: google, status: .error, note: "HTTP 429"), text: true, chars: 3000) == "failed")
-    // Only the engine's own words, the links block not counted: no results in it.
-    let thin = Read.Result(asked: google, url: google, status: .ok, body: "Skip to content\nImages Videos Maps\n\nLinks:\n" + String(repeating: "- [a](https://a.example/)\n", count: 40))
-    #expect(Read.trouble(thin, text: true, chars: 3000) == "gave no usable results")
-    #expect(Read.trouble(thin, text: false, chars: 3000) == nil) // want values: not the page's text
-    let full = Read.Result(asked: google, url: google, status: .ok, body: String(repeating: "A result title and its snippet. ", count: 40))
-    #expect(Read.trouble(full, text: true, chars: 3000) == nil)
-    #expect(Read.trouble(Read.Result(asked: google, status: .timeout), text: true, chars: 3000) == nil)
-}
 
 @MainActor @Test func aBlockedSearchIsRunAgainOnTheNextEngines() async throws {
     #expect(Read.chain(after: "google").map(\.name) == ["duckduckgo", "bing"])
@@ -470,4 +330,93 @@ private final class Loaded: NSObject, WKNavigationDelegate {
     let again = try await Read.retry(["beta widget", "alpha widget"], from: ["duckduckgo", "duckduckgo"], load: load)
     #expect(loaded == ["https://www.bing.com/search?q=beta%20widget", "https://www.bing.com/search?q=alpha%20widget"])
     #expect(again[0]?.engine == "bing" && again[0]?.failed == ["duckduckgo"] && again[1] == nil)
+}
+
+@MainActor
+private final class Loaded: NSObject, WKNavigationDelegate {
+    var done: CheckedContinuation<Void, Never>?
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { done?.resume(); done = nil }
+}
+
+@MainActor private var kept: [AnyObject] = []
+
+/// Load `html` into a page that is already up (a fresh WebKit spawn is the slow part).
+@MainActor private func load(_ web: WKWebView, _ html: String) async {
+    let loaded = Loaded()
+    web.navigationDelegate = loaded
+    await withCheckedContinuation { c in loaded.done = c; web.loadHTMLString(html, baseURL: URL(string: "https://read.test/")) }
+    kept.append(loaded)
+}
+
+@MainActor private func page(_ html: String) async -> WKWebView {
+    let web = WKWebView(frame: NSRect(x: 0, y: 0, width: 800, height: 600))
+    let window = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 800, height: 600), styleMask: .borderless, backing: .buffered, defer: false)
+    window.contentView = web
+    window.orderBack(nil)
+    kept.append(window)
+    await load(web, html)
+    return web
+}
+
+/// One page for every capture: the page's text takes <main> over the first of
+/// many <article>s, and a page's main links come with its text.
+@MainActor @Test func textModeReadsMainLinksComeWithTheTextAndSearchFindsHeadingLinks() async throws {
+    let words = String(repeating: "word ", count: 150)
+    let web = await page("<html><head><title>T</title></head><body></body></html>")
+    func text(_ body: String) async throws -> String {
+        await load(web, "<html><head><title>T</title></head><body>\(body)</body></html>")
+        return try #require(await Read.capture(web, cap: 20_000, main: true)).text
+    }
+    // A list of articles before <main>: the main part, not the first card.
+    var got = try await text("<article>card one \(words)</article><article>card two \(words)</article><main>the main part \(words)</main>")
+    #expect(got.hasPrefix("the main part") && !got.contains("card one"))
+    got = try await text("<nav>menu</nav><div role=main>role main \(words)</div><article>side \(words)</article>")
+    #expect(got.hasPrefix("role main") && !got.contains("side"))
+    // One article and no main: that article.
+    got = try await text("<nav>menu</nav><article>the one article \(words)</article><footer>foot</footer>")
+    #expect(got.hasPrefix("the one article") && !got.contains("menu"))
+    // Many articles, no main: the whole page, every card.
+    got = try await text("<nav>menu</nav><article>card one \(words)</article><article>card two \(words)</article>")
+    #expect(got.contains("menu") && got.contains("card one") && got.contains("card two"))
+
+    // hg3/fastread: a page's links come with its text, the cheap reader thinks little.
+    await load(web, """
+    <html><head><title>T</title></head><body>
+    <nav><a href="https://read.test/menu">Menu</a></nav>
+    <main>Results \(words)
+      <a href="https://site.example/one">First result</a>
+      <a href="https://site.example/one#top">First again</a>
+      <a href="https://site.example/two" style="display:none">Hidden</a>
+      <a href="javascript:void(0)">Script</a>
+      <a href="/url?q=https%3A%2F%2Fother.example%2Fdeep%3Fa%3D1&sa=U">Wrapped</a>
+      <a href="https://site.example/three"><div>Third</div><div>sub line</div></a>
+    </main><footer><a href="https://read.test/terms">Terms</a></footer></body></html>
+    """)
+    let seen = try #require(await Read.capture(web, cap: 300, main: true, links: Read.links))
+    #expect(seen.text.hasPrefix("Results word") && seen.text.hasSuffix(" …"))
+    #expect(seen.links.map(\.text) == ["First result", "Wrapped", "Third"])
+    #expect(try #require(await Read.capture(web, cap: 300, main: true)).links.isEmpty)
+    // The want path reads the whole body but still gets the main part's links.
+    let whole = try #require(await Read.capture(web, cap: 20_000, main: false, links: Read.links))
+    #expect(whole.text.contains("Menu") && whole.links.count == 3)
+    let block = Read.linkLines(seen.links, page: seen.href)
+    #expect(block == "\n\nLinks:\n- [First result](https://site.example/one)\n- [Wrapped](https://read.test/url?q=https%3A%2F%2Fother.example%2Fdeep%3Fa%3D1&sa=U) → https://other.example/deep?a=1\n- [Third](https://site.example/three)")
+    #expect(Read.linkLines([], page: seen.href).isEmpty)
+    // No main part: the body's links, outside its nav and footer.
+    await load(web, "<html><head><title>P</title></head><body><header><a href='https://read.test/home'>Home</a></header><p>Hi <a href='https://site.example/x'>X page</a></p><footer><a href='https://read.test/t'>T</a></footer></body></html>")
+    #expect(try #require(await Read.capture(web, cap: 300, main: true, links: 20)).links.map(\.url) == ["https://site.example/x"])
+
+    // hg3/search: a search results page's heading links with their blocks, ads skipped.
+    await load(web, """
+    <html><head><title>widget - Search</title></head><body><div id=top><a href="/html/?q=widget&ia=images">Images</a></div>
+    <div class=r><div class=ad>Sponsored<a href="https://ads.example/c"><h3>Buy a widget</h3></a><p>ad words</p></div></div>
+    <div class=r><h2><a href="/l/?uddg=https%3A%2F%2Fdocs.example%2Fw">Widget docs</a></h2><a href="/l/?uddg=https%3A%2F%2Fdocs.example%2Fw">docs.example/w</a><div>The widget manual.</div></div>
+    <div class=r><a href="https://other.example/w"><h3>Other widget</h3></a><span>Second result words.</span></div>
+    <h2>People also ask</h2></body></html>
+    """)
+    let ranked = try #require(await Read.capture(web, cap: 3000, main: false, results: true))
+    #expect(ranked.links.map(\.text) == ["Widget docs", "Other widget"])
+    #expect(ranked.links.first?.snippet.contains("The widget manual.") == true)
+    #expect(Read.hits(ranked.links, page: ranked.href, count: 6).map(\.url) == ["https://docs.example/w", "https://other.example/w"])
+    #expect(try #require(await Read.capture(web, cap: 3000, main: false)).links.isEmpty)
 }

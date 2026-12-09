@@ -13,9 +13,11 @@ private func click(_ node: Int, _ role: String, _ label: String, x: Double = 0, 
      "rect": ["x": x, "y": y, "w": w, "h": h]]
 }
 
-@Suite("Jev strategies")
+@MainActor
+@Suite("Jev strategies, claims, waits, pictures and bursts")
 struct JevStrategyTests {
-    @Test func parsesWords() {
+    @Test("Strategy and vision words parse; the shipped strategy glides only when watched, submits, and verify is opt-in")
+    func strategyAndVisionWords() {
         #expect(U.Strategy.parse(nil) == U.Strategy())
         #expect(U.Strategy.parse("classic") == U.Strategy())
         let turbo = U.Strategy.parse("turbo")!
@@ -28,22 +30,25 @@ struct JevStrategyTests {
         let words = U.Strategy.parse("turbo,calm,deep")!
         #expect(words.calm && words.deep && !turbo.calm && !turbo.deep)
         #expect(words.name.hasSuffix("reach,calm,deep"))
-    }
-
-    @Test func shippedGlidesOnlyWhenWatched() {
         let shipped = U.Strategy.shipped
         #expect(!shipped.glide && shipped.glideWatched && shipped.burst && shipped.paste)
         #expect(shipped.name.hasPrefix("watched"))
         #expect(shipped.calm && shipped.deep)
+        #expect(!U.Strategy.shipped.verify && !U.Strategy.parse("turbo")!.verify && U.Strategy.parse("verify")!.verify)
+        #expect(U.Strategy.shipped.submit && U.Strategy.shipped.name.hasSuffix("watch,near,reach,calm,deep,submit"))
+        #expect(U.Vision.parse("auto") == .auto)
+        #expect(U.Vision.parse("hybrid") == .auto)
+        #expect(U.Vision.parse("text") == .off)
+        #expect(U.Vision.parse("pixel") == .pixels)
+        #expect(!U.Vision.auto.usesPicture && U.Vision.marks.usesPicture)
+        #expect(!U.Vision.offered.contains(.pixels))
     }
 
-    @Test func quotedValues() {
+    @Test("Values a goal quotes, names without quotes, and paraphrases in other languages; fields are keyed by role and label")
+    func valuesAGoalQuotes() {
         let goal = #"Sign in with the work email "maya@northwind.test" and the access code “482915”, then open bob@acme.io's page"#
         #expect(U.literals(in: goal) == ["maya@northwind.test", "482915", "bob@acme.io"])
         #expect(U.literals(in: "Open the settings and save").isEmpty)
-    }
-
-    @Test func namedValuesWithoutQuotes() {
         // jev-ultrafast's own three goals: the places and the date are typed
         // as the goal says them; things to click or choose are not values.
         #expect(U.literals(in: "Find one-way flights from Zurich to London on January 20, 2027, for one adult in economy. Stop when matching flight options are visible. Do not select or book a flight.")
@@ -56,18 +61,6 @@ struct JevStrategyTests {
         #expect(U.literals(in: "Book a table at Chez Panisse in San Francisco for 2026-12-01.") == ["Chez Panisse", "San Francisco", "2026-12-01"])
         // A month is a date, never a place; lowercase words end a name.
         #expect(U.literals(in: "Show what is on in March and switch to the German-language version.").isEmpty)
-    }
-
-    @Test func aFieldIsRememberedByRoleAndLabel() {
-        #expect(U.fieldKey(["role": "combobox", "label": "Where to? "]) == U.fieldKey(["role": "combobox", "label": "where to?"]))
-        #expect(U.fieldKey(["role": "combobox", "label": "Where to?"]) != U.fieldKey(["role": "combobox", "label": "Where from?"]))
-        #expect(U.fieldKey(["role": "textbox", "label": "Name"]) != U.fieldKey(["role": "searchbox", "label": "Name"]))
-        // "Search" in another document or form is another field.
-        #expect(U.fieldKey(["role": "searchbox", "label": "Search", "scope": "1.5|q"]) != U.fieldKey(["role": "searchbox", "label": "Search", "scope": "9.1|q"]))
-        #expect(U.fieldKey(["role": "searchbox", "label": "Search", "scope": "1.5|q"]) == U.fieldKey(["role": "searchbox", "label": "search ", "scope": "1.5|q"]))
-    }
-
-    @Test func paraphrasedValues() {
         // The same flight said other ways: lowercase, airport codes, German, French.
         #expect(U.literals(in: "find one-way flights from zurich to london on january 20, 2027 for one adult in economy.")
                 == ["zurich", "london", "january 20, 2027"])
@@ -79,9 +72,14 @@ struct JevStrategyTests {
         #expect(U.literals(in: "Change the date to 20/01/2027 and the name to 'Ada'") == ["Ada", "20/01/2027"])
         // A phrase is not a place: articles start no value.
         #expect(U.literals(in: "Starting from the article that is open, go to the next one.").isEmpty)
-    }
 
-    @Test func goalTermsForOffscreenLinks() {
+        // A field is remembered by role and label; goal terms find off-screen links.
+        #expect(U.fieldKey(["role": "combobox", "label": "Where to? "]) == U.fieldKey(["role": "combobox", "label": "where to?"]))
+        #expect(U.fieldKey(["role": "combobox", "label": "Where to?"]) != U.fieldKey(["role": "combobox", "label": "Where from?"]))
+        #expect(U.fieldKey(["role": "textbox", "label": "Name"]) != U.fieldKey(["role": "searchbox", "label": "Name"]))
+        // "Search" in another document or form is another field.
+        #expect(U.fieldKey(["role": "searchbox", "label": "Search", "scope": "1.5|q"]) != U.fieldKey(["role": "searchbox", "label": "Search", "scope": "9.1|q"]))
+        #expect(U.fieldKey(["role": "searchbox", "label": "Search", "scope": "1.5|q"]) == U.fieldKey(["role": "searchbox", "label": "search ", "scope": "1.5|q"]))
         let terms = U.goalTerms("Open the MDN reference page for the JavaScript Array.prototype.flatMap() method.")
         let words = terms["words"] as? [String] ?? []
         #expect(words.contains("array") && words.contains("flatmap") && !words.contains("the") && !words.contains("open") && !words.contains("page"))
@@ -124,7 +122,8 @@ struct JevStrategyTests {
         #expect(U.documentStart(#"[1763251200123.5,"https://a.test/",0]"#) == "1763251200123.5")
     }
 
-    @Test func humanChecksAreNamed() {
+    @Test("A human check is named, and is the title, a control or a short page, not a word in a long one")
+    func aHumanCheckIsTheTitleAControlOrAShortPageNotAWordInALongOne() {
         #expect(U.humanCheck("I am human") != nil)
         #expect(U.humanCheck("I'm not a robot") != nil)
         #expect(U.humanCheck("Press & Hold to confirm you are a human") != nil)
@@ -134,9 +133,22 @@ struct JevStrategyTests {
         #expect(U.humanCheck("Continue shopping") == nil)
         #expect(U.humanCheck("reCAPTCHA documentation") == nil)
         #expect(U.humanCheck("Human resources") == nil)
+        // Jev's text is the visible screen only; `screens` is how tall the whole page is.
+        func obs(_ title: String, _ text: String, _ actions: [[String: Any]] = [], screens: Double = 1) -> U.Observation {
+            U.Observation(raw: ["title": title, "text": text, "actions": actions, "h": 880, "scroll": ["y": 0, "height": 880 * screens]])
+        }
+        let screen = "Account help\nWe noticed unusual activity? Press and hold the power button."
+        // A long page's screen of words is not a check (a help page about "unusual activity", "press and hold").
+        #expect(U.humanCheck(on: obs("Account help", screen, screens: 6)) == nil)
+        #expect(U.humanCheck(on: obs("Account help", screen)) != nil) // the same words as the whole page: they are the page
+        #expect(U.humanCheck(on: obs("Just a moment...", "Checking the site connection.", screens: 6)) != nil)
+        #expect(U.humanCheck(on: obs("shop.example", "Please verify you are human.")) != nil)
+        #expect(U.humanCheck(on: obs("shop.example", "Deals", [click(3, "checkbox", "I'm not a robot")], screens: 6)) != nil)
+        #expect(U.humanCheck(on: obs("shop.example", "Deals", [click(3, "link", "What is a CAPTCHA?")], screens: 6)) == nil)
     }
 
-    @Test func textModelsFastFirstHaikuLast() {
+    @Test("Text and read models: order, the cheap reader, refused readers scoped to their gateway; readers fall back once and never wait out two timeouts")
+    func readerModelsAndRefusals() async throws {
         var keys = Intelligence.Keys()
         #expect(U.textModels(keys) == [U.fastTextModel, "haiku"])
         keys.textModel = "haiku"
@@ -146,10 +158,7 @@ struct JevStrategyTests {
         keys.textModel = ""
         keys.lane = .claude
         #expect(U.textModels(keys) == ["haiku"])
-    }
-
-    @Test func pageReadsGoToTheCheapReaderUnlessATextModelIsNamed() {
-        var keys = Intelligence.Keys()
+        keys = Intelligence.Keys()
         #expect(keys.textModel.isEmpty) // a fresh install names none
         #expect(U.readModels(keys, cheap: true) == [U.readModel, "haiku"])
         // jev_extract and Jev's answer read keep the chosen model ("" = Router's choice).
@@ -171,24 +180,17 @@ struct JevStrategyTests {
         #expect(U.textModelNote(.key, chosen: "sonnet").contains(U.readModel))
         #expect(U.textModelNote(.claude, chosen: "sonnet").hasSuffix("reads pages with sonnet."))
         #expect(!U.textModelNote(.claude, chosen: "sonnet").contains(U.readModel))
-    }
-
-    @Test func aReaderTheGatewayRefusedIsSkippedButSomeoneIsAlwaysAsked() {
         #expect(U.unrefused(["luna", "haiku"], refused: ["luna"]) == ["haiku"])
         #expect(U.unrefused(["luna", "haiku"], refused: ["haiku"]) == ["luna", "haiku"])
         #expect(U.unrefused(["luna", "haiku"], refused: ["luna", "haiku"]) == ["haiku"])
         #expect(U.unrefused([""], refused: []) == [""])
-    }
-
-    @MainActor @Test func aRefusedReaderIsRefusedOnlyWhereItWasRefused() {
         var one = Intelligence.Keys(); one.routerURL = "https://gw-one.test.invalid"
         var two = Intelligence.Keys(); two.routerURL = "https://gw-two.test.invalid"
         U.refuse("luna-scope-test", at: one)
         #expect(U.refused(at: one).contains("luna-scope-test"))
         #expect(!U.refused(at: two).contains("luna-scope-test"))
-    }
 
-    @Test func readersFallBackOnceAndNeverWaitOutTwoTimeouts() async throws {
+
         func reply(_ json: [String: Any]) -> Router.Reply { Router.Reply(json: json, text: "", latencyMs: 0, model: "") }
         var asked: [(String, TimeInterval)] = []
         // A cut-off answer (no JSON) goes to the next reader at once.
@@ -228,7 +230,8 @@ struct JevStrategyTests {
         #expect(U.readTokens >= 4000)
     }
 
-    @MainActor @Test func instructionsSendReadsToBrowserReadAndActionsToJev() {
+    @Test("Instructions send reads to browser_read and actions to Jev; the jev_run description says when not to call it")
+    func instructionsAndJevRunDescription() {
         let text = Tools.instructions(jev: true)
         #expect(!text.contains("ANY task"))
         #expect(text.contains("browser_read") && text.contains("To act on a page"))
@@ -238,30 +241,23 @@ struct JevStrategyTests {
         #expect(text.contains("Never reload a read page unless the task asks.") && text.contains("never list, check or close tabs unless the task asks"))
         #expect(!Tools.instructions(jev: false).contains("First action"))
         let run = U.catalogue.first { $0["name"] as? String == "jev_run" }
-        let properties = (run?["inputSchema"] as? [String: Any])?["properties"] as? [String: Any]
-        // Omitted, a run has its full 180 s; a caller asks for less.
-        #expect(properties?["seconds"] != nil && U.runSeconds == 180)
-    }
-
-    @Test func jevRunsDescriptionSendsReadsAndLinksElsewhere() {
-        // phi shows a planner only tool descriptions: this one has to say when not to call Jev.
-        let run = U.catalogue.first { $0["name"] as? String == "jev_run" }
-        let text = run?["description"] as? String ?? ""
-        #expect(text.contains("Not to read, search or collect") && text.contains("browser_read") && text.contains("browser_snapshot"))
-        #expect(text.contains("seconds") && text.contains("maxSteps"))
-        // The knobs stay accepted, listed bare.
         let properties = (run?["inputSchema"] as? [String: Any])?["properties"] as? [String: Any] ?? [:]
+        // Omitted, a run has its full 180 s; a caller asks for less.
+        #expect(properties["seconds"] != nil && U.runSeconds == 180)
+        // phi shows a planner only tool descriptions: this one has to say when not to call Jev.
+        let description = run?["description"] as? String ?? ""
+        #expect(description.contains("Not to read, search or collect") && description.contains("browser_read") && description.contains("browser_snapshot"))
+        #expect(description.contains("seconds") && description.contains("maxSteps"))
+        // The knobs stay accepted, listed bare.
         for knob in ["strategy", "vision", "model", "json", "elements"] { #expect(properties[knob] != nil, "\(knob)") }
     }
 
-    @Test func aRunStoppedOnItsTimeKeepsItsSessionOthersDoNot() {
+    @Test("A run keeps its session only on its time and its goal and address; progress is typed, sent, shown, ticked or another address")
+    func sessionsAndProgress() {
         #expect(U.keepsSession(finished: false, actions: 3, cap: 60))   // time ran out: same goal carries on
         #expect(!U.keepsSession(finished: true, actions: 3, cap: 60))   // DONE / BLOCKED
         #expect(!U.keepsSession(finished: false, actions: 60, cap: 60)) // the action cap
         #expect(U.humanCheckGrace <= 5 && U.idleDecisions >= 5)
-    }
-
-    @Test func progressIsSomethingTypedSentShownOrAnotherAddress() {
         #expect(U.progressed(kind: "fill", sent: false, moved: false, nothingNew: true))
         #expect(U.progressed(kind: "select", sent: false, moved: false, nothingNew: true))
         #expect(U.progressed(kind: "click", sent: true, moved: false, nothingNew: true))
@@ -269,9 +265,6 @@ struct JevStrategyTests {
         #expect(U.progressed(kind: "scroll", sent: false, moved: false, nothingNew: false))
         #expect(!U.progressed(kind: "click", sent: false, moved: false, nothingNew: true))
         #expect(!U.progressed(kind: "wait", sent: false, moved: false, nothingNew: true))
-    }
-
-    @Test func tickingABoxOrAFreshControlIsProgress() {
         let box: [String: Any] = ["node": 4, "kind": "click", "role": "checkbox", "label": "Wi-Fi", "checked": "false"]
         var ticked = box; ticked["checked"] = "true"
         #expect(U.toggled(box, ticked))
@@ -283,24 +276,8 @@ struct JevStrategyTests {
         #expect(U.progressed(kind: "click", sent: false, moved: false, nothingNew: true, toggled: true))
         #expect(U.progressed(kind: "click", sent: false, moved: false, nothingNew: true, unused: true))
         #expect(!U.progressed(kind: "click", sent: false, moved: false, nothingNew: true, toggled: false, unused: false))
-    }
 
-    @Test func aHumanCheckIsTheTitleAControlOrAShortPageNotAWordInALongOne() {
-        // Jev's text is the visible screen only; `screens` is how tall the whole page is.
-        func obs(_ title: String, _ text: String, _ actions: [[String: Any]] = [], screens: Double = 1) -> U.Observation {
-            U.Observation(raw: ["title": title, "text": text, "actions": actions, "h": 880, "scroll": ["y": 0, "height": 880 * screens]])
-        }
-        let screen = "Account help\nWe noticed unusual activity? Press and hold the power button."
-        // A long page's screen of words is not a check (a help page about "unusual activity", "press and hold").
-        #expect(U.humanCheck(on: obs("Account help", screen, screens: 6)) == nil)
-        #expect(U.humanCheck(on: obs("Account help", screen)) != nil) // the same words as the whole page: they are the page
-        #expect(U.humanCheck(on: obs("Just a moment...", "Checking the site connection.", screens: 6)) != nil)
-        #expect(U.humanCheck(on: obs("shop.example", "Please verify you are human.")) != nil)
-        #expect(U.humanCheck(on: obs("shop.example", "Deals", [click(3, "checkbox", "I'm not a robot")], screens: 6)) != nil)
-        #expect(U.humanCheck(on: obs("shop.example", "Deals", [click(3, "link", "What is a CAPTCHA?")], screens: 6)) == nil)
-    }
-
-    @Test func aKeptRunCarriesOnOnlyForItsGoalAndAddress() {
+        // A kept run carries on only for its goal and address.
         let run = (goal: "find X", url: Optional("https://a.example/"), finished: false)
         #expect(U.carriesOn(goal: "find X", url: nil, run: run))
         #expect(U.carriesOn(goal: "find X", url: "https://a.example/", run: run))
@@ -309,37 +286,39 @@ struct JevStrategyTests {
         #expect(!U.carriesOn(goal: "find X", url: nil, run: (run.goal, run.url, true)))
     }
 
-    @Test func shippedSubmitsAndVerifyIsOptIn() {
-        #expect(!U.Strategy.shipped.verify && !U.Strategy.parse("turbo")!.verify && U.Strategy.parse("verify")!.verify)
-        #expect(U.Strategy.shipped.submit && U.Strategy.shipped.name.hasSuffix("watch,near,reach,calm,deep,submit"))
-    }
-
-    @Test func visionParses() {
-        #expect(U.Vision.parse("auto") == .auto)
-        #expect(U.Vision.parse("hybrid") == .auto)
-        #expect(U.Vision.parse("text") == .off)
-        #expect(U.Vision.parse("pixel") == .pixels)
-        #expect(!U.Vision.auto.usesPicture && U.Vision.marks.usesPicture)
-        #expect(!U.Vision.offered.contains(.pixels))
-    }
-}
-
-@MainActor
-@Suite("The hybrid's picture rule")
-struct JevHybridTests {
     private func obs(_ actions: [[String: Any]]) -> U.Observation { U.Observation(raw: ["actions": actions]) }
 
-    @Test func labelledPageStaysText() {
+    private typealias E = NetLog.Entry
+
+    private func clicked(_ n: Int, _ label: String, kind: String = "click") -> U.Step {
+        U.Step(number: n, operation: kind == "wait" ? "WAIT" : "CLICK", kind: kind, label: label, text: nil, confidence: 1,
+               probability: 1, latencyMs: 0, textLatencyMs: 0, pageChanged: true, url: "")
+    }
+
+    private func typed(_ value: String) -> U.Step {
+        U.Step(number: 1, operation: "TYPE_TEXT", kind: "fill", label: "Where from?", text: value, confidence: 1,
+               probability: 1, latencyMs: 0, textLatencyMs: 0, pageChanged: true, url: "")
+    }
+
+    private func days(_ month: String, _ count: Int, from node: Int) -> [[String: Any]] {
+        (1...count).map { click(node + $0, "button", "Wednesday, \(month) \($0), 2027, 86 US dollars") }
+    }
+
+    // 1000×500 picture of a 1000×500 page.
+    private let shot = U.Shot(data: Data(), width: 1000, height: 500, scale: 1, reference: "r", ms: 0)
+
+    private let fills: [String: [String: Any]] = [
+        "1": ["id": "e1", "node": 1, "kind": "fill", "label": "Work email", "value": ""],
+        "2": ["id": "e2", "node": 2, "kind": "fill", "label": "Access code", "value": ""],
+        "3": ["id": "e3", "node": 3, "kind": "fill", "label": "Name", "value": "Apollo"],
+    ]
+
+    @Test("The hybrid's picture rule: a labelled page stays text, a nameless control gets a picture, image links and repeats wait for the choice")
+    func pictureRule() {
         let page = obs([click(1, "button", "Sign in"), click(2, "link", "Settings"), click(3, "link", "Files")])
         #expect(!U.needsPicture(page, after: nil))
-    }
-
-    @Test func namelessControlGetsPicture() {
         #expect(U.needsPicture(obs([click(1, "button", "Save"), click(2, "button", "button")]), after: nil))
         #expect(U.needsPicture(obs([click(1, "button", "")]), after: nil))
-    }
-
-    @Test func imageLinksAndRepeatsWaitForTheChoice() {
         // Wikipedia: imageless links and "edit" × 20 sent a picture with 26 of 30 game runs.
         let article = obs([click(1, "link", "Milk"), click(2, "link", "link"), click(3, "link", "link"), click(4, "link", ""),
                            click(5, "link", "edit"), click(6, "link", "edit"), click(7, "link", "edit")])
@@ -357,24 +336,23 @@ struct JevHybridTests {
         #expect(!U.needsPicture(invoices, after: nil))
         #expect(U.sharesName(invoices, choice: "e1") && !U.sharesName(invoices, choice: "e3"))
         #expect(!U.sharesName(invoices, choice: "e9"))
-    }
 
-    @Test func aMoveThatChangedNothingGetsPicture() {
-        let page = obs([click(1, "button", "Sign in")])
+        // A move that changed nothing gets a picture.
+        let signIn = obs([click(1, "button", "Sign in")])
         var step = U.Step(number: 1, operation: "CLICK", kind: "click", label: "Sign in", text: nil, confidence: 1,
                           probability: 1, latencyMs: 0, textLatencyMs: 0, pageChanged: false, url: "")
-        #expect(U.needsPicture(page, after: step))
+        #expect(U.needsPicture(signIn, after: step))
         step.pageChanged = true
-        #expect(!U.needsPicture(page, after: step))
+        #expect(!U.needsPicture(signIn, after: step))
         // Its answer still out (Flights' Reload) is not "changed nothing".
         step.pageChanged = false
         step.inFlight = true
-        #expect(!U.needsPicture(page, after: step))
+        #expect(!U.needsPicture(signIn, after: step))
         // Nor is a form that went in: the page took it, it may just not say so.
         step.inFlight = false
         step.sent = true
         step.formSent = true
-        #expect(!U.needsPicture(page, after: step))
+        #expect(!U.needsPicture(signIn, after: step))
         // A search or a retry that sent is not a commit: never "quiet", the guard stays off.
         #expect(!step.quietSend)
         step.commit = true
@@ -390,14 +368,9 @@ struct JevHybridTests {
         step.nothingNew = true
         #expect(step.quietSend)
     }
-}
 
-@MainActor
-@Suite("Jev's claims and waits")
-struct JevClaimTests {
-    private typealias E = NetLog.Entry
-
-    @Test func floors() {
+    @Test("Claim floors, what a wait waits on, what is bookkeeping; loops, places, retries, snapshot hints and the model's confidence")
+    func claimFloorsWaitsAndLoops() throws {
         #expect(U.floor("BLOCKED") == 0.8 && U.floor("DONE") == U.claimFloor)
         // r4: every DONE at 80% or more passed; Amazon's false DONE was 67%.
         #expect(U.claimFloor == 0.8 && 0.67 < U.floor("DONE"))
@@ -405,9 +378,6 @@ struct JevClaimTests {
         #expect(U.waitFloor >= 0.24 && U.waitLinger >= 0.4)
         // far-link's BLOCKED at 76% on the page it was sent to (r3) is doubted now.
         #expect(0.76 < U.floor("BLOCKED"))
-    }
-
-    @Test func waitsOnlyOnWhatIsLive() {
         let now = Date()
         var open = E(id: 1, method: "POST", url: "https://www.google.com/_/FlightsFrontendUi/data/batchexecute", kind: "xhr")
         open.at = now.addingTimeInterval(-0.5)
@@ -424,9 +394,6 @@ struct JevClaimTests {
         #expect(!NetLog.quiet([streaming], now: now))
         streaming.answeredAt = now.addingTimeInterval(-0.2)
         #expect(NetLog.quiet([streaming], now: now) && NetLog.quiet([], now: now))
-    }
-
-    @Test func bookkeepingIsNotAnAnswer() {
         #expect(NetLog.noise(E(id: 1, method: "POST", url: "https://www.google.com/log?format=json&hasfast=true", kind: "xhr")))
         #expect(NetLog.noise(E(id: 2, method: "POST", url: "https://www.google-analytics.com/g/collect?v=2", kind: "fetch")))
         #expect(NetLog.noise(E(id: 3, method: "POST", url: "https://x.test/anything", kind: "beacon")))
@@ -438,14 +405,7 @@ struct JevClaimTests {
         #expect(!NetLog.noise(E(id: 8, method: "POST", url: "https://shop.test/track", kind: "fetch")))
         #expect(NetLog.noise(E(id: 9, method: "POST", url: "https://o1.ingest.sentry.io/api/1/envelope/", kind: "fetch")))
         #expect(NetLog.noise(E(id: 10, method: "GET", url: "https://www.google.com/gen_204?atyp=i", kind: "xhr")))
-    }
 
-    private func clicked(_ n: Int, _ label: String, kind: String = "click") -> U.Step {
-        U.Step(number: n, operation: kind == "wait" ? "WAIT" : "CLICK", kind: kind, label: label, text: nil, confidence: 1,
-               probability: 1, latencyMs: 0, textLatencyMs: 0, pageChanged: true, url: "")
-    }
-
-    @Test func aControlUsedAgainOnAnUnchangedPageIsALoop() {
         let oops: Set<String> = ["Oops, something went wrong.", "Reload"]
         // Flights' Reload twice, a WAIT between, the page reading the same each time.
         let history = [clicked(1, "Search"), clicked(2, "Reload"), clicked(3, "Wait", kind: "wait"), clicked(4, "Reload")]
@@ -457,34 +417,27 @@ struct JevClaimTests {
         let swatches = [clicked(1, "button"), clicked(2, "button")]
         #expect(U.repeats("click", "button", in: swatches, lines: [1: ["Click Teal"], 2: ["Click Red"]], now: ["Click Plum"]) == 0)
         #expect(U.repeats("click", "Other", in: history, lines: lines, now: oops) == 0)
-    }
-
-    @Test func aSearchsResultsAreAnotherPlace() {
         #expect(U.place("https://www.google.com/travel/flights?tfs=A") == U.place("https://www.google.com/travel/flights?tfs=B"))
         #expect(U.place("https://www.google.com/travel/flights?tfs=A") != U.place("https://www.google.com/travel/flights/search?tfs=A"))
-    }
-
-    @Test func aRetrySaysWhatIsOnOffer() {
         let offered = U.offeredOps(targets: ["CLICK": ["10": [:], "2": [:]], "SELECT": ["7:2": [:], "7:1": [:]]], controls: ["WAIT": [:], "SCROLL_DOWN": [:]])
         #expect(offered == "CLICK: 2, 10 · SELECT: 7:1, 7:2 · SCROLL_DOWN · WAIT · DONE · BLOCKED")
-    }
-
-    @Test func snapshotSaysWhatItCantTellApart() {
-        let swatches = (1...9).map { "  - button [ref=e\($0)]" }.joined(separator: "\n")
-        #expect(Tools.snapshotHints(swatches).contains("9 controls have no name"))
+        let nameless = (1...9).map { "  - button [ref=e\($0)]" }.joined(separator: "\n")
+        #expect(Tools.snapshotHints(nameless).contains("9 controls have no name"))
         #expect(Tools.snapshotHints("- button \"Approve\" [ref=e1]\n- button \"Reject\" [ref=e2]").isEmpty)
         #expect(Tools.snapshotHints("- checkbox \"I am human\" [ref=e3]").contains("browser_handoff"))
         // body text about CAPTCHAs is no human check; a challenge frame is
         #expect(Tools.snapshotHints("- heading \"CAPTCHA\" [level=1]\n- text: A CAPTCHA asks are you a human or a robot").isEmpty)
         #expect(Tools.snapshotHints("- iframe \"reCAPTCHA\" [frame=f2]").contains("browser_handoff"))
+        let targets: [String: [String: [String: Any]]] = ["CLICK": ["7": ["id": "e7"]]]
+        let sure = try U.llmDecision(["operation": "CLICK", "target": 7, "confidence": 0.42], targets: targets, controls: [:], latencyMs: 1)
+        #expect(sure.choice == "e7" && sure.probability == 0.42)
+        #expect(try U.llmDecision(["operation": "DONE"], targets: targets, controls: [:], latencyMs: 1).probability == 1)
+        #expect(try U.llmDecision(["operation": "DONE", "confidence": "85"], targets: targets, controls: [:], latencyMs: 1).probability == 0.85)
+        #expect(throws: Tools.Failure.self) { try U.llmDecision([:], targets: targets, controls: [:], latencyMs: 1) }
     }
 
-    private func typed(_ value: String) -> U.Step {
-        U.Step(number: 1, operation: "TYPE_TEXT", kind: "fill", label: "Where from?", text: value, confidence: 1,
-               probability: 1, latencyMs: 0, textLatencyMs: 0, pageChanged: true, url: "")
-    }
-
-    @Test func typedCodesMustShow() {
+    @Test("Typed codes must show; a date picker's other months are elided, and a box lands on the control it covers most")
+    func typedCodesCalendarMonthsAndBoxLanding() {
         let goal = "One-way flights ZRH → LHR on 2027-01-20, 1 adult, economy."
         let history = [typed("ZRH"), typed("LHR")]
         // r3's results address carries both airports, base64'd.
@@ -497,33 +450,12 @@ struct JevClaimTests {
         // Codes the goal names but nothing typed, or typed words that aren't codes: not checked.
         #expect(U.unshownTyped([], goal: goal, obs: city).isEmpty)
         #expect(U.unshownTyped([typed("Zurich")], goal: "Flights from Zurich to London", obs: city).isEmpty)
-    }
 
-    @Test func llmAnswersSayHowSure() throws {
-        let targets: [String: [String: [String: Any]]] = ["CLICK": ["7": ["id": "e7"]]]
-        let sure = try U.llmDecision(["operation": "CLICK", "target": 7, "confidence": 0.42], targets: targets, controls: [:], latencyMs: 1)
-        #expect(sure.choice == "e7" && sure.probability == 0.42)
-        #expect(try U.llmDecision(["operation": "DONE"], targets: targets, controls: [:], latencyMs: 1).probability == 1)
-        #expect(try U.llmDecision(["operation": "DONE", "confidence": "85"], targets: targets, controls: [:], latencyMs: 1).probability == 0.85)
-        #expect(throws: Tools.Failure.self) { try U.llmDecision([:], targets: targets, controls: [:], latencyMs: 1) }
-    }
-}
-
-@Suite("A date picker's other months")
-struct JevCalendarTests {
-    private func days(_ month: String, _ count: Int, from node: Int) -> [[String: Any]] {
-        (1...count).map { click(node + $0, "button", "Wednesday, \(month) \($0), 2027, 86 US dollars") }
-    }
-
-    @Test func goalMonths() {
         #expect(U.calendarMonths("Find one-way flights from Zurich to London on January 20, 2027.") == [1])
         #expect(U.calendarMonths("One-way flights ZRH → LHR on 2027-01-20, 1 adult.") == [1])
         #expect(U.calendarMonths("Flüge von Zürich nach London am 20. Januar 2027.") == [1])
         #expect(U.calendarMonths("Change the date to 20/03/2027") == [3])
         #expect(U.calendarMonths("Open Settings and save").isEmpty)
-    }
-
-    @Test func onlyTheGoalsMonthIsRead() {
         let grid = [click(1, "button", "Next")] + days("December", 31, from: 100) + days("January", 31, from: 200)
         let shown = U.elideCalendar(U.Observation(raw: ["actions": grid]), months: [1])
         #expect(shown.actions.count == 32)
@@ -532,15 +464,6 @@ struct JevCalendarTests {
         #expect(U.elideCalendar(U.Observation(raw: ["actions": grid]), months: []).actions.count == grid.count)
         let few = days("December", 5, from: 100)
         #expect(U.elideCalendar(U.Observation(raw: ["actions": few]), months: [1]).actions.count == 5)
-    }
-}
-
-@Suite("Where a box lands")
-struct JevBoxTests {
-    // 1000×500 picture of a 1000×500 page.
-    private let shot = U.Shot(data: Data(), width: 1000, height: 500, scale: 1, reference: "r", ms: 0)
-
-    @Test func overlapBeatsCentre() {
         // Two 32-px icons side by side and a box a little left of the right
         // one, the way the bench saw Jev draw it: it covers the right icon
         // more than the left, so the right one is the click.
@@ -550,24 +473,13 @@ struct JevBoxTests {
         ]
         let box = Jev.Box(top: 0.2, bottom: 0.264, left: 0.630, right: 0.666, confidence: 0.9)
         #expect(U.land(box, on: candidates, shot: shot) == "2")
+        let lone: [String: [String: Any]] = ["1": click(1, "button", "Save", x: 10, y: 10)]
+        let stray = Jev.Box(top: 0.8, bottom: 0.9, left: 0.8, right: 0.9, confidence: 0.9)
+        #expect(U.land(stray, on: lone, shot: shot) == nil)
     }
 
-    @Test func farFromEverythingIsAMiss() {
-        let candidates: [String: [String: Any]] = ["1": click(1, "button", "Save", x: 10, y: 10)]
-        let box = Jev.Box(top: 0.8, bottom: 0.9, left: 0.8, right: 0.9, confidence: 0.9)
-        #expect(U.land(box, on: candidates, shot: shot) == nil)
-    }
-}
-
-@Suite("Burst fills")
-struct JevBurstTests {
-    private let fills: [String: [String: Any]] = [
-        "1": ["id": "e1", "node": 1, "kind": "fill", "label": "Work email", "value": ""],
-        "2": ["id": "e2", "node": 2, "kind": "fill", "label": "Access code", "value": ""],
-        "3": ["id": "e3", "node": 3, "kind": "fill", "label": "Name", "value": "Apollo"],
-    ]
-
-    @Test func fillsTheOthersSurely() {
+    @Test("Burst fills: the others surely, never into a field that suggests")
+    func burstFills() {
         let found = [
             U.Assignment(literal: "maya@northwind.test", target: "1", probability: 0.99),
             U.Assignment(literal: "482915", target: "2", probability: 0.95),
@@ -578,9 +490,6 @@ struct JevBurstTests {
         #expect(out.count == 1)
         #expect(out.first?.text == "482915")
         #expect((out.first?.action["id"] as? String) == "e2")
-    }
-
-    @Test func neverIntoAFieldThatSuggests() {
         // "Where to?" answers typing with a list to pick from: that is the next read's.
         var fills = self.fills
         fills["2"]?["role"] = "combobox"
@@ -588,9 +497,10 @@ struct JevBurstTests {
         #expect(U.suggests(["role": "searchbox"]) && !U.suggests(["role": "textbox"]))
     }
 
-    // A question's DONE stands on its answer found on the page; anything that
-    // commits or goes somewhere keeps the strict DONE.
-    @Test func questionsAreToldFromTasks() {
+    @Test("Questions are told from tasks, and answers are cited from the page")
+    func questionsAndCitations() {
+        // questions are told from tasks
+        // A question's DONE stands on its answer found on the page; anything that
         for goal in ["What is the title of the top story right now?",
                      "Open the httpx repository and tell me which license it uses.",
                      "Search for Gödel's incompleteness theorems, open that article, and tell me the year they were published.",
@@ -607,9 +517,6 @@ struct JevBurstTests {
                      "Sign in with the work email \"maya@northwind.test\"."] {
             #expect(!U.asksAnswer(goal), "\(goal)")
         }
-    }
-
-    @Test func answersAreCitedFromThePage() {
         let page = "Gödel's incompleteness theorems\nThey were published by Kurt Gödel in 1931, and  are important.\nhttpx 0.28.1 · Released: Dec 6, 2024 · 12,345 downloads"
         #expect(U.cite("1931", in: page)?.contains("published by Kurt Gödel in 1931") == true)
         #expect(U.cite("published by kurt godel in 1931, and are important.", in: page) != nil)  // case, accents, spacing aside

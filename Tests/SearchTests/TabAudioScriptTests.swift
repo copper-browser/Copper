@@ -90,7 +90,8 @@ private func player(pieces: [String]) -> JSContext {
     """)
 }
 
-@Test func piecesAreScheduledBackToBackALittleAheadOfTheClock() {
+@Test func thePlayerSchedulesALittleAheadAndNeverQueuesTooFar() {
+    // Pieces are scheduled back to back a little ahead of the clock.
     let js = player(pieces: [piece(1, frames: 800), piece(2, frames: 800)])
     js.evaluateScript("var p = play(context, destination, pull, function (r) { endedWith = r; }, decode);")
     #expect(value(js, "scheduled.length") == "2")
@@ -101,18 +102,18 @@ private func player(pieces: [String]) -> JSContext {
     #expect(value(js, "scheduled[0].buffer.sampleRate") == "16000")
     // Each ask says what the page has.
     #expect(value(js, "asks.join(',')") == "0,1,2")
-}
 
-@Test func soundTooFarAheadIsDroppedNeverQueued() {
-    // Six pieces of 62.5 ms arriving at once, the clock standing still.
-    let js = player(pieces: (1...6).map { piece($0, frames: 1_000) })
-    js.evaluateScript("var p = play(context, destination, pull, function () {}, decode);")
-    #expect(value(js, "scheduled.length") == "4")
-    #expect(value(js, "p.state.dropped") == "2000")
-    #expect(double(js, "scheduled[3].at") <= 1 + PCMPlayerScript.most)
-}
+    // Sound too far ahead is dropped never queued.
+    do {
+        // Six pieces of 62.5 ms arriving at once, the clock standing still.
+        let js = player(pieces: (1...6).map { piece($0, frames: 1_000) })
+        js.evaluateScript("var p = play(context, destination, pull, function () {}, decode);")
+        #expect(value(js, "scheduled.length") == "4")
+        #expect(value(js, "p.state.dropped") == "2000")
+        #expect(double(js, "scheduled[3].at") <= 1 + PCMPlayerScript.most)
+    }
 
-@Test func aGapStartsTheLeadAgainAndASuspendedContextPlaysNothing() {
+    // A gap starts the lead again and a suspended context plays nothing.
     // The clock runs on past what was scheduled before the next piece
     // comes: it starts a lead ahead of where the clock is now.
     let fresh = player(pieces: [piece(1, frames: 800), piece(2, frames: 800)])
@@ -131,25 +132,27 @@ private func player(pieces: [String]) -> JSContext {
     #expect(value(asleep, "p.state.seq") == "2")
 }
 
-@Test func theSourceEndingIsSaidOnce() {
+@Test func thePlayerSaysTheEndOnceAndSkipsNonsense() {
+    // The source ending is said once.
     let js = player(pieces: [piece(1, frames: 800), "{ ended: true, reason: 'the Mac went to sleep' }"])
     js.evaluateScript("var p = play(context, destination, pull, function (r) { endedWith = r; }, decode);")
     #expect(value(js, "endedWith") == "the Mac went to sleep")
     #expect(value(js, "p.state.live") == "false")
     #expect(value(js, "scheduled.length") == "1")
-}
 
-@Test func nonsensePiecesAreSkipped() {
-    let js = player(pieces: [
-        "{ seq: 1, frames: 10, rate: 16000, channels: 9, data: 'AAAA' }",
-        "{ seq: 2, frames: 10, rate: 1, channels: 1, data: 'AAAA' }",
-        "{ seq: 3, frames: 400, rate: 16000, channels: 1, data: 'AAAA' }", // shorter than it says
-        "{ seq: 0 }",
-        piece(4, frames: 800),
-    ])
-    js.evaluateScript("var p = play(context, destination, pull, function () {}, decode);")
-    #expect(value(js, "scheduled.length") == "1")
-    #expect(value(js, "p.state.seq") == "4")
+    // Nonsense pieces are skipped.
+    do {
+        let js = player(pieces: [
+            "{ seq: 1, frames: 10, rate: 16000, channels: 9, data: 'AAAA' }",
+            "{ seq: 2, frames: 10, rate: 1, channels: 1, data: 'AAAA' }",
+            "{ seq: 3, frames: 400, rate: 16000, channels: 1, data: 'AAAA' }", // shorter than it says
+            "{ seq: 0 }",
+            piece(4, frames: 800),
+        ])
+        js.evaluateScript("var p = play(context, destination, pull, function () {}, decode);")
+        #expect(value(js, "scheduled.length") == "1")
+        #expect(value(js, "p.state.seq") == "4")
+    }
 }
 
 // MARK: - a shared tab's sound
@@ -197,7 +200,8 @@ private func share(sound pieces: [String] = [], withSound: Bool = true, choice: 
     return js
 }
 
-@Test func aTabSharedWithSoundCarriesAnAudioTrack() {
+@Test func aTabSharedWithSoundCarriesAnAudioTrackAndOnlyThenKeepsAContext() {
+    // A tab shared with sound carries an audio track.
     let js = share(sound: [piece(1, frames: 800, rate: 48_000)])
     #expect(value(js, "failed") == "null")
     #expect(value(js, "got.getAudioTracks().length") == "1")
@@ -214,9 +218,27 @@ private func share(sound pieces: [String] = [], withSound: Bool = true, choice: 
     // The sound is asked for, and played.
     #expect(value(js, "asked.filter(function (m) { return m.op === 'audio'; }).length >= 1") == "true")
     #expect(value(js, "scheduled.length") == "1")
+
+    // A tab without sound or another answer closes the context.
+    let quiet = share(withSound: false)
+    #expect(value(quiet, "got.getAudioTracks().length") == "0")
+    #expect(value(quiet, "contexts[0].state") == "closed")
+    for answer in ["native", "cancel"] {
+        let js = share(choice: answer)
+        #expect(value(js, "contexts.length") == "1")
+        #expect(value(js, "contexts[0].state") == "closed")
+    }
+
+    // A page that asks no sound makes no context.
+    do {
+        let js = context(sharePage, TabShareScript.source)
+        js.evaluateScript("navigator.mediaDevices.getDisplayMedia({ video: true });")
+        #expect(value(js, "contexts.length") == "0")
+    }
 }
 
-@Test func keepingOnlyTheSoundStopsThePicturesNotTheShare() {
+@Test func stoppingThePicturesTheSoundOrCoppersEndEachStopsOnlyWhatItShould() {
+    // Keeping only the sound stops the pictures not the share.
     let js = share()
     // What a transcriber does with a tab share: the pictures go at once.
     js.evaluateScript("got.getVideoTracks()[0].stop();")
@@ -226,38 +248,23 @@ private func share(sound pieces: [String] = [], withSound: Bool = true, choice: 
     js.evaluateScript("got.getAudioTracks()[0].stop();")
     #expect(value(js, "asked[asked.length - 1].op") == "stop")
     #expect(value(js, "contexts[0].state") == "closed")
-}
 
-@Test func stoppingOnlyTheSoundTellsCopperAndKeepsThePictures() {
-    let js = share()
-    js.evaluateScript("got.getAudioTracks()[0].stop();")
-    #expect(value(js, "asked[asked.length - 1].op") == "audio-stop")
-    #expect(value(js, "contexts[0].state") == "closed")
-    #expect(value(js, "got.getVideoTracks()[0].readyState") == "live")
-}
-
-@Test func coppersSoundEndingEndsTheAudioTrack() {
-    let js = share(sound: ["{ ended: true, reason: 'no sound' }"])
-    #expect(value(js, "got.getAudioTracks()[0].readyState") == "ended")
-    #expect(value(js, "got.getAudioTracks()[0].heard.join(',')") == "ended")
-    #expect(value(js, "got.getVideoTracks()[0].readyState") == "live")
-}
-
-@Test func aTabWithoutSoundOrAnotherAnswerClosesTheContext() {
-    let quiet = share(withSound: false)
-    #expect(value(quiet, "got.getAudioTracks().length") == "0")
-    #expect(value(quiet, "contexts[0].state") == "closed")
-    for answer in ["native", "cancel"] {
-        let js = share(choice: answer)
-        #expect(value(js, "contexts.length") == "1")
+    // Stopping only the sound tells Copper and keeps the pictures.
+    do {
+        let js = share()
+        js.evaluateScript("got.getAudioTracks()[0].stop();")
+        #expect(value(js, "asked[asked.length - 1].op") == "audio-stop")
         #expect(value(js, "contexts[0].state") == "closed")
+        #expect(value(js, "got.getVideoTracks()[0].readyState") == "live")
     }
-}
 
-@Test func aPageThatAsksNoSoundMakesNoContext() {
-    let js = context(sharePage, TabShareScript.source)
-    js.evaluateScript("navigator.mediaDevices.getDisplayMedia({ video: true });")
-    #expect(value(js, "contexts.length") == "0")
+    // Copper's sound ending ends the audio track.
+    do {
+        let js = share(sound: ["{ ended: true, reason: 'no sound' }"])
+        #expect(value(js, "got.getAudioTracks()[0].readyState") == "ended")
+        #expect(value(js, "got.getAudioTracks()[0].heard.join(',')") == "ended")
+        #expect(value(js, "got.getVideoTracks()[0].readyState") == "live")
+    }
 }
 
 // MARK: - a page served Copper's microphone
@@ -285,16 +292,39 @@ private func mic(busy: Bool = true, route: String = "copper", sound pieces: [Str
     return js
 }
 
-@Test func withNoOtherPageCapturingWebKitsCallIsMadeAtOnce() {
+@Test func withNoOtherPageCapturingTheMicIsWebKitsAtOnceAndTheWrapperUnseen() {
+    // With no other page capturing WebKit's call is made at once.
     let js = mic(busy: false)
     js.evaluateScript("var got = null; var answer = navigator.mediaDevices.getUserMedia({ audio: true }); log.push('returned');")
     // In the same turn as the page's call: its gesture, its rules.
     #expect(value(js, "log.join(',')") == "webkit,returned")
     #expect(value(js, "posted.filter(function (m) { return m.op === 'route'; }).length") == "0")
     #expect(value(js, "contexts.length") == "0")
+
+    // The camera too is always WebKit's.
+    do {
+        let js = mic()
+        js.evaluateScript("navigator.mediaDevices.getUserMedia({ audio: true, video: true });")
+        #expect(value(js, "log.join(',')") == "webkit")
+        #expect(value(js, "posted.filter(function (m) { return m.op === 'route'; }).length") == "0")
+    }
+
+    // No other page capturing no click is listened for.
+    do {
+        let js = mic(busy: false)
+        #expect(value(js, "window.handlers === undefined || window.handlers.pointerdown === undefined") == "true")
+    }
+
+    // The mic wrapper looks like the original.
+    do {
+        let js = mic(busy: false)
+        #expect(value(js, "navigator.mediaDevices.getUserMedia.name") == "getUserMedia")
+        #expect(value(js, "Object.prototype.hasOwnProperty.call(navigator.mediaDevices, 'getUserMedia')") == "false")
+    }
 }
 
-@Test func whileAnotherPageCapturesTheMicrophoneIsCoppers() {
+@Test func whileAnotherPageCapturesTheMicIsCoppersOrWebKitsOrRefused() {
+    // While another page captures the microphone is Copper's.
     let js = mic(sound: [piece(1, frames: 800)])
     js.evaluateScript("""
     var got = null, failed = null;
@@ -316,9 +346,8 @@ private func mic(busy: Bool = true, route: String = "copper", sound pieces: [Str
     #expect(value(js, "posted[posted.length - 1].op") == "stop")
     #expect(value(js, "posted[posted.length - 1].mic") == "M1")
     #expect(value(js, "contexts[0].state") == "closed")
-}
 
-@Test func copperCanSendThePageBackToWebKitOrSayNo() {
+    // Copper can send the page back to WebKit or say no.
     let webkit = mic(route: "webkit")
     webkit.evaluateScript("var got = null; navigator.mediaDevices.getUserMedia({ audio: true }).then(function (s) { got = s; });")
     #expect(value(webkit, "got") == "webkit-stream")
@@ -329,44 +358,28 @@ private func mic(busy: Bool = true, route: String = "copper", sound pieces: [Str
     #expect(value(denied, "log.length") == "0")
 }
 
-@Test func theCameraTooIsAlwaysWebKits() {
-    let js = mic()
-    js.evaluateScript("navigator.mediaDevices.getUserMedia({ audio: true, video: true });")
-    #expect(value(js, "log.join(',')") == "webkit")
-    #expect(value(js, "posted.filter(function (m) { return m.op === 'route'; }).length") == "0")
-}
-
-@Test func theMicrophoneGoingAwayEndsTheTrack() {
+@Test func theMicTrackEndsWithItsDeviceAndAClickReadiesItsContext() {
+    // The microphone going away ends the track.
     let js = mic(sound: ["{ ended: true, reason: 'the microphone went away' }"])
     js.evaluateScript("var got = null; navigator.mediaDevices.getUserMedia({ audio: true }).then(function (s) { got = s; });")
     #expect(value(js, "got.getAudioTracks()[0].readyState") == "ended")
     #expect(value(js, "got.getAudioTracks()[0].heard.join(',')") == "ended")
     // Copper ended it: nothing to tell it back.
     #expect(value(js, "posted.filter(function (m) { return m.op === 'stop'; }).length") == "0")
-}
 
-@Test func aClickWhileAnotherPageCapturesReadiesTheContextForALaterRequest() {
-    let js = mic(sound: [piece(1, frames: 800)])
-    // Copper said another page captures: the page's clicks are listened for.
-    #expect(value(js, "typeof window.handlers.pointerdown") == "function")
-    // A click: a context started inside it, then quiet.
-    js.evaluateScript("window.handlers.pointerdown();")
-    #expect(value(js, "contexts.length") == "1")
-    #expect(value(js, "contexts[0].state") == "suspended")
-    // The request a few awaits later uses it, running again.
-    js.evaluateScript("var got = null; navigator.mediaDevices.getUserMedia({ audio: true }).then(function (s) { got = s; });")
-    #expect(value(js, "contexts.length") == "1")
-    #expect(value(js, "contexts[0].state") == "running")
-    #expect(value(js, "scheduled.length") == "1")
-}
-
-@Test func noOtherPageCapturingNoClickIsListenedFor() {
-    let js = mic(busy: false)
-    #expect(value(js, "window.handlers === undefined || window.handlers.pointerdown === undefined") == "true")
-}
-
-@Test func theMicWrapperLooksLikeTheOriginal() {
-    let js = mic(busy: false)
-    #expect(value(js, "navigator.mediaDevices.getUserMedia.name") == "getUserMedia")
-    #expect(value(js, "Object.prototype.hasOwnProperty.call(navigator.mediaDevices, 'getUserMedia')") == "false")
+    // A click while another page captures readies the context for a later request.
+    do {
+        let js = mic(sound: [piece(1, frames: 800)])
+        // Copper said another page captures: the page's clicks are listened for.
+        #expect(value(js, "typeof window.handlers.pointerdown") == "function")
+        // A click: a context started inside it, then quiet.
+        js.evaluateScript("window.handlers.pointerdown();")
+        #expect(value(js, "contexts.length") == "1")
+        #expect(value(js, "contexts[0].state") == "suspended")
+        // The request a few awaits later uses it, running again.
+        js.evaluateScript("var got = null; navigator.mediaDevices.getUserMedia({ audio: true }).then(function (s) { got = s; });")
+        #expect(value(js, "contexts.length") == "1")
+        #expect(value(js, "contexts[0].state") == "running")
+        #expect(value(js, "scheduled.length") == "1")
+    }
 }

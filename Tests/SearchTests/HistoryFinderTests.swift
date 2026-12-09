@@ -10,41 +10,42 @@ private func place(_ key: String, _ title: String, _ last: TimeInterval, count: 
     History.Place(key: key, title: title, lowered: title.lowercased(), url: "https://" + key, count: count, last: Date(timeIntervalSince1970: last))
 }
 
-@Test func listedIsNewestFirstWithoutDomainCredits() {
+@Test func listingMatchingAndDays() {
+    // Listed is newest first without domain credits.
     let list = HistoryFinder.listed([
         place("github.com", "", 300),                      // a credit: no title, no path
         place("github.com/copper-browser/Copper", "Copper", 100),
         place("news.ycombinator.com", "Hacker News", 200), // a bare domain with a title stays
     ])
     #expect(list.map(\.key) == ["news.ycombinator.com", "github.com/copper-browser/Copper"])
-}
 
-@Test func emptyNeedleIsEverything() {
+    // Empty needle is everything.
     let places = HistoryFinder.listed((0..<50).map { place("site\($0).com/p", "Page \($0)", Double($0)) })
     #expect(HistoryFinder.matching(places, needle: "  ").count == 50)
-}
 
-@Test func wordsMatchInAnyOrderAcrossAddressAndTitle() {
-    let places = [
-        place("github.com/copper-browser/Copper/pull/204", "Fix history panel", 3),
-        place("linear.app/exowatt/issue/42", "Copper settings", 2),
-        place("example.com/blog", "Engineering notes", 1),
-    ]
-    #expect(HistoryFinder.matching(places, needle: "panel github").map(\.key) == ["github.com/copper-browser/Copper/pull/204"])
-    #expect(HistoryFinder.matching(places, needle: "Copper").count == 2)
-}
+    // Words match in any order across address and title.
+    do {
+        let places = [
+            place("github.com/copper-browser/Copper/pull/204", "Fix history panel", 3),
+            place("linear.app/exowatt/issue/42", "Copper settings", 2),
+            place("example.com/blog", "Engineering notes", 1),
+        ]
+        #expect(HistoryFinder.matching(places, needle: "panel github").map(\.key) == ["github.com/copper-browser/Copper/pull/204"])
+        #expect(HistoryFinder.matching(places, needle: "Copper").count == 2)
+    }
 
-@Test func lettersInOrderWhenNoWordMatches() {
-    let places = [
-        place("github.com/copper-browser/Copper/pull/204", "Fix history panel", 2),
-        place("example.com/blog", "Engineering notes", 1),
-    ]
-    #expect(HistoryFinder.matching(places, needle: "ghpull").map(\.key) == ["github.com/copper-browser/Copper/pull/204"])
-    // Two letters is too few to go looking for them in order.
-    #expect(HistoryFinder.matching(places, needle: "qz").isEmpty)
-}
+    // Letters in order when no word matches.
+    do {
+        let places = [
+            place("github.com/copper-browser/Copper/pull/204", "Fix history panel", 2),
+            place("example.com/blog", "Engineering notes", 1),
+        ]
+        #expect(HistoryFinder.matching(places, needle: "ghpull").map(\.key) == ["github.com/copper-browser/Copper/pull/204"])
+        // Two letters is too few to go looking for them in order.
+        #expect(HistoryFinder.matching(places, needle: "qz").isEmpty)
+    }
 
-@Test func daysAreRunsOfNewestFirstLines() {
+    // Days are runs of newest first lines.
     let now = Date()
     let yesterday = Calendar.current.date(byAdding: .day, value: -1, to: now)!
     let url = URL(string: "https://example.com")!

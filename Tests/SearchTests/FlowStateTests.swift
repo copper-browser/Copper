@@ -10,120 +10,71 @@ private func sources(_ pairs: (String, Bool)...) -> [FlowCandidate] {
     pairs.map { FlowCandidate(id: $0.0, readable: $0.1) }
 }
 
-@Suite("Flow sheet: reconcile")
-struct FlowReconcileTests {
-    @Test("Locked Chrome and readable Arc: Arc is picked and read once")
-    func onlyReadableIsPicked() {
+@Suite("Flow sheet: state rules")
+struct FlowStateTests {
+    @Test("Reconcile: what is selected and read after a refresh")
+    func reconcile() {
+        func r(_ l: [FlowCandidate], _ selected: String?, _ previewed: String?, _ busy: Bool) -> FlowMachine.Decision {
+            FlowMachine.reconcile(sources: l, selected: selected, previewed: previewed, busy: busy)
+        }
+        // Locked Chrome and readable Arc: Arc is picked and read once; the same list again does nothing.
         let list = sources(("Chrome", false), ("Arc", true))
-        let first = FlowMachine.reconcile(sources: list, selected: nil, previewed: nil, busy: false)
-        #expect(first == .init(selected: "Arc", scan: "Arc"))
-        // The same list again, Arc's counts on screen: nothing to do.
-        let again = FlowMachine.reconcile(sources: list, selected: "Arc", previewed: "Arc", busy: false)
-        #expect(again == .init(selected: "Arc", scan: nil))
-    }
-
-    @Test("Two readable sources: nothing is picked for the person")
-    func twoReadableWaits() {
-        let list = sources(("Chrome", true), ("Arc", true))
-        #expect(FlowMachine.reconcile(sources: list, selected: nil, previewed: nil, busy: false) == .init(selected: nil, scan: nil))
-    }
-
-    @Test("A refresh keeps the selection, and reads it only if another's counts are showing")
-    func keepsSelection() {
-        let list = sources(("Chrome", true), ("Arc", true))
-        #expect(FlowMachine.reconcile(sources: list, selected: "Chrome", previewed: "Chrome", busy: false) == .init(selected: "Chrome", scan: nil))
-        #expect(FlowMachine.reconcile(sources: list, selected: "Chrome", previewed: nil, busy: false) == .init(selected: "Chrome", scan: "Chrome"))
-    }
-
-    @Test("Chrome unlocking while Arc is selected does not switch")
-    func unlockDoesNotSwitch() {
-        let list = sources(("Chrome", true), ("Arc", true))
-        let decision = FlowMachine.reconcile(sources: list, selected: "Arc", previewed: "Arc", busy: false)
-        #expect(decision.selected == "Arc")
-        #expect(decision.scan == nil)
-        #expect(!decision.resetPreview)
-    }
-
-    @Test("Chrome unlocking when it is the only source selects and reads it")
-    func unlockOnlySource() {
-        let before = FlowMachine.reconcile(sources: sources(("Chrome", false)), selected: nil, previewed: nil, busy: false)
-        #expect(before == .init(selected: nil, scan: nil))
-        let after = FlowMachine.reconcile(sources: sources(("Chrome", true)), selected: nil, previewed: nil, busy: false)
-        #expect(after == .init(selected: "Chrome", scan: "Chrome"))
-    }
-
-    @Test("The selected source getting locked goes back to the picker")
-    func lockedSelectionResets() {
-        let list = sources(("Chrome", false), ("Arc", false))
-        let decision = FlowMachine.reconcile(sources: list, selected: "Chrome", previewed: "Chrome", busy: false)
-        #expect(decision.selected == nil)
-        #expect(decision.scan == nil)
-        #expect(decision.resetPreview)
-    }
-
-    @Test("The selected source going away falls back to the only other one")
-    func goneSelectionFallsBack() {
-        let decision = FlowMachine.reconcile(sources: sources(("Arc", true)), selected: "Chrome", previewed: "Chrome", busy: false)
-        #expect(decision == .init(selected: "Arc", scan: "Arc", resetPreview: true))
-    }
-
-    @Test("Nothing changes under a running move")
-    func busyChangesNothing() {
-        let decision = FlowMachine.reconcile(sources: sources(("Arc", false)), selected: "Chrome", previewed: "Chrome", busy: true)
-        #expect(decision == .init(selected: "Chrome", scan: nil))
-    }
-
-    @Test("Equal lists are not republished")
-    func changed() {
+        #expect(r(list, nil, nil, false) == .init(selected: "Arc", scan: "Arc"))
+        #expect(r(list, "Arc", "Arc", false) == .init(selected: "Arc", scan: nil))
+        // Two readable sources: nothing is picked for the person.
+        let both = sources(("Chrome", true), ("Arc", true))
+        #expect(r(both, nil, nil, false) == .init(selected: nil, scan: nil))
+        // A refresh keeps the selection, and reads it only if another's counts are showing.
+        #expect(r(both, "Chrome", "Chrome", false) == .init(selected: "Chrome", scan: nil))
+        #expect(r(both, "Chrome", nil, false) == .init(selected: "Chrome", scan: "Chrome"))
+        // Chrome unlocking while Arc is selected does not switch.
+        let stay = r(both, "Arc", "Arc", false)
+        #expect(stay.selected == "Arc" && stay.scan == nil && !stay.resetPreview)
+        // Chrome unlocking when it is the only source selects and reads it.
+        #expect(r(sources(("Chrome", false)), nil, nil, false) == .init(selected: nil, scan: nil))
+        #expect(r(sources(("Chrome", true)), nil, nil, false) == .init(selected: "Chrome", scan: "Chrome"))
+        // The selected source getting locked goes back to the picker.
+        let locked = r(sources(("Chrome", false), ("Arc", false)), "Chrome", "Chrome", false)
+        #expect(locked.selected == nil && locked.scan == nil && locked.resetPreview)
+        // The selected source going away falls back to the only other one.
+        #expect(r(sources(("Arc", true)), "Chrome", "Chrome", false) == .init(selected: "Arc", scan: "Arc", resetPreview: true))
+        // Nothing changes under a running move.
+        #expect(r(sources(("Arc", false)), "Chrome", "Chrome", true) == .init(selected: "Chrome", scan: nil))
+        // Equal lists are not republished.
         #expect(!FlowMachine.changed(sources(("Chrome", false)), sources(("Chrome", false))))
         #expect(FlowMachine.changed(sources(("Chrome", false)), sources(("Chrome", true))))
         #expect(FlowMachine.changed(sources(("Chrome", true)), sources(("Chrome", true), ("Arc", true))))
-    }
-
-    @Test("Activation re-checks only while open and something is locked")
-    func activation() {
+        // Activation re-checks only while open and something is locked.
         #expect(FlowMachine.recheckOnActivation(sources: sources(("Chrome", false), ("Arc", true)), open: true))
         #expect(!FlowMachine.recheckOnActivation(sources: sources(("Chrome", false)), open: false))
         #expect(!FlowMachine.recheckOnActivation(sources: sources(("Chrome", true), ("Arc", true)), open: true))
         #expect(!FlowMachine.recheckOnActivation(sources: [], open: true))
     }
-}
 
-@Suite("Flow sheet: scan ticket")
-struct FlowTicketTests {
-    @Test("Only the newest ticket for the selected source lands")
-    func newestWins() {
+    @Test("Scan ticket: only the newest read for the selected source lands, and closing cancels")
+    func scanTicket() {
         var ticket = FlowScanTicket()
         let first = ticket.issue(for: "Chrome")
         let second = ticket.issue(for: "Chrome")
         #expect(!ticket.accepts(first, for: "Chrome", selected: "Chrome"))
         #expect(ticket.accepts(second, for: "Chrome", selected: "Chrome"))
+        // A read for a source the person left is dropped.
+        var two = FlowScanTicket()
+        let chrome = two.issue(for: "Chrome")
+        let arc = two.issue(for: "Arc")
+        #expect(!two.accepts(chrome, for: "Chrome", selected: "Arc"))
+        #expect(two.accepts(arc, for: "Arc", selected: "Arc"))
+        #expect(!two.accepts(arc, for: "Arc", selected: "Chrome"))
+        // Closing the sheet cancels the read in flight.
+        var closing = FlowScanTicket()
+        let number = closing.issue(for: "Arc")
+        closing.cancel()
+        #expect(!closing.accepts(number, for: "Arc", selected: "Arc"))
+        #expect(closing.source == nil)
     }
 
-    @Test("A read for a source the person left is dropped")
-    func leftSourceDropped() {
-        var ticket = FlowScanTicket()
-        let chrome = ticket.issue(for: "Chrome")
-        let arc = ticket.issue(for: "Arc")
-        #expect(!ticket.accepts(chrome, for: "Chrome", selected: "Arc"))
-        #expect(ticket.accepts(arc, for: "Arc", selected: "Arc"))
-        #expect(!ticket.accepts(arc, for: "Arc", selected: "Chrome"))
-    }
-
-    @Test("Closing the sheet cancels the read in flight")
-    func cancel() {
-        var ticket = FlowScanTicket()
-        let number = ticket.issue(for: "Arc")
-        ticket.cancel()
-        #expect(!ticket.accepts(number, for: "Arc", selected: "Arc"))
-        #expect(ticket.source == nil)
-    }
-}
-
-@Suite("Flow sheet: event log")
-struct FlowEventsTests {
-    @Test("Present then dismiss, twice, never overlaps")
-    func sequential() {
+    @Test("Event log: sheets never overlap, scans count per open, only the newest entries stay")
+    func eventLog() {
         var log = FlowEvents()
         for at in 0..<2 {
             log.record("open", at: Double(at))
@@ -134,41 +85,29 @@ struct FlowEventsTests {
         #expect(!log.overlapping)
         #expect(log.count("present") == 2)
         #expect(log.count("dismiss") == 2)
+        // Two presents without a dismiss is overlapping.
+        var twice = FlowEvents()
+        twice.record("present", at: 0)
+        twice.record("present", at: 1)
+        #expect(twice.overlapping)
+        // Scans are counted per open.
+        var scans = FlowEvents()
+        scans.record("open", at: 0)
+        scans.record("scan", "Arc auto", at: 0)
+        scans.record("open", at: 1)
+        scans.record("scan", "Arc auto", at: 1)
+        #expect(scans.scansPerOpen == 1)
+        scans.record("scan", "Arc auto", at: 2)
+        #expect(scans.scansPerOpen == 2)
+        // The log keeps the newest entries only.
+        var long = FlowEvents()
+        for i in 0..<(FlowEvents.limit + 50) { long.record("refresh", "\(i)", at: Double(i)) }
+        #expect(long.entries.count == FlowEvents.limit)
+        #expect(long.entries.first?.detail == "50")
     }
 
-    @Test("Two presents without a dismiss is overlapping")
-    func twoSheets() {
-        var log = FlowEvents()
-        log.record("present", at: 0)
-        log.record("present", at: 1)
-        #expect(log.overlapping)
-    }
-
-    @Test("Scans are counted per open")
-    func scansPerOpen() {
-        var log = FlowEvents()
-        log.record("open", at: 0)
-        log.record("scan", "Arc auto", at: 0)
-        log.record("open", at: 1)
-        log.record("scan", "Arc auto", at: 1)
-        #expect(log.scansPerOpen == 1)
-        log.record("scan", "Arc auto", at: 2)
-        #expect(log.scansPerOpen == 2)
-    }
-
-    @Test("The log keeps the newest entries only")
-    func limit() {
-        var log = FlowEvents()
-        for i in 0..<(FlowEvents.limit + 50) { log.record("refresh", "\(i)", at: Double(i)) }
-        #expect(log.entries.count == FlowEvents.limit)
-        #expect(log.entries.first?.detail == "50")
-    }
-}
-
-@Suite("Flow sheet: the done step")
-struct FlowDoneLinesTests {
-    @Test("The done step lists exactly the switches that were on: kinds the browser had none of never show up as 'none to bring'")
-    func doneMatchesToggles() {
+    @Test("Done step lists exactly the switches that were on, and kinds a browser has none of fold into one sentence")
+    func doneStep() {
         // An Arc read: 3 tabs, nothing else counted. Its sheet shows three
         // switches (tabs, sign-ins, site data); the rest fold into one line.
         let tab = FlowModel.Tab(url: URL(string: "https://example.com")!, title: "Example")
@@ -185,10 +124,7 @@ struct FlowDoneLinesTests {
         facts.cookiesChosen = choice.cookies; facts.storageChosen = choice.localStorage
         facts.extensionsChosen = choice.extensions
         #expect(FlowSummary.lines(facts).map(\.category) == toggled)
-    }
 
-    @Test("Kinds a browser has none of fold into one sentence")
-    func keepsNone() {
         #expect(FlowSheet.keepsNone("Arc", ["Bookmarks", "History", "Passwords"]) == "Nothing else in this Arc profile.")
         #expect(FlowSheet.keepsNone("Arc", ["Extensions"]) == "Nothing else in this Arc profile.")
         #expect(FlowSheet.keepsNone(nil, ["History", "Passkeys"]) == "Nothing else in this browser.")

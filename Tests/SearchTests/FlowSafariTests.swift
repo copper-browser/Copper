@@ -115,13 +115,11 @@ enum SafariFixture {
     /// An export of two profiles under the English names Safari uses.
     static func exportFolder(in scratch: SafariScratch) throws -> URL {
         let folder = try scratch.folder("Safari Export 2026-10-07")
-        try scratch.write(bookmarksHTML, "Bookmarks.html", in: folder)
-        try scratch.write(historyJSON(historyItems), "History.json", in: folder)
-        try scratch.write(historyJSON(workHistoryItems), "History - Work.json", in: folder)
-        try scratch.write(passwordsCSV, "Passwords.csv", in: folder)
-        try scratch.write(cardsJSON, "PaymentCards.json", in: folder)
-        try scratch.write(extensionsJSON("Example Blocker"), "Extensions.json", in: folder)
-        try scratch.write(extensionsJSON("Example Blocker"), "Extensions - Work.json", in: folder)
+        for (name, text) in [("Bookmarks.html", bookmarksHTML), ("History.json", historyJSON(historyItems)), ("History - Work.json", historyJSON(workHistoryItems)),
+                             ("Passwords.csv", passwordsCSV), ("PaymentCards.json", cardsJSON),
+                             ("Extensions.json", extensionsJSON("Example Blocker")), ("Extensions - Work.json", extensionsJSON("Example Blocker"))] {
+            try scratch.write(text, name, in: folder)
+        }
         return folder
     }
 
@@ -300,146 +298,98 @@ enum SafariFixture {
     }
 }
 
-// MARK: - bookmarks
+// MARK: - the parsers: bookmarks, passwords, history, tabs
 
-@Suite struct SafariBookmarksTests {
-    @Test func plistReadsBarMenuReadingListAndTheRest() throws {
+@Suite("Safari: parsers")
+struct SafariParserTests {
+    @Test func bookmarksPlistReadsLandsAndRefuses() throws {
         let sections = try SafariBookmarksPlist.read(try SafariFixture.bookmarksPlist())
         #expect(titles(sections.bar) == ["Bar", "Folder"])
         #expect(sections.bar[1].children?.map(\.title) == ["Deep"])
         #expect(titles(sections.menu) == ["Menu"])
         #expect(titles(sections.readingList) == ["One", "Fetched title"])
         #expect(titles(sections.other) == ["Top"])
-        #expect(sections.bookmarkCount == 4)
-        #expect(sections.readingListCount == 2)
-    }
-
-    @Test func plistLandsInSafarisLayout() throws {
-        let tree = try SafariBookmarksPlist.read(try SafariFixture.bookmarksPlist()).tree(.safari)
-        #expect(titles(tree) == ["Bar", "Folder", "Bookmarks Menu", "Top", "Reading List"])
-    }
-
-    @Test func plistRefusesSomethingElse() {
+        #expect(sections.bookmarkCount == 4 && sections.readingListCount == 2)
+        // It lands in Safari's layout.
+        #expect(titles(sections.tree(.safari)) == ["Bar", "Folder", "Bookmarks Menu", "Top", "Reading List"])
+        // Something else is refused.
         #expect(throws: (any Error).self) { try SafariBookmarksPlist.read(Data("not a plist".utf8)) }
         #expect(throws: (any Error).self) {
             try SafariBookmarksPlist.read(try PropertyListSerialization.data(fromPropertyList: ["a": 1], format: .binary, options: 0))
         }
     }
 
-    @Test func theLibraryFileWinsOverTheExport() throws {
+    @Test func theLibraryFileWinsAndTheExportIsTheFallback() throws {
         let scratch = try SafariScratch()
         let plist = scratch.root.appendingPathComponent("Bookmarks.plist")
         try SafariFixture.bookmarksPlist().write(to: plist)
+        // The library file wins over the export.
         let found = try #require(SafariBookmarks.pick(library: plist, exportHTML: SafariFixture.bookmarksHTML))
         #expect(found.origin == .library)
         #expect(found.read.complete)
         #expect(titles(found.read.nodes) == ["Bar", "Folder", "Bookmarks Menu", "Top", "Reading List"])
         #expect(found.sections.bookmarkCount == 4)
-    }
 
-    @Test func withoutTheLibraryTheExportIsRead() throws {
-        let scratch = try SafariScratch()
-        let absent = scratch.root.appendingPathComponent("Bookmarks.plist")
+        // Without the library the export is read.
+        let absent = scratch.root.appendingPathComponent("absent.plist")
         for library in [nil, absent] {
-            let found = try #require(SafariBookmarks.pick(library: library, exportHTML: SafariFixture.bookmarksHTML))
-            #expect(found.origin == .export)
-            #expect(found.read.complete)
-            #expect(titles(found.read.nodes) == ["Example & Co", "Work", "Bookmarks Menu", "Loose", "Reading List"])
-            #expect(found.sections.bookmarkCount == 4)
-            #expect(found.sections.readingListCount == 2)
+            let exported = try #require(SafariBookmarks.pick(library: library, exportHTML: SafariFixture.bookmarksHTML))
+            #expect(exported.origin == .export)
+            #expect(exported.read.complete)
+            #expect(titles(exported.read.nodes) == ["Example & Co", "Work", "Bookmarks Menu", "Loose", "Reading List"])
+            #expect(exported.sections.bookmarkCount == 4)
+            #expect(exported.sections.readingListCount == 2)
         }
-    }
 
-    @Test func aDamagedLibraryFileFallsBackToTheExport() throws {
-        let scratch = try SafariScratch()
-        let plist = try scratch.write("not a plist", "Bookmarks.plist")
-        let found = try #require(SafariBookmarks.pick(library: plist, exportHTML: SafariFixture.bookmarksHTML))
-        #expect(found.origin == .export)
-        #expect(found.read.complete)
-    }
+        // A damaged library file falls back to the export…
+        let damaged = try scratch.write("not a plist", "Damaged.plist")
+        let fallback = try #require(SafariBookmarks.pick(library: damaged, exportHTML: SafariFixture.bookmarksHTML))
+        #expect(fallback.origin == .export)
+        #expect(fallback.read.complete)
+        // …and alone is a failed read, never an empty one that would remove the last move's bookmarks.
+        let alone = try #require(SafariBookmarks.pick(library: damaged, exportHTML: nil))
+        #expect(!alone.read.complete)
+        #expect(alone.read.failedFiles == [damaged])
+        #expect(alone.read.nodes.isEmpty)
 
-    @Test func noBookmarkFileMeansNoTake() throws {
-        // A passwords-only export: nothing to hand FlowBookmarks.take, so the
-        // last Safari move's bookmarks are left alone.
-        let scratch = try SafariScratch()
+        // No bookmark file means no take (a passwords-only export): the last Safari move's bookmarks are left alone.
         #expect(SafariBookmarks.pick(library: nil, exportHTML: nil) == nil)
-        #expect(SafariBookmarks.pick(library: scratch.root.appendingPathComponent("Bookmarks.plist"), exportHTML: nil) == nil)
+        #expect(SafariBookmarks.pick(library: absent, exportHTML: nil) == nil)
         #expect(SafariBookmarks.pick(library: nil, exportHTML: "Title,URL,Username,Password\n") == nil)
     }
 
-    @Test func aDamagedLibraryFileAloneIsAFailedRead() throws {
-        let scratch = try SafariScratch()
-        let plist = try scratch.write("not a plist", "Bookmarks.plist")
-        let found = try #require(SafariBookmarks.pick(library: plist, exportHTML: nil))
-        #expect(!found.read.complete)
-        #expect(found.read.failedFiles == [plist])
-        #expect(found.read.nodes.isEmpty)
-    }
-}
-
-// MARK: - History.json
-
-@Suite struct SafariHistoryJSONTests {
-    @Test func readsPlacesSkippingRedirectHopsFailuresAndPosts() throws {
-        let places = try SafariHistoryJSON.places(Data(SafariFixture.historyJSON(SafariFixture.historyItems).utf8))
-        let byURL = Dictionary(uniqueKeysWithValues: places.map { ($0.url.absoluteString, $0) })
-        #expect(Set(byURL.keys) == ["https://www.example.com/maps/", "https://twice.example.com/", "https://notitle.example.com/"])
-        let maps = try #require(byURL["https://www.example.com/maps/"])
-        #expect(maps.count == 9) // the larger of the two rows
-        #expect(maps.title == "Maps") // the newer row's title
-        #expect(abs(maps.last.timeIntervalSince1970 - 1_722_367_302.951310) < 0.001)
-        #expect(byURL["https://notitle.example.com/"]?.title == "")
-        #expect(places.first?.url.absoluteString == "https://www.example.com/maps/") // newest first
-    }
-
-    @Test func readsTheMetadata() throws {
-        let object = try #require(try JSONSerialization.jsonObject(with: Data(SafariFixture.historyJSON("").utf8)) as? [String: Any])
-        let meta = try #require(SafariExportMetadata(object))
-        #expect(meta.browserVersion == "18.2")
-        #expect(meta.dataType == "history")
-        #expect(meta.schemaVersion == 1)
-        #expect(meta.exportedAt.map { Int($0.timeIntervalSince1970) } == 1_759_840_000)
-    }
-
-    @Test func refusesAnotherKindOfFile() {
-        #expect(throws: (any Error).self) { try SafariHistoryJSON.places(Data(SafariFixture.historyJSON("", type: "extensions").utf8)) }
-        #expect(throws: (any Error).self) { try SafariHistoryJSON.places(Data("[1,2]".utf8)) }
-    }
-}
-
-// MARK: - Passwords.csv
-
-/// Safari's passwords CSV through the one CSV module, `PasswordCSV`
-/// (Fork/Credentials/PasswordCSV.swift): Move in reads no CSV of its own.
-@Suite struct SafariPasswordsCSVTests {
-    /// Safari's header, with a byte-order mark, CRLF line ends, a quoted
-    /// comma, a doubled quote, a newline inside a note, a code, and two rows
-    /// that cannot be kept (no password; no site).
-    let safari = "\u{FEFF}Title,URL,Username,Password,Notes,OTPAuth\r\n"
-        + "example.com (a@example.com),https://example.com/login,a@example.com,\"p,ss\"\"word\",\"line one\r\nline two\",otpauth://totp/x?secret=ABC\r\n"
-        + "www.example.org,https://www.example.org/,bob,hunter2,,\r\n"
-        + "nopass.example.com,https://nopass.example.com/,carol,,,\r\n"
-        + "no site,,dave,secret,,\r\n"
-
-    @Test func readsSafarisHeader() {
+    /// Safari's passwords CSV through the one CSV module, `PasswordCSV`
+    /// (Fork/Credentials/PasswordCSV.swift): Move in reads no CSV of its own.
+    /// Safari's header has a byte-order mark, CRLF line ends, a quoted comma,
+    /// a doubled quote, a newline inside a note, a code, and two rows that
+    /// cannot be kept (no password; no site).
+    @Test func passwordsCSVReadsSafarisFormatAndOtherHeaders() throws {
+        let safari = "\u{FEFF}Title,URL,Username,Password,Notes,OTPAuth\r\n"
+            + "example.com (a@example.com),https://example.com/login,a@example.com,\"p,ss\"\"word\",\"line one\r\nline two\",otpauth://totp/x?secret=ABC\r\n"
+            + "www.example.org,https://www.example.org/,bob,hunter2,,\r\n"
+            + "nopass.example.com,https://nopass.example.com/,carol,,,\r\n"
+            + "no site,,dave,secret,,\r\n"
         let summary = PasswordCSV.summary(safari)
-        #expect(summary.understood)
-        #expect(summary.logins == 2)
-        #expect(summary.skipped == 2)
-        #expect(summary.withCodes == 1)
-        #expect(summary.withNotes == 1)
+        #expect(summary.understood && summary.logins == 2 && summary.skipped == 2)
+        #expect(summary.withCodes == 1 && summary.withNotes == 1)
         #expect(PasswordCSV.accounts(safari) == ["example.com\u{1}a@example.com", "example.org\u{1}bob"])
-    }
 
-    @Test func parsesQuotesAndNewlines() {
+        // Quotes and newlines parse.
         let rows = PasswordCSV.parse(safari)
         #expect(rows.count == 5)
         #expect(rows[0].first == "Title") // the mark is gone
         #expect(rows[1][3] == "p,ss\"word")
         #expect(rows[1][4] == "line one\r\nline two")
-    }
 
-    @Test func understandsOtherHeaders() {
+        // The canonical form is what the vault import reads.
+        let canonical = try #require(PasswordCSV.canonical(safari))
+        let canonicalRows = PasswordCSV.parse(canonical)
+        #expect(canonicalRows.first == ["url", "username", "password"])
+        #expect(canonicalRows.count == 3)
+        #expect(canonicalRows[1] == ["https://example.com/login", "a@example.com", "p,ss\"word"])
+        #expect(PasswordCSV.canonical("site,secret\na,b\n") == nil)
+
+        // Other managers' headers.
         let headers: [(String, Bool)] = [
             ("name,url,username,password,note", true),                                       // Chrome's
             ("Title,Url,Username,Password,OTPAuth,Favorite,Archived,Tags,Notes", true),       // a password manager's
@@ -455,30 +405,36 @@ enum SafariFixture {
         }
         let manager = "folder,favorite,type,name,notes,fields,reprompt,login_uri,login_username,login_password,login_totp\n"
             + ",,login,Example,,,0,https://example.com,alice,pw1,otpauth://totp/a?secret=B\n"
-        let summary = PasswordCSV.summary(manager)
-        #expect(summary.logins == 1)
-        #expect(summary.withCodes == 1)
+        #expect(PasswordCSV.summary(manager).logins == 1)
+        #expect(PasswordCSV.summary(manager).withCodes == 1)
     }
 
-    @Test func canonicalFormIsWhatTheVaultImportReads() throws {
-        let canonical = try #require(PasswordCSV.canonical(safari))
-        let rows = PasswordCSV.parse(canonical)
-        #expect(rows.first == ["url", "username", "password"])
-        #expect(rows.count == 3)
-        #expect(rows[1] == ["https://example.com/login", "a@example.com", "p,ss\"word"])
-        #expect(PasswordCSV.canonical("site,secret\na,b\n") == nil)
+    @Test func historyJSONReadsPlacesMetadataAndRefusesOtherFiles() throws {
+        let places = try SafariHistoryJSON.places(Data(SafariFixture.historyJSON(SafariFixture.historyItems).utf8))
+        let byURL = Dictionary(uniqueKeysWithValues: places.map { ($0.url.absoluteString, $0) })
+        // Redirect hops, failed loads and POSTs are skipped.
+        #expect(Set(byURL.keys) == ["https://www.example.com/maps/", "https://twice.example.com/", "https://notitle.example.com/"])
+        let maps = try #require(byURL["https://www.example.com/maps/"])
+        #expect(maps.count == 9) // the larger of the two rows
+        #expect(maps.title == "Maps") // the newer row's title
+        #expect(abs(maps.last.timeIntervalSince1970 - 1_722_367_302.951310) < 0.001)
+        #expect(byURL["https://notitle.example.com/"]?.title == "")
+        #expect(places.first?.url.absoluteString == "https://www.example.com/maps/") // newest first
+
+        let object = try #require(try JSONSerialization.jsonObject(with: Data(SafariFixture.historyJSON("").utf8)) as? [String: Any])
+        let meta = try #require(SafariExportMetadata(object))
+        #expect(meta.browserVersion == "18.2" && meta.dataType == "history" && meta.schemaVersion == 1)
+        #expect(meta.exportedAt.map { Int($0.timeIntervalSince1970) } == 1_759_840_000)
+
+        #expect(throws: (any Error).self) { try SafariHistoryJSON.places(Data(SafariFixture.historyJSON("", type: "extensions").utf8)) }
+        #expect(throws: (any Error).self) { try SafariHistoryJSON.places(Data("[1,2]".utf8)) }
     }
-}
 
-// MARK: - History.db
-
-@Suite struct SafariHistoryDBTests {
-    @Test func readsPlacesFromACopyIncludingTheWAL() throws {
+    @Test func historyDBReadsACopyIncludingTheWALAndLeavesTheOriginalAlone() throws {
         let scratch = try SafariScratch()
         let file = scratch.root.appendingPathComponent("History.db")
         let db = try SafariFixture.historyDB(at: file)
         // Still open: the rows sit in History.db-wal, as they do while Safari runs.
-        defer { sqlite3_close(db) }
         #expect(FileManager.default.fileExists(atPath: file.path + "-wal"))
         let places = try SafariHistoryDB.places(at: file)
         #expect(places.map(\.url.absoluteString) == ["https://landing.example.com/", "https://news.example.com/", "https://synced.example.com/"])
@@ -486,48 +442,33 @@ enum SafariFixture {
         #expect(news.count == 12)
         #expect(news.title == "News") // newest visit with a title
         #expect(abs(news.last.timeIntervalSinceReferenceDate - (SafariFixture.august + 60)) < 0.001)
-    }
 
-    @Test func theLimitCountsWebPagesOnly() throws {
-        // The two newest rows aren't web pages; a limit taken before the web
-        // filter came back empty.
-        let scratch = try SafariScratch()
-        let file = scratch.root.appendingPathComponent("History.db")
-        let db = try SafariFixture.historyDB(at: file)
-        defer { sqlite3_close(db) }
+        // The limit counts web pages only: the two newest rows aren't, and a
+        // limit taken before the web filter came back empty.
         #expect(try SafariHistoryDB.places(at: file, limit: 1).map(\.url.absoluteString) == ["https://landing.example.com/"])
         #expect(try SafariHistoryDB.places(at: file, limit: 2).count == 2)
         #expect(try SafariHistoryDB.places(at: file, limit: 99).count == 3)
         #expect(try SafariHistoryDB.places(at: file, limit: 0).isEmpty)
-    }
 
-    @Test func leavesTheOriginalUntouched() throws {
-        let scratch = try SafariScratch()
-        let file = scratch.root.appendingPathComponent("History.db")
-        sqlite3_close(try SafariFixture.historyDB(at: file))
+        // Reading leaves the original untouched.
+        sqlite3_close(db)
         let before = try Data(contentsOf: file)
         _ = try SafariHistoryDB.places(at: file)
         #expect(try Data(contentsOf: file) == before)
         #expect(throws: (any Error).self) { try SafariHistoryDB.places(at: scratch.root.appendingPathComponent("nope.db")) }
-    }
 
-    @Test func mergesListsByAddress() {
+        // Lists merge by address.
         let url = URL(string: "https://a.example.com/")!
         let old = Chromium.Place(url: url, title: "Old", count: 9, last: Date(timeIntervalSince1970: 100))
         let new = Chromium.Place(url: url, title: "New", count: 2, last: Date(timeIntervalSince1970: 200))
         let untitled = Chromium.Place(url: url, title: "", count: 1, last: Date(timeIntervalSince1970: 300))
         let merged = SafariHistoryDB.merged([[old], [new], [untitled]])
-        #expect(merged.count == 1)
-        #expect(merged[0].count == 9)
+        #expect(merged.count == 1 && merged[0].count == 9)
         #expect(merged[0].title == "New") // the newest visit had no title
         #expect(merged[0].last == Date(timeIntervalSince1970: 300))
     }
-}
 
-// MARK: - SafariTabs.db
-
-@Suite struct SafariTabsDBTests {
-    @Test func readsWindowsTabGroupsAndPins() throws {
+    @Test func safariTabsDBReadsWindowsTabGroupsAndPins() throws {
         let scratch = try SafariScratch()
         let file = scratch.root.appendingPathComponent("SafariTabs.db")
         try SafariFixture.tabsDB(at: file)
@@ -546,34 +487,27 @@ enum SafariFixture {
         #expect(haul.spaces[2].space.tabs.map(\.title) == ["Paper", "Data"])
         #expect(haul.spaces[2].space.tabs.last?.active == true)
         #expect(haul.spaces[3].space.tabs.map(\.title) == ["Shop"])
-        #expect(haul.pinned == 2)
-        #expect(haul.windows == 2)
-        #expect(haul.privateWindows == 1)
-        #expect(haul.tabGroups == 3)
-        #expect(haul.emptyGroups == 1)
-        #expect(haul.profiles == ["Work"])
-        #expect(haul.tabCount == 8)
+        #expect(haul.pinned == 2 && haul.windows == 2 && haul.privateWindows == 1)
+        #expect(haul.tabGroups == 3 && haul.emptyGroups == 1 && haul.profiles == ["Work"] && haul.tabCount == 8)
         let everything = haul.spaces.flatMap(\.space.tabs).map { $0.url.host() ?? "" }
         for never in ["secret.example.com", "gone.example.com", "closed.example.com", "private-pin.example.com",
                       "closed-tab.example.com", "startpage-favourite.example.org"] {
             #expect(!everything.contains(never), "\(never)")
         }
-    }
 
-    @Test func onlyPinsStillMakeASpace() throws {
-        let scratch = try SafariScratch()
-        let file = scratch.root.appendingPathComponent("SafariTabs.db")
-        let db = try SafariFixture.open(file)
+        // Only pins still make a space.
+        let pinsFile = scratch.root.appendingPathComponent("PinsOnly.db")
+        let db = try SafariFixture.open(pinsFile)
         SafariFixture.exec(db, """
         CREATE TABLE bookmarks (id INTEGER PRIMARY KEY, parent INTEGER, type INTEGER, subtype INTEGER DEFAULT 0, title TEXT, url TEXT, order_index INTEGER NOT NULL, external_uuid TEXT, deleted INTEGER DEFAULT 0, last_selected_child INTEGER, extra_attributes BLOB);
         INSERT INTO bookmarks (id, parent, type, title, order_index, external_uuid) VALUES (2, NULL, 1, 'pinned', 0, 'pinned');
         INSERT INTO bookmarks (id, parent, type, title, url, order_index, external_uuid) VALUES (3, 2, 0, 'Mail', 'https://mail.example.com/', 0, 'X');
         """)
         sqlite3_close(db)
-        let haul = try SafariTabsDB.read(at: file)
-        #expect(haul.spaces.map(\.space.name) == ["Safari"])
-        #expect(haul.spaces.first?.key == "pins")
-        #expect(haul.pinned == 1)
+        let pins = try SafariTabsDB.read(at: pinsFile)
+        #expect(pins.spaces.map(\.space.name) == ["Safari"])
+        #expect(pins.spaces.first?.key == "pins")
+        #expect(pins.pinned == 1)
     }
 }
 
@@ -591,47 +525,70 @@ private func run(_ tool: String, _ arguments: [String], in folder: URL) throws {
     #expect(process.terminationStatus == 0)
 }
 
-@Suite struct SafariExportTests {
+/// The zips the export tests read, built once for the whole run (ditto and
+/// zip are slow to spawn). The scratch folder lives as long as the process.
+private struct SafariZips {
+    let scratch: SafariScratch
+    let folder: URL      // English names, two profiles
+    let deflated: URL    // ditto, deflated entries with data descriptors
+    let stored: URL      // zip -0
+    let german: URL      // localized names, one with no extension, and not-Safari decoys
+    let germanFolder: URL
+    let stuff: URL       // not an export
+    let stuffFolder: URL
+
+    static let shared = Result { try SafariZips() }
+
+    init() throws {
+        scratch = try SafariScratch()
+        folder = try SafariFixture.exportFolder(in: scratch)
+        deflated = scratch.root.appendingPathComponent("Safari Export.zip")
+        try run("/usr/bin/ditto", ["-c", "-k", "--keepParent", folder.path, deflated.path], in: scratch.root)
+        stored = scratch.root.appendingPathComponent("stored.zip")
+        try run("/usr/bin/zip", ["-0", "-q", "-r", stored.path, "."], in: folder)
+
+        // A German export: localized names, one with no extension at all, plus
+        // things that aren't Safari's (a JSON without metadata, a text file,
+        // a CSV that isn't passwords) under names that sound like they are.
+        germanFolder = try scratch.folder("Safari-Export")
+        for (name, text) in [("Lesezeichen.html", SafariFixture.bookmarksHTML), ("Verlauf.json", SafariFixture.historyJSON(SafariFixture.historyItems)),
+                             ("Verlauf – Arbeit.json", SafariFixture.historyJSON(SafariFixture.workHistoryItems)), ("Passwörter", SafariFixture.passwordsCSV),
+                             ("Zahlungskarten.json", SafariFixture.cardsJSON), ("Erweiterungen.json", SafariFixture.extensionsJSON("Example Blocker")),
+                             ("History.json", "{\"history\":[{\"url\":\"https://not-safari.example.com/\"}]}"),
+                             ("Bookmarks.html", "just some notes"), ("Passwords.csv", "a,b,c\n1,2,3\n")] {
+            try scratch.write(text, name, in: germanFolder)
+        }
+        german = scratch.root.appendingPathComponent("Safari-Export.zip")
+        try run("/usr/bin/ditto", ["-c", "-k", "--keepParent", germanFolder.path, german.path], in: scratch.root)
+
+        stuffFolder = try scratch.folder("stuff")
+        try scratch.write("hello", "notes.txt", in: stuffFolder)
+        try scratch.write("{\"a\":1}", "data.json", in: stuffFolder)
+        stuff = scratch.root.appendingPathComponent("stuff.zip")
+        try run("/usr/bin/ditto", ["-c", "-k", stuffFolder.path, stuff.path], in: scratch.root)
+    }
+}
+
+@Suite("Safari: export")
+struct SafariExportTests {
     private func check(_ export: SafariExport) {
-        #expect(export.bookmarksHTML != nil)
-        #expect(export.histories.count == 2)
-        #expect(export.passwordsCSV != nil)
-        #expect(export.cardCount == 2)
+        #expect(export.bookmarksHTML != nil && export.passwordsCSV != nil && export.histories.count == 2 && export.cardCount == 2)
         #expect(export.extensions == ["Example Blocker"]) // one per profile, named once
-        #expect(export.browser == "Safari 18.2")
+        #expect(export.browser == "Safari 18.2" && export.unreadable.isEmpty)
         #expect(export.exportedAt.map { Int($0.timeIntervalSince1970) } == 1_759_840_000)
-        #expect(export.unreadable.isEmpty)
     }
 
-    @Test func readsTheUnzippedFolder() throws {
-        let scratch = try SafariScratch()
-        check(try SafariExport.read(try SafariFixture.exportFolder(in: scratch)))
-    }
+    @Test func theFolderAndBothZipKindsReadTheSameAndEveryProfilesHistoryIsMerged() throws {
+        let zips = try SafariZips.shared.get()
+        let export = try SafariExport.read(zips.folder)
+        check(export)
+        check(try SafariExport.read(zips.deflated))
+        #expect(try SafariZip(try Data(contentsOf: zips.deflated)).entries.contains { $0.method == 8 })
+        let stored = try SafariZip(try Data(contentsOf: zips.stored))
+        #expect(stored.entries.allSatisfy { $0.method == 0 || $0.name.hasSuffix("/") })
+        check(try SafariExport.read(zips.stored))
 
-    @Test func readsADeflatedZipWithAFolderInside() throws {
-        let scratch = try SafariScratch()
-        let folder = try SafariFixture.exportFolder(in: scratch)
-        let zip = scratch.root.appendingPathComponent("Safari Export.zip")
-        // ditto writes deflated entries with data descriptors.
-        try run("/usr/bin/ditto", ["-c", "-k", "--keepParent", folder.path, zip.path], in: scratch.root)
-        let archive = try SafariZip(try Data(contentsOf: zip))
-        #expect(archive.entries.contains { $0.method == 8 })
-        check(try SafariExport.read(zip))
-    }
-
-    @Test func readsAStoredZip() throws {
-        let scratch = try SafariScratch()
-        let folder = try SafariFixture.exportFolder(in: scratch)
-        let zip = scratch.root.appendingPathComponent("stored.zip")
-        try run("/usr/bin/zip", ["-0", "-q", "-r", zip.path, "."], in: folder)
-        let archive = try SafariZip(try Data(contentsOf: zip))
-        #expect(archive.entries.allSatisfy { $0.method == 0 || $0.name.hasSuffix("/") })
-        check(try SafariExport.read(zip))
-    }
-
-    @Test func everyProfilesHistoryIsReadAndMerged() throws {
-        let scratch = try SafariScratch()
-        let export = try SafariExport.read(try SafariFixture.exportFolder(in: scratch))
+        // Every profile's history is read and merged.
         #expect(Set(export.histories.map(\.file)) == ["History.json", "History - Work.json"])
         let places = export.places
         let byURL = Dictionary(uniqueKeysWithValues: places.map { ($0.url.absoluteString, $0) })
@@ -644,35 +601,27 @@ private func run(_ tool: String, _ arguments: [String], in folder: URL) throws {
     }
 
     @Test func filesAreKnownByWhatTheyHoldNotTheirNames() throws {
-        // A German export: localized names, one with no extension at all, plus
-        // things that aren't Safari's (a JSON without metadata, a text file,
-        // a CSV that isn't passwords) under names that sound like they are.
-        let scratch = try SafariScratch()
-        let folder = try scratch.folder("Safari-Export")
-        try scratch.write(SafariFixture.bookmarksHTML, "Lesezeichen.html", in: folder)
-        try scratch.write(SafariFixture.historyJSON(SafariFixture.historyItems), "Verlauf.json", in: folder)
-        try scratch.write(SafariFixture.historyJSON(SafariFixture.workHistoryItems), "Verlauf – Arbeit.json", in: folder)
-        try scratch.write(SafariFixture.passwordsCSV, "Passwörter", in: folder)
-        try scratch.write(SafariFixture.cardsJSON, "Zahlungskarten.json", in: folder)
-        try scratch.write(SafariFixture.extensionsJSON("Example Blocker"), "Erweiterungen.json", in: folder)
-        try scratch.write("{\"history\":[{\"url\":\"https://not-safari.example.com/\"}]}", "History.json", in: folder)
-        try scratch.write("just some notes", "Bookmarks.html", in: folder)
-        try scratch.write("a,b,c\n1,2,3\n", "Passwords.csv", in: folder)
-        let zip = scratch.root.appendingPathComponent("Safari-Export.zip")
-        try run("/usr/bin/ditto", ["-c", "-k", "--keepParent", folder.path, zip.path], in: scratch.root)
-        for source in [folder, zip] {
+        let zips = try SafariZips.shared.get()
+        for source in [zips.germanFolder, zips.german] {
             let export = try SafariExport.read(source)
             #expect(export.bookmarksHTML?.contains("Reading List") == true, "\(source.lastPathComponent)")
             #expect(Set(export.histories.map(\.file)) == ["Verlauf.json", "Verlauf – Arbeit.json"], "\(source.lastPathComponent)")
             #expect(export.passwordsCSV == SafariFixture.passwordsCSV, "\(source.lastPathComponent)")
-            #expect(export.cardCount == 2)
-            #expect(export.extensions == ["Example Blocker"])
-            #expect(export.files.count == 9)
+            #expect(export.cardCount == 2 && export.extensions == ["Example Blocker"] && export.files.count == 9)
         }
+        // The same sniffing, on bytes.
+        #expect(SafariExport.kind(of: Data("  \n{\"metadata\":{}}".utf8)) == .json)
+        #expect(SafariExport.kind(of: Data("\u{FEFF}{}".utf8)) == .json)
+        #expect(SafariExport.kind(of: Data(SafariFixture.bookmarksHTML.utf8)) == .bookmarks)
+        #expect(SafariExport.kind(of: Data(("\u{FEFF}" + SafariFixture.passwordsCSV).utf8)) == .passwords)
+        #expect(SafariExport.kind(of: Data("a,b,c\n".utf8)) == nil)
+        #expect(SafariExport.kind(of: Data([0x50, 0x4B, 0x03, 0x04, 0x00, 0xFF])) == nil)
+        #expect(SafariExport.kind(of: Data()) == nil)
     }
 
-    @Test func oneFileOnItsOwnIsAnExportOfThatFile() throws {
+    @Test func aSingleFileAndAnUnreadableHistoryAreHandledAndWhatIsNotAnExportIsRefused() throws {
         let scratch = try SafariScratch()
+        // One file on its own is an export of that file.
         let bookmarks = try scratch.write(SafariFixture.bookmarksHTML, "Bookmarks.html")
         let alone = try SafariExport.read(bookmarks)
         #expect(alone.bookmarksHTML != nil)
@@ -682,10 +631,8 @@ private func run(_ tool: String, _ arguments: [String], in folder: URL) throws {
         #expect(only.passwordsCSV != nil)
         // A passwords-only export has no bookmark file: no bookmarks take.
         #expect(SafariBookmarks.pick(library: nil, exportHTML: only.bookmarksHTML) == nil)
-    }
 
-    @Test func aHistoryFileThatDoesNotReadIsNamed() throws {
-        let scratch = try SafariScratch()
+        // A history file that does not read is named.
         let folder = try scratch.folder("export")
         try scratch.write(SafariFixture.bookmarksHTML, "Bookmarks.html", in: folder)
         try scratch.write("{\"metadata\":{\"data_type\":\"history\"},\"history\":7}", "History.json", in: folder)
@@ -693,29 +640,13 @@ private func run(_ tool: String, _ arguments: [String], in folder: URL) throws {
         let export = try SafariExport.read(folder)
         #expect(export.histories.isEmpty)
         #expect(Set(export.unreadable) == ["History.json", "History - Work.json"])
-    }
 
-    @Test func refusesWhatIsNotAnExport() throws {
-        let scratch = try SafariScratch()
-        let folder = try scratch.folder("stuff")
-        try scratch.write("hello", "notes.txt", in: folder)
-        try scratch.write("{\"a\":1}", "data.json", in: folder)
-        let zip = scratch.root.appendingPathComponent("stuff.zip")
-        try run("/usr/bin/ditto", ["-c", "-k", folder.path, zip.path], in: scratch.root)
-        #expect(throws: SafariExport.Trouble.self) { try SafariExport.read(zip) }
-        #expect(throws: SafariExport.Trouble.self) { try SafariExport.read(folder) }
+        // What is not an export is refused.
+        let zips = try SafariZips.shared.get()
+        #expect(throws: SafariExport.Trouble.self) { try SafariExport.read(zips.stuff) }
+        #expect(throws: SafariExport.Trouble.self) { try SafariExport.read(zips.stuffFolder) }
         #expect(throws: SafariExport.Trouble.self) { try SafariExport.read(try scratch.write("not a zip at all", "fake.zip")) }
         #expect(throws: SafariExport.Trouble.self) { try SafariExport.read(scratch.root.appendingPathComponent("missing.zip")) }
         #expect(throws: (any Error).self) { try SafariZip(Data("not a zip at all, not even close".utf8)) }
-    }
-
-    @Test func sniffsKinds() {
-        #expect(SafariExport.kind(of: Data("  \n{\"metadata\":{}}".utf8)) == .json)
-        #expect(SafariExport.kind(of: Data("\u{FEFF}{}".utf8)) == .json)
-        #expect(SafariExport.kind(of: Data(SafariFixture.bookmarksHTML.utf8)) == .bookmarks)
-        #expect(SafariExport.kind(of: Data(("\u{FEFF}" + SafariFixture.passwordsCSV).utf8)) == .passwords)
-        #expect(SafariExport.kind(of: Data("a,b,c\n".utf8)) == nil)
-        #expect(SafariExport.kind(of: Data([0x50, 0x4B, 0x03, 0x04, 0x00, 0xFF])) == nil)
-        #expect(SafariExport.kind(of: Data()) == nil)
     }
 }

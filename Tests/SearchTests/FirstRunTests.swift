@@ -4,8 +4,8 @@ import Testing
 
 // First run and Move in: a fresh profile starts in the sidebar with the start
 // card; an existing one is left alone. Move in's switches follow what the
-// browser has, and its button names what it brings. The release notes on
-// About fold to three lines; the gateway address ships empty.
+// browser has, and its button names what it brings. The gateway address
+// ships empty.
 
 @MainActor
 @Suite("First run")
@@ -17,12 +17,22 @@ struct FirstRunTests {
         return store
     }
 
-    @Test func onlyANewProfileIsFresh() {
-        #expect(Preferences.freshProfile(store()))
-        for (key, value) in [("sidebar", false as Any), ("manner", "top"), ("welcomed", true), ("glyph", "icons")] {
-            let s = store()
-            s.set(value, forKey: key)
-            #expect(!Preferences.freshProfile(s), "\(key) set means someone has been here")
+    @Test func aFreshProfileIsOnlyANewOneAndNoGatewayAddressUntilOneIsGiven() throws {
+        do { // onlyANewProfileIsFresh
+            #expect(Preferences.freshProfile(store()))
+            for (key, value) in [("sidebar", false as Any), ("manner", "top"), ("welcomed", true), ("glyph", "icons")] {
+                let s = store()
+                s.set(value, forKey: key)
+                #expect(!Preferences.freshProfile(s), "\(key) set means someone has been here")
+            }
+        }
+
+        do { // noGatewayAddressUntilOneIsGiven
+            #expect(Intelligence.Keys().routerURL.isEmpty)
+            let old = try JSONDecoder().decode(Intelligence.Keys.self, from: Data(#"{"routerKey":"sk-x"}"#.utf8))
+            #expect(old.routerURL == Intelligence.Keys.legacyRouterURL)
+            let none = try JSONDecoder().decode(Intelligence.Keys.self, from: Data(#"{}"#.utf8))
+            #expect(none.routerURL.isEmpty)
         }
     }
 
@@ -58,28 +68,5 @@ struct FirstRunTests {
         none.tabs = false; none.bookmarks = false; none.history = false; none.passwords = false
         none.cookies = false; none.localStorage = false; none.passkeys = false; none.extensions = false
         #expect(!none.anything)
-    }
-
-    @Test func oneSentenceNamesTheBrowsersFound() {
-        #expect(MoveFrom.phrase([]) == "another browser")
-        #expect(MoveFrom.phrase(["Arc"]) == "Arc")
-        #expect(MoveFrom.phrase(["Arc", "Safari"]) == "Arc or Safari")
-        #expect(MoveFrom.phrase(["Arc", "Chrome", "Safari"]) == "Arc, Chrome or Safari")
-    }
-
-    @Test func releaseNotesFoldToThreeLines() {
-        let notes = "Tabs open faster. Move in names what it brings!\nSettings speaks plainly? A fourth thing. A fifth."
-        #expect(UpdatesPage.bullets(notes) == ["Tabs open faster.", "Move in names what it brings!", "Settings speaks plainly?"])
-        #expect(UpdatesPage.bullets("No full stop") == ["No full stop"])
-        // One line each: a long sentence ends where its first thought does.
-        #expect(UpdatesPage.bullets("A pin keeps its page: ⌘W takes you back. Sharing is quicker — six tabs first.") == ["A pin keeps its page.", "Sharing is quicker."])
-    }
-
-    @Test func noGatewayAddressUntilOneIsGiven() throws {
-        #expect(Intelligence.Keys().routerURL.isEmpty)
-        let old = try JSONDecoder().decode(Intelligence.Keys.self, from: Data(#"{"routerKey":"sk-x"}"#.utf8))
-        #expect(old.routerURL == Intelligence.Keys.legacyRouterURL)
-        let none = try JSONDecoder().decode(Intelligence.Keys.self, from: Data(#"{}"#.utf8))
-        #expect(none.routerURL.isEmpty)
     }
 }

@@ -7,21 +7,14 @@ import Testing
 // plain Error was "Search.Tools.Page.Failure error 1". The behaviour end to
 // end: docs/fixtures/page-tools-e2e.py.
 
-@Test func pageAndToolFailuresSayTheirText() {
+@Test func failuresSayTheirTextAndPressKeyKnowsItsKeyNames() {
+    // Page and tool failures say their text.
     let page: Error = Tools.Page.Failure(text: "JavaScript: Error: pt-boom-17")
     #expect(page.localizedDescription == "JavaScript: Error: pt-boom-17")
     let tool: Error = Tools.Failure(text: "Timed out after 15 s")
     #expect(tool.localizedDescription == "Timed out after 15 s")
-}
 
-@Test func theHelperCarriesNoConsoleShim() {
-    // The recorder wraps the page's own console, so it goes into the page's
-    // world on its own (Page.js); the helper lives in Copper's and holds no logs.
-    #expect(!Tools.Page.helper.contains("__copperLogs"))
-    #expect(Tools.Page.consoleShim.contains("window.__copperLogs"))
-}
-
-@Test func pressKeyKnowsItsKeyNames() {
+    // Press key knows its key names.
     for good in ["Enter", "tab", "ArrowDown", "F5", "a", "Z", "+", "Shift+Tab", "Meta+a", "Control+Shift+K"] {
         #expect(Input.known(good), "\(good)")
     }

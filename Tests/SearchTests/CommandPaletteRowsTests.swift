@@ -10,15 +10,15 @@ private func row(_ key: String, _ url: String, _ kind: Suggestion.Kind = .open, 
     Suggestion(key: key, title: "", url: URL(string: url)!, kind: kind, tab: tab)
 }
 
-@Test func rowsAreKeyedByWhatTheyAreNotWhereTheyAre() {
+@Test func rowsAreKeyedByWhatTheyAreAndUniqueEvenForRepeats() {
+    // Rows are keyed by what they are not where they are.
     let a = row("A", "https://a.example/"), b = row("B", "https://b.example/"), c = row("Run", "copper://command/split", .command)
     let first = CommandPalette.keyed([a, b, c]).map(\.id)
     let moved = CommandPalette.keyed([b, c, a]).map(\.id)
     #expect(Set(first) == Set(moved))
     #expect(moved[0] == first[1] && moved[2] == first[0])
-}
 
-@Test func rowKeysAreUniqueEvenForRepeats() {
+    // Row keys are unique even for repeats.
     let one = UUID(), two = UUID()
     let rows = [row("A", "https://a.example/", tab: one), row("A", "https://a.example/", tab: two),
                 row("A", "https://a.example/", .visited), row("A", "https://a.example/", .visited)]
@@ -27,15 +27,15 @@ private func row(_ key: String, _ url: String, _ kind: Suggestion.Kind = .open, 
     #expect(CommandPalette.keyed(rows).map(\.index) == [0, 1, 2, 3])
 }
 
-@Test func aTitleSaysItsSiteOnce() {
+@Test func tidySaysTheSiteOnceAndHeadCutsAtTheFirstSeparator() {
+    // A title says its site once.
     #expect(CommandPalette.tidy("GitHub · Change is constant. GitHub keeps you ahead. · GitHub · GitHub")
             == "GitHub · Change is constant. GitHub keeps you ahead.")
     #expect(CommandPalette.tidy("Pull requests · copper-browser/Copper · github") == "Pull requests · copper-browser/Copper · github")
     #expect(CommandPalette.tidy("Inbox · Gmail · gmail") == "Inbox · Gmail")
     #expect(CommandPalette.tidy("Hacker News") == "Hacker News")
-}
 
-@Test func tidyDropsATrailingSeparatorAndHeadCutsAtTheFirst() {
+    // Tidy drops a trailing separator and head cuts at the first.
     #expect(CommandPalette.tidy("Copper -") == "Copper")
     #expect(CommandPalette.tidy("Spaces — ") == "Spaces")
     #expect(CommandPalette.tidy("C-") == "C")

@@ -12,7 +12,8 @@ import Testing
     ]
     func titles(_ r: [(String, String?)]) -> [String] { r.map(\.0) }
 
-    @Test func gathersEveryFolderOnce() {
+    @Test func gathersEveryFolderOnceIdempotentlyAndLeavesWholeRowsAlone() {
+        // Gathers every folder once.
         let out = Folders.gathered(row) { $0.1 }
         #expect(titles(out) == ["loose1", "a1", "a2", "a3", "d1", "d2", "life", "x", "p1", "bf", "p2"])
         // Each folder (and each ancestor) is one contiguous run.
@@ -20,14 +21,12 @@ import Testing
             let idx = out.indices.filter { out[$0].1 == folder || (out[$0].1?.hasPrefix(folder + " › ") ?? false) }
             #expect(idx == Array(idx.first!...idx.last!), "\(folder) split")
         }
-    }
 
-    @Test func idempotent() {
+        // Idempotent.
         let once = Folders.gathered(row) { $0.1 }
         #expect(titles(Folders.gathered(once) { $0.1 }) == titles(once))
-    }
 
-    @Test func untouchedWhenAlreadyWhole() {
+        // Untouched when already whole.
         let whole: [(String, String?)] = [("a", nil), ("b", "F"), ("c", "F"), ("d", nil)]
         #expect(titles(Folders.gathered(whole) { $0.1 }) == ["a", "b", "c", "d"])
     }

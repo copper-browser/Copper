@@ -132,10 +132,9 @@ private let safariHTML = """
 </HTML>
 """
 
-// MARK: - Chrome's export
-
-@Suite struct FlowBookmarksHTMLChromeTests {
-    @Test func barLooseAndTheRestInOther() {
+@Suite struct FlowBookmarksHTMLTests {
+    @Test func chromesExportReadsLikeItsOwnFileAndKeepsFavoritesAFolder() throws {
+        // Chrome's bar and loose bookmarks, the rest in Other.
         let tree = FlowBookmarksHTML.sections(chromeHTML, layout: .chromium).tree(.chromium)
         #expect(shapes(tree) == [
             .site("News", "https://news.example.com/"),
@@ -149,9 +148,8 @@ private let safariHTML = """
                 .site("Saved on the phone", "https://phone.example.com/"),
             ]),
         ])
-    }
 
-    @Test func landsTheSameTreeAsChromesOwnFile() throws {
+        // The same tree as Chrome's own file.
         let scratch = try HTMLScratch()
         let profile = scratch.root.appendingPathComponent("Default", isDirectory: true)
         try FileManager.default.createDirectory(at: profile, withIntermediateDirectories: true)
@@ -162,9 +160,8 @@ private let safariHTML = """
         #expect(direct.complete && exported.complete)
         #expect(shapes(exported.nodes) == shapes(direct.nodes))
         #expect(FlowBookmarks.count(exported.nodes) == 6)
-    }
 
-    @Test func aCommentIsNotABookmark() {
+        // A comment is not a bookmark.
         let all = FlowBookmarksHTML.parse(chromeHTML)
         func urls(_ nodes: [FlowBookmarksHTML.Node]) -> [String] {
             nodes.flatMap { node in node.isFolder ? urls(node.children) : [node.url ?? ""] }
@@ -172,9 +169,8 @@ private let safariHTML = """
         #expect(!urls(all).contains("https://comment.example.com/"))
         #expect(all.first?.attributes["personal_toolbar_folder"] == "true")
         #expect(all.first?.attributes["add_date"] == "1700000000")
-    }
 
-    @Test func aFolderNamedFavoritesStaysAFolderInChromesLayout() {
+        // A folder named Favorites stays a folder in Chrome's layout.
         let sections = FlowBookmarksHTML.sections(safariHTML, layout: .chromium)
         #expect(sections.bar.isEmpty && sections.menu.isEmpty)
         #expect(titles(sections.other) == ["Favorites", "Bookmarks Menu", "Empty", "Loose"])
@@ -182,12 +178,9 @@ private let safariHTML = """
         #expect(titles(sections.readingList) == ["Read one", "Read two"])
         #expect(titles(sections.tree(.chromium).last?.children ?? []) == ["Favorites", "Bookmarks Menu", "Empty", "Loose", "Reading List"])
     }
-}
 
-// MARK: - Safari's export
-
-@Suite struct FlowBookmarksHTMLSafariTests {
-    @Test func readsSafarisSections() {
+    @Test func safarisExportReadsSectionsTreeAndReadingListById() throws {
+        // Safari's sections.
         let sections = FlowBookmarksHTML.sections(safariHTML, layout: .safari)
         #expect(titles(sections.bar) == ["Example & Co", "Work"])
         #expect(sections.bar[1].children?.map(\.title) == ["Guide — part 1"])
@@ -198,15 +191,13 @@ private let safariHTML = """
         #expect(sections.bookmarkCount == 4)
         #expect(sections.readingListCount == 2)
         #expect(sections.count == 6)
-    }
 
-    @Test func treePutsFavoritesFirstAndDropsEmptyFolders() {
+        // The tree puts Favorites first and drops empty folders.
         let tree = FlowBookmarksHTML.sections(safariHTML, layout: .safari).tree(.safari)
         #expect(titles(tree) == ["Example & Co", "Work", "Bookmarks Menu", "Loose", "Reading List"])
         #expect(tree.last?.children?.count == 2)
-    }
 
-    @Test func readingListByIdEvenWhenTheTitleIsLocalized() {
+        // The Reading List is known by its id even when the title is localized.
         let html = """
         <!DOCTYPE NETSCAPE-Bookmark-file-1>
         <DT><H3 FOLDED ID="com.apple.ReadingList">Leseliste</H3>
@@ -218,13 +209,12 @@ private let safariHTML = """
             <DT><A HREF="https://fav.example.de/">Fav</A>
         </DL><p>
         """
-        let sections = FlowBookmarksHTML.sections(html, layout: .safari)
-        #expect(titles(sections.readingList) == ["Artikel"])
+        let localized = FlowBookmarksHTML.sections(html, layout: .safari)
+        #expect(titles(localized.readingList) == ["Artikel"])
         // A localized Favorites title isn't known: it comes over as a folder.
-        #expect(titles(sections.other) == ["Favoriten"])
-    }
+        #expect(titles(localized.other) == ["Favoriten"])
 
-    @Test func readReturnsSafarisTree() throws {
+        // read() returns Safari's tree.
         let scratch = try HTMLScratch()
         let file = try scratch.write(Data(safariHTML.utf8), "Bookmarks.html")
         let read = FlowBookmarksHTML.read(contentsOf: file, layout: .safari)
@@ -232,13 +222,10 @@ private let safariHTML = """
         #expect(titles(read.nodes) == ["Example & Co", "Work", "Bookmarks Menu", "Loose", "Reading List"])
         #expect(FlowBookmarks.count(read.nodes) == 6)
     }
-}
 
-// MARK: - the format itself
-
-@Suite struct FlowBookmarksHTMLFormatTests {
-    @Test func onlyWebPagesAreKept() {
-        let html = """
+    @Test func onlyWebPagesAreKeptEntitiesDecodeAndLooseMarkupParses() throws {
+        // Only web pages are kept.
+        let mixed = """
         <!DOCTYPE NETSCAPE-Bookmark-file-1>
         <DL><p>
             <DT><H3>Mixed</H3>
@@ -262,16 +249,15 @@ private let safariHTML = """
             </DL><p>
         </DL><p>
         """
-        let sections = FlowBookmarksHTML.sections(html, layout: .chromium)
+        let sections = FlowBookmarksHTML.sections(mixed, layout: .chromium)
         #expect(titles(sections.other.first?.children ?? []) == ["Secure", "Plain", "Upper"])
         // Chrome's layout keeps a folder whose sites all went, as its direct read does.
         #expect(titles(sections.tree(.chromium).first?.children ?? []) == ["Mixed", "Only junk"])
         // Safari's layout leaves it out.
-        #expect(titles(FlowBookmarksHTML.sections(html, layout: .safari).tree(.safari)) == ["Mixed"])
-    }
+        #expect(titles(FlowBookmarksHTML.sections(mixed, layout: .safari).tree(.safari)) == ["Mixed"])
 
-    @Test func entitiesInTitlesAndAddresses() {
-        let html = """
+        // Entities in titles and addresses.
+        let entityHTML = """
         <!DOCTYPE NETSCAPE-Bookmark-file-1>
         <DL><p>
             <DT><A HREF="https://e.example.com/?q=a&amp;b=c&#38;d=e">Tom &amp; Jerry &quot;quoted&quot; &#39;single&#39;</A>
@@ -281,18 +267,54 @@ private let safariHTML = """
               title  </A>
         </DL><p>
         """
-        let nodes = FlowBookmarksHTML.parse(html)
-        #expect(nodes.map(\.title) == [
+        let entities = FlowBookmarksHTML.parse(entityHTML)
+        #expect(entities.map(\.title) == [
             "Tom & Jerry \"quoted\" 'single'",
             "<b>bold</b> — dash — dash",
             "Café & \u{00A0}bar &bogus; fish &amp chips",
             "spaced\n      title",
         ])
-        #expect(nodes.first?.url == "https://e.example.com/?q=a&b=c&d=e")
+        #expect(entities.first?.url == "https://e.example.com/?q=a&b=c&d=e")
+
+        // Loose markup is tolerated.
+        // Lowercase tags, single and bare attribute values, an unclosed <A>,
+        // an unclosed <H3>, a > inside a quoted value, a folder with no list,
+        // and a file that ends before its lists close.
+        let looseHTML = """
+        <!doctype netscape-bookmark-file-1>
+        <dl><p>
+            <dt><h3 add_date=1>Folder one</h3>
+            <dl><p>
+                <dt><a href='https://one.example.com/' title="a > b">One
+                <dt><a href=https://two.example.com/>Two</a>
+            </dl><p>
+            <dt><h3>No list here</h3>
+            <dt><h3>Unclosed title
+            <dl><p>
+                <dt><a HREF="https://three.example.com/">Three <b>bold</b></a>
+        """
+        let loose = FlowBookmarksHTML.parse(looseHTML)
+        #expect(loose.map(\.title) == ["Folder one", "No list here", "Unclosed title"])
+        #expect(loose[0].children.map(\.title) == ["One", "Two"])
+        #expect(loose[0].children[0].attributes["title"] == "a > b")
+        #expect(loose[0].children[1].url == "https://two.example.com/")
+        #expect(loose[1].isFolder && loose[1].children.isEmpty)
+        #expect(loose[2].children.map(\.title) == ["Three bold"])
+
+        // An empty title falls back to the address.
+        let untitledHTML = """
+        <!DOCTYPE NETSCAPE-Bookmark-file-1>
+        <DL><p><DT><A HREF="https://untitled.example.com/page"></A></DL><p>
+        """
+        let other = FlowBookmarksHTML.sections(untitledHTML, layout: .chromium).other
+        #expect(other.count == 1)
+        #expect(other.first?.title.isEmpty == false)
+        #expect(other.first?.url == "https://untitled.example.com/page")
     }
 
-    @Test func duplicatesAtTheTopFoldLikeChromesOwnFiles() {
-        let html = """
+    @Test func duplicatesFoldLikeChromesOwnFilesAndALongFlatLevelFoldsInOnePass() throws {
+        // Duplicates at the top fold like Chrome's own files.
+        let dupes = """
         <!DOCTYPE NETSCAPE-Bookmark-file-1>
         <DL><p>
             <DT><H3 PERSONAL_TOOLBAR_FOLDER="true">Bar</H3>
@@ -315,7 +337,7 @@ private let safariHTML = """
             <DT><A HREF="https://loose.example.com/">Loose</A>
         </DL><p>
         """
-        let tree = FlowBookmarksHTML.sections(html, layout: .chromium).tree(.chromium)
+        let tree = FlowBookmarksHTML.sections(dupes, layout: .chromium).tree(.chromium)
         #expect(shapes(tree) == [
             .site("Same", "https://same.example.com/"),
             .site("Same, retitled", "https://same.example.com/"),
@@ -329,75 +351,37 @@ private let safariHTML = """
                 .site("Loose", "https://loose.example.com/"),
             ]),
         ])
-        let safari = FlowBookmarksHTML.sections(html.replacingOccurrences(of: " PERSONAL_TOOLBAR_FOLDER=\"true\">Bar", with: ">Favorites"), layout: .safari).tree(.safari)
+        let safari = FlowBookmarksHTML.sections(dupes.replacingOccurrences(of: " PERSONAL_TOOLBAR_FOLDER=\"true\">Bar", with: ">Favorites"), layout: .safari).tree(.safari)
         #expect(titles(safari) == ["Same", "Same, retitled", "Trips", "Loose"])
-    }
 
-    @Test func aLongFlatLevelFoldsInOnePass() {
+        // A long flat level folds in one pass.
         // Thousands of loose bookmarks (Chrome's "Other bookmarks" is often
         // like this), every one twice, plus one folder name repeated.
-        var html = "<!DOCTYPE NETSCAPE-Bookmark-file-1>\n<DL><p>\n"
+        var flat = "<!DOCTYPE NETSCAPE-Bookmark-file-1>\n<DL><p>\n"
         for round in 0..<2 {
             for site in 0..<3000 {
-                html += "<DT><A HREF=\"https://loose\(site).example.com/\">Loose \(site)</A>\n"
+                flat += "<DT><A HREF=\"https://loose\(site).example.com/\">Loose \(site)</A>\n"
             }
-            html += "<DT><H3>Again</H3>\n<DL><p>\n<DT><A HREF=\"https://again\(round).example.com/\">Again \(round)</A>\n</DL><p>\n"
+            flat += "<DT><H3>Again</H3>\n<DL><p>\n<DT><A HREF=\"https://again\(round).example.com/\">Again \(round)</A>\n</DL><p>\n"
         }
-        html += "</DL><p>\n"
-        let other = FlowBookmarksHTML.sections(html, layout: .chromium).tree(.chromium).first?.children ?? []
+        flat += "</DL><p>\n"
+        let other = FlowBookmarksHTML.sections(flat, layout: .chromium).tree(.chromium).first?.children ?? []
         #expect(other.count == 3001)
         #expect(other.filter(\.isFolder).map(\.title) == ["Again"])
         #expect(other.first { $0.isFolder }?.children?.map(\.title) == ["Again 0", "Again 1"])
         #expect(FlowBookmarks.count(other) == 3002)
     }
 
-    @Test func toleratesLooseMarkup() {
-        // Lowercase tags, single and bare attribute values, an unclosed <A>,
-        // an unclosed <H3>, a > inside a quoted value, a folder with no list,
-        // and a file that ends before its lists close.
-        let html = """
-        <!doctype netscape-bookmark-file-1>
-        <dl><p>
-            <dt><h3 add_date=1>Folder one</h3>
-            <dl><p>
-                <dt><a href='https://one.example.com/' title="a > b">One
-                <dt><a href=https://two.example.com/>Two</a>
-            </dl><p>
-            <dt><h3>No list here</h3>
-            <dt><h3>Unclosed title
-            <dl><p>
-                <dt><a HREF="https://three.example.com/">Three <b>bold</b></a>
-        """
-        let nodes = FlowBookmarksHTML.parse(html)
-        #expect(nodes.map(\.title) == ["Folder one", "No list here", "Unclosed title"])
-        #expect(nodes[0].children.map(\.title) == ["One", "Two"])
-        #expect(nodes[0].children[0].attributes["title"] == "a > b")
-        #expect(nodes[0].children[1].url == "https://two.example.com/")
-        #expect(nodes[1].isFolder && nodes[1].children.isEmpty)
-        #expect(nodes[2].children.map(\.title) == ["Three bold"])
-    }
-
-    @Test func emptyTitleFallsBackToTheAddress() {
-        let html = """
-        <!DOCTYPE NETSCAPE-Bookmark-file-1>
-        <DL><p><DT><A HREF="https://untitled.example.com/page"></A></DL><p>
-        """
-        let other = FlowBookmarksHTML.sections(html, layout: .chromium).other
-        #expect(other.count == 1)
-        #expect(other.first?.title.isEmpty == false)
-        #expect(other.first?.url == "https://untitled.example.com/page")
-    }
-
-    @Test func recognisesABookmarkFileAndNothingElse() {
+    @Test func recognisesABookmarkFileAndReadsUTF8UTF16AndLatin1() throws {
+        // A bookmark file is recognised, and nothing else.
         #expect(FlowBookmarksHTML.isBookmarkFile(chromeHTML))
         #expect(FlowBookmarksHTML.isBookmarkFile(safariHTML))
         #expect(FlowBookmarksHTML.isBookmarkFile("<DL><p><DT><A HREF=\"https://x.example.com/\">x</A></DL>"))
         #expect(!FlowBookmarksHTML.isBookmarkFile("<html><body>hello</body></html>"))
         #expect(!FlowBookmarksHTML.isBookmarkFile("Title,URL,Username,Password,Notes,OTPAuth\n"))
         #expect(!FlowBookmarksHTML.isBookmarkFile(""))
-    }
 
-    @Test func readsUTF8WithAMarkUTF16AndLatin1() throws {
+        // UTF-8 with a mark, UTF-16 and Latin-1 all read.
         let scratch = try HTMLScratch()
         let html = "<!DOCTYPE NETSCAPE-Bookmark-file-1>\n<DL><p><DT><A HREF=\"https://cafe.example.com/\">Café</A></DL><p>\n"
         var marked = Data([0xEF, 0xBB, 0xBF])
@@ -411,7 +395,8 @@ private let safariHTML = """
         }
     }
 
-    @Test func aFileThatIsNotBookmarksIsAFailedRead() throws {
+    @Test func aFailedReadIsNotAnEmptyRead() throws {
+        // A file that is not bookmarks, or is gone, is a failed read.
         let scratch = try HTMLScratch()
         let csv = try scratch.write(Data("Title,URL,Username,Password\n".utf8), "Passwords.csv")
         let missing = scratch.root.appendingPathComponent("gone.html")
@@ -421,13 +406,11 @@ private let safariHTML = """
             #expect(read.failedFiles == [file])
             #expect(read.nodes.isEmpty)
         }
-    }
 
-    @Test func aRealFileWithNoBookmarksIsACompleteEmptyRead() throws {
-        let scratch = try HTMLScratch()
-        let html = "<!DOCTYPE NETSCAPE-Bookmark-file-1>\n<TITLE>Bookmarks</TITLE>\n<H1>Bookmarks</H1>\n<DL><p>\n</DL><p>\n"
-        let read = FlowBookmarksHTML.read(contentsOf: try scratch.write(Data(html.utf8), "empty.html"), layout: .chromium)
-        #expect(read.complete)
-        #expect(read.nodes.isEmpty)
+        // A real file with no bookmarks is a complete, empty read.
+        let emptyHTML = "<!DOCTYPE NETSCAPE-Bookmark-file-1>\n<TITLE>Bookmarks</TITLE>\n<H1>Bookmarks</H1>\n<DL><p>\n</DL><p>\n"
+        let empty = FlowBookmarksHTML.read(contentsOf: try scratch.write(Data(emptyHTML.utf8), "empty.html"), layout: .chromium)
+        #expect(empty.complete)
+        #expect(empty.nodes.isEmpty)
     }
 }

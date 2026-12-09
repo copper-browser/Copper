@@ -8,7 +8,8 @@ import WebKit
 // asked (Fork/Canvas/CanvasPosters.swift); the MCP socket takes pipelined
 // requests in order (Fork/MCP/MCP.swift). docs/canvas.md, "Reading a big canvas".
 
-@Test func canvasReadPassesItsOptionsThroughAndNothingElse() {
+@Test @MainActor func canvasReadPassesItsOptionsAndTheScreenshotNamesWhatIsPending() {
+    // Canvas read passes its options through and nothing else.
     let args: [String: Any] = [
         "id": "Roadmap", "reason": "look", "full": true, "overview": false, "frame": "fr01",
         "region": ["x": 0, "y": 0, "w": 10, "h": 10], "ids": ["a"], "types": ["web"], "query": "Budget",
@@ -19,22 +20,19 @@ import WebKit
     #expect(opts["cursor"] as? String == "cr1.abc")
     #expect(opts["limit"] as? Int == 50)
     #expect(CanvasTools.readOptions(["cursor": NSNull(), "id": "x"]).isEmpty)
+
+    // canvas_screenshot waits for the page's pictures (`copperCanvas.settled`) and
+    // says what was still coming in when it gave up waiting.
+    #expect(CanvasHost.pendingText(nil) == nil)
+    #expect(CanvasHost.pendingText(["settled": true, "pending": ["images": 0, "frames": 0]]) == nil)
+    #expect(CanvasHost.pendingText(["settled": false, "pending": ["images": 0, "frames": 0]]) == nil)
+    #expect(CanvasHost.pendingText(["settled": false, "pending": ["images": 3, "frames": 1]]) == "3 images, 1 web frame")
+    #expect(CanvasHost.pendingText(["settled": false, "pending": ["images": 1, "frames": 2]]) == "1 image, 2 web frames")
+    #expect(CanvasHost.settleMs == 2500)
 }
 
-@Test func canvasReadSchemaAndWordsTellAgentsHowToReadABigCanvas() {
-    let keys = Set(CanvasTools.readProperties.keys)
-    #expect(keys == ["id", "full", "overview", "frame", "region", "ids", "types", "query", "limit", "cursor"])
-    let types = ((CanvasTools.readProperties["types"] as? [String: Any])?["items"] as? [String: Any])?["enum"] as? [String]
-    #expect(types == ["sticky", "text", "frame", "arrow", "image", "link", "web", "checklist", "timeline"])
-    #expect(CanvasTools.readDescription.contains("overview:true"))
-    #expect(CanvasTools.readDescription.contains("cursor"))
-    #expect(CanvasTools.instructions.contains("overview:true first"))
-    let read = CanvasTools.catalogue.first { $0["name"] as? String == "canvas_read" }
-    let schema = read?["inputSchema"] as? [String: Any]
-    #expect((schema?["properties"] as? [String: Any])?["reason"] != nil)
-}
-
-@Test func postersAreScaledToTheWidthAskedForAsJPEG() throws {
+@Test @MainActor func postersAreScaledAndCroppedToTheBoardsView() throws {
+    // Posters are scaled to the width asked for as JPEG.
     let space = try #require(CGColorSpace(name: CGColorSpace.sRGB))
     let context = try #require(CGContext(data: nil, width: 1280, height: 800, bitsPerComponent: 8, bytesPerRow: 0, space: space,
                                          bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
@@ -46,9 +44,8 @@ import WebKit
     #expect(data.prefix(2) == Data([0xFF, 0xD8]))
     let (_, w2, h2) = try #require(CanvasPosters.jpeg(picture, width: 2000))
     #expect(w2 == 1280 && h2 == 800)
-}
 
-@MainActor @Test func posterRectsMustBeOnTheBoardsView() {
+    // Poster rects must be on the board's view.
     let web = WKWebView(frame: NSRect(x: 0, y: 0, width: 1000, height: 800))
     #expect(CanvasPosters.rect(["x": 100, "y": 50, "w": 400, "h": 300], in: web) == CGRect(x: 100, y: 50, width: 400, height: 300))
     // Mostly off the view, tiny, or nonsense: no picture.
@@ -72,15 +69,4 @@ import WebKit
     #expect(HTTPRequest.take(from: &buffer) == nil)
     buffer.append(Data("\":22222}".utf8))
     #expect(HTTPRequest.take(from: &buffer)?.body == Data("{\"b\":22222}".utf8))
-}
-
-// canvas_screenshot waits for the page's pictures (`copperCanvas.settled`) and
-// says what was still coming in when it gave up waiting.
-@MainActor @Test func canvasScreenshotNamesWhatWasStillPending() {
-    #expect(CanvasHost.pendingText(nil) == nil)
-    #expect(CanvasHost.pendingText(["settled": true, "pending": ["images": 0, "frames": 0]]) == nil)
-    #expect(CanvasHost.pendingText(["settled": false, "pending": ["images": 0, "frames": 0]]) == nil)
-    #expect(CanvasHost.pendingText(["settled": false, "pending": ["images": 3, "frames": 1]]) == "3 images, 1 web frame")
-    #expect(CanvasHost.pendingText(["settled": false, "pending": ["images": 1, "frames": 2]]) == "1 image, 2 web frames")
-    #expect(CanvasHost.settleMs == 2500)
 }

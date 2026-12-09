@@ -6,12 +6,12 @@ import Testing
 // stuck in open() (a macOS privacy prompt nobody answers) times out with an
 // error that says what to try. Fork/MCP/OffMainWrite.swift.
 
-private let blocked: OffMainWrite.Writer = { _, _ in Thread.sleep(forTimeInterval: 3) }
+private let blocked: OffMainWrite.Writer = { _, _ in Thread.sleep(forTimeInterval: 0.35) }
 
-@Test func offMainWriteTimesOutOnABlockedWriter() async {
+@Test func offMainWriteTimesOutAsyncAndBlocking() async {
     let started = Date()
     do {
-        try await OffMainWrite.write(Data([1]), to: URL(fileURLWithPath: "/Volumes/Stuck/x.png"), timeout: 0.2, writer: blocked)
+        try await OffMainWrite.write(Data([1]), to: URL(fileURLWithPath: "/Volumes/Stuck/x.png"), timeout: 0.1, writer: blocked)
         Issue.record("a blocked write returned")
     } catch let timedOut as OffMainWrite.TimedOut {
         #expect(timedOut.path == "/Volumes/Stuck/x.png")
@@ -19,6 +19,9 @@ private let blocked: OffMainWrite.Writer = { _, _ in Thread.sleep(forTimeInterva
         #expect(timedOut.description.contains("/tmp"))
     } catch {
         Issue.record("wrong error: \(error)")
+    }
+    #expect(throws: OffMainWrite.TimedOut.self) {
+        try OffMainWrite.writeBlocking(Data(), to: URL(fileURLWithPath: "/x"), timeout: 0.1, writer: blocked)
     }
     #expect(Date().timeIntervalSince(started) < 2)
 }
@@ -28,21 +31,13 @@ private let blocked: OffMainWrite.Writer = { _, _ in Thread.sleep(forTimeInterva
     // The main actor keeps running work while a write is stuck.
     var ticks = 0
     let ticker = Task { @MainActor in
-        for _ in 0..<5 { ticks += 1; try? await Task.sleep(nanoseconds: 20_000_000) }
+        for _ in 0..<4 { ticks += 1; try? await Task.sleep(nanoseconds: 15_000_000) }
     }
     await #expect(throws: OffMainWrite.TimedOut.self) {
-        try await OffMainWrite.write(Data(), to: URL(fileURLWithPath: "/x"), timeout: 0.3, writer: blocked)
+        try await OffMainWrite.write(Data(), to: URL(fileURLWithPath: "/x"), timeout: 0.12, writer: blocked)
     }
     await ticker.value
-    #expect(ticks == 5)
-}
-
-@Test func offMainWriteBlockingTimesOutToo() {
-    let started = Date()
-    #expect(throws: OffMainWrite.TimedOut.self) {
-        try OffMainWrite.writeBlocking(Data(), to: URL(fileURLWithPath: "/x"), timeout: 0.2, writer: blocked)
-    }
-    #expect(Date().timeIntervalSince(started) < 2)
+    #expect(ticks == 4)
 }
 
 @Test func offMainWriteWritesAndPassesErrorsThrough() async throws {

@@ -40,8 +40,9 @@ private func leaks(_ text: String, _ secret: String) -> [String] { encodings(of:
 
 @Suite("AgentSecrets scrubber")
 struct AgentSecretsScrubberTests {
-    @Test("Raw, JSON, double-JSON, URL-encoded and HTML forms all become the placeholder")
-    func everyEncoding() throws {
+    @Test("Every encoding becomes the placeholder; digits-only secrets go only where they stand alone; a three-character value is too short to hunt for")
+    func everyEncodingDigitsAndTooShort() throws {
+        // Raw, JSON, double-JSON, URL-encoded and HTML forms all become the placeholder.
         let tab = UUID(), secret = freshSecret()
         AgentSecrets.remember(secret, tab: tab)
         defer { AgentSecrets.forget(tab: tab) }
@@ -56,91 +57,82 @@ struct AgentSecretsScrubberTests {
         #expect(leaks(clean, secret).isEmpty)
         #expect(clean.contains(P))
         #expect(AgentSecrets.count(tab: tab) == 1)
-    }
 
-    @Test("Digits-only secrets go only where they stand alone")
-    func digits() {
-        let tab = UUID()
+        // Digits-only secrets go only where they stand alone.
+        let digitsTab = UUID()
         let otp = String(format: "%06d", Int.random(in: 100_000...999_999))
         let card = "4" + (0..<15).map { _ in String(Int.random(in: 0...9)) }.joined()
-        AgentSecrets.remember(otp, tab: tab)
-        AgentSecrets.remember(card, tab: tab)
-        defer { AgentSecrets.forget(tab: tab) }
+        AgentSecrets.remember(otp, tab: digitsTab)
+        AgentSecrets.remember(card, tab: digitsTab)
+        defer { AgentSecrets.forget(tab: digitsTab) }
         #expect(AgentSecrets.scrub("code: \(otp).") == "code: \(P).")
         #expect(AgentSecrets.scrub("ref e\(otp) and 9\(otp)9") == "ref e\(otp) and 9\(otp)9")
         let grouped = stride(from: 0, to: 16, by: 4).map { i in String(Array(card)[i..<i + 4]) }
         let shown = AgentSecrets.scrub("[\(card)] \(grouped.joined(separator: " ")) \(grouped.joined(separator: "-"))")
         #expect(!shown.contains(card) && !shown.contains(grouped.joined(separator: " ")) && !shown.contains(grouped.joined(separator: "-")))
-    }
 
-    @Test("A three-character value is too short to hunt for in text")
-    func tooShort() {
-        let tab = UUID()
-        AgentSecrets.remember("q7!", tab: tab)
-        defer { AgentSecrets.forget(tab: tab) }
+        // A three-character value is too short to hunt for in text.
+        let shortTab = UUID()
+        AgentSecrets.remember("q7!", tab: shortTab)
+        defer { AgentSecrets.forget(tab: shortTab) }
         #expect(AgentSecrets.scrub("q7! stays") == "q7! stays")
     }
 
-    @Test("The secret set dies with the tab")
-    func diesWithTab() {
+    @Test("The secret set dies with the tab, and with a real tab's close")
+    @MainActor func diesWithTabAndRealTabCloses() {
         let tab = UUID(), secret = freshSecret()
         AgentSecrets.remember(secret, tab: tab)
         #expect(AgentSecrets.scrub(secret) == P)
         AgentSecrets.forget(tab: tab)
         #expect(AgentSecrets.count(tab: tab) == 0)
         #expect(AgentSecrets.scrub(secret) == secret)
-    }
 
-    @Test("A real tab's secrets go when it closes")
-    @MainActor func realTabCloses() {
+        // A real tab's secrets go when it closes.
         _ = NSApplication.shared
-        let tab = Tab(), secret = freshSecret()
-        AgentSecrets.remember(secret, tab: tab.id)
-        #expect(AgentSecrets.count(tab: tab.id) == 1)
-        tab.close()
-        #expect(AgentSecrets.count(tab: tab.id) == 0)
-        #expect(AgentSecrets.scrub("x \(secret) y") == "x \(secret) y")
+        let real = Tab(), realSecret = freshSecret()
+        AgentSecrets.remember(realSecret, tab: real.id)
+        #expect(AgentSecrets.count(tab: real.id) == 1)
+        real.close()
+        #expect(AgentSecrets.count(tab: real.id) == 0)
+        #expect(AgentSecrets.scrub("x \(realSecret) y") == "x \(realSecret) y")
     }
 
-    @Test("A model request stays valid JSON with the secret out of keys and values")
-    func jsonBodies() throws {
-        let tab = UUID(), secret = freshSecret()
-        AgentSecrets.remember(secret, tab: tab)
-        defer { AgentSecrets.forget(tab: tab) }
-        let state: [String: Any] = ["page": ["text": "Checking \(secret)", "title": secret],
-                                    "elements": [["label": "Password", "value": secret]], secret: [secret, 3, true]]
-        let body = Jev.body(model: "jev-test", state: state, questions: ["operation": ["goal": "sign in as \(secret)"]])
+    @Test("A model request stays valid JSON; errors, network listings, the driver timeline and the summary are scrubbed; every sign-in refusal names no password")
+    @MainActor func modelRequestsErrorsLogsAndRefusals() throws {
+        // A model request stays valid JSON with the secret out of keys and values.
+        let modelTab = UUID(), modelSecret = freshSecret()
+        AgentSecrets.remember(modelSecret, tab: modelTab)
+        defer { AgentSecrets.forget(tab: modelTab) }
+        let state: [String: Any] = ["page": ["text": "Checking \(modelSecret)", "title": modelSecret],
+                                    "elements": [["label": "Password", "value": modelSecret]], modelSecret: [modelSecret, 3, true]]
+        let body = Jev.body(model: "jev-test", state: state, questions: ["operation": ["goal": "sign in as \(modelSecret)"]])
         let data = try JSONSerialization.data(withJSONObject: body)
         let text = String(data: data, encoding: .utf8)!
-        #expect(leaks(text, secret).isEmpty)
+        #expect(leaks(text, modelSecret).isEmpty)
         #expect(text.contains(P))
         #expect((try? JSONSerialization.jsonObject(with: data)) != nil)
-    }
 
-    @Test("Errors, network listings and the driver timeline are scrubbed")
-    @MainActor func errorsAndLogs() {
-        let tab = UUID(), secret = freshSecret()
-        AgentSecrets.remember(secret, tab: tab)
-        defer { AgentSecrets.forget(tab: tab) }
-        let error = AgentSecrets.scrub(error: Tools.Failure(text: "the page said: \(secret)"))
+        // Errors, network listings and the driver timeline are scrubbed.
+        let logTab = UUID(), logSecret = freshSecret()
+        AgentSecrets.remember(logSecret, tab: logTab)
+        defer { AgentSecrets.forget(tab: logTab) }
+        let error = AgentSecrets.scrub(error: Tools.Failure(text: "the page said: \(logSecret)"))
         let said = (error as? Tools.Failure)?.text ?? ""
-        #expect(leaks(said, secret).isEmpty)
-        let component = secret.addingPercentEncoding(withAllowedCharacters: CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.!~*'()"))!
+        #expect(leaks(said, logSecret).isEmpty)
+        let component = logSecret.addingPercentEncoding(withAllowedCharacters: CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.!~*'()"))!
         let entry = NetLog.Entry(id: 1, method: "POST", url: "https://login.test/collect?pw=\(component)", kind: "fetch", status: 200, error: nil)
         let listing = delivered(NetLog.lines([entry], includeStatic: true, limit: 10).joined(separator: "\n"))
         #expect(!listing.contains(component) && listing.contains(P))
-        var outcome = Drive.Outcome(operation: "TYPE_TEXT", label: "Email \(secret)", text: secret)
-        outcome.error = "failed: \(secret)"
+        var outcome = Drive.Outcome(operation: "TYPE_TEXT", label: "Email \(logSecret)", text: logSecret)
+        outcome.error = "failed: \(logSecret)"
         let shown = Drive.scrubbed(outcome)
-        #expect(leaks([shown.label, shown.text ?? "", shown.error ?? ""].joined(separator: " "), secret).isEmpty)
+        #expect(leaks([shown.label, shown.text ?? "", shown.error ?? ""].joined(separator: " "), logSecret).isEmpty)
         // The one-line summary a tool leaves for _meta.summary.
         let summary = Tools.SummaryBox()
-        summary.line = "signed in · \(secret)"
-        #expect(leaks(summary.line ?? "", secret).isEmpty)
-    }
+        summary.line = "signed in · \(logSecret)"
+        #expect(leaks(summary.line ?? "", logSecret).isEmpty)
 
-    @Test("Every sign-in refusal says what to do and never names the password")
-    func refusals() {
+        // Every sign-in refusal says what to do and never names the password.
         #expect(SignIn.refusal("ok", account: "ann@login.test") == nil)
         for word in ["not-password", "hidden-password", "other-account", "echoed", "no-fields", "anything"] {
             let said = SignIn.refusal(word, account: "ann@login.test")
@@ -167,7 +159,7 @@ struct AgentSecretsScrubberTests {
     web.loadHTMLString(html, baseURL: URL(string: "https://login.test/"))
     for _ in 0..<300 {
         if !web.isLoading, (try? await web.evaluateJavaScript("document.readyState")) as? String == "complete" { break }
-        try await Task.sleep(nanoseconds: 20_000_000)
+        try await Task.sleep(nanoseconds: 10_000_000)
     }
     // A navigation arms the forms script (Tab.arm); a test's load may not
     // have, and the script is a no-op when it is already in.
@@ -310,55 +302,50 @@ struct AgentSecretsPageTests {
         }
     }
 
-    @Test("Sign-in refuses a page with no real password box, and fills nothing")
-    func refusesNonPasswordTarget() async throws {
-        let tab = try await loginTab("""
+    @Test("Sign-in refuses (and fills nothing) with no real password box, a password box not shown yet, someone else's account, or a page that echoes the password")
+    func signInRefusals() async throws {
+        let secret = freshSecret()
+        // The email/password values left in a page's boxes.
+        func inputValues(_ tab: Tab) async throws -> String {
+            try await Tools.evaluate(tab.web, function: "() => [...document.querySelectorAll('input')].map(i => i.value).join('|')", ref: "", frame: nil)
+        }
+
+        // No real password box.
+        let plain = try await loginTab("""
         <!doctype html><html><body><form>
         <input id="email" type="email"><input id="pw" type="text" name="password" placeholder="Password">
         </form></body></html>
         """)
-        defer { tab.close() }
-        let secret = freshSecret()
-        let word = await tab.signIn(user: "ann@login.test", password: secret)
+        defer { plain.close() }
+        let word = await plain.signIn(user: "ann@login.test", password: secret)
         #expect(word != "ok")
         #expect(SignIn.refusal(word, account: "ann@login.test") != nil)
-        let values = try await Tools.evaluate(tab.web, function: "() => [...document.querySelectorAll('input')].map(i => i.value).join('|')", ref: "", frame: nil)
-        #expect(!values.contains(secret))
-    }
+        #expect(try await !inputValues(plain).contains(secret))
 
-    @Test("Sign-in refuses a password box that is not shown yet (account step first)")
-    func refusesHiddenPasswordBox() async throws {
-        let tab = try await loginTab("""
+        // A password box that is not shown yet (account step first).
+        let hidden = try await loginTab("""
         <!doctype html><html><body><form>
         <input id="email" type="email"><input id="pw" type="password" style="opacity:0">
         </form></body></html>
         """)
-        defer { tab.close() }
-        let secret = freshSecret()
-        #expect(await tab.signIn(user: "ann@login.test", password: secret) == "hidden-password")
-        let values = try await Tools.evaluate(tab.web, function: "() => [...document.querySelectorAll('input')].map(i => i.value).join('|')", ref: "", frame: nil)
-        #expect(!values.contains(secret))
-    }
+        defer { hidden.close() }
+        #expect(await hidden.signIn(user: "ann@login.test", password: secret) == "hidden-password")
+        #expect(try await !inputValues(hidden).contains(secret))
 
-    @Test("Sign-in refuses when the account box holds someone else")
-    func refusesOtherAccount() async throws {
-        let tab = try await loginTab("""
+        // The account box holds someone else.
+        let other = try await loginTab("""
         <!doctype html><html><body><form>
         <input id="email" type="email" value="someone.else@login.test"><input id="pw" type="password">
         </form></body></html>
         """)
-        defer { tab.close() }
-        let secret = freshSecret()
-        #expect(await tab.signIn(user: "ann@login.test", password: secret) == "other-account")
-        let values = try await Tools.evaluate(tab.web, function: "() => [...document.querySelectorAll('input')].map(i => i.value).join('|')", ref: "", frame: nil)
-        #expect(!values.contains(secret))
+        defer { other.close() }
+        #expect(await other.signIn(user: "ann@login.test", password: secret) == "other-account")
+        #expect(try await !inputValues(other).contains(secret))
         // The same account, written differently, is not someone else.
-        #expect(await tab.signIn(user: "Someone.Else@login.test ", password: secret) == "ok")
-    }
+        #expect(await other.signIn(user: "Someone.Else@login.test ", password: secret) == "ok")
 
-    @Test("A page that copies the password into another box gets every copy emptied")
-    func emptiesEchoes() async throws {
-        let tab = try await loginTab("""
+        // A page that copies the password into another box gets every copy emptied.
+        let echo = try await loginTab("""
         <!doctype html><html><body><form>
         <input id="email" type="email"><input id="pw" type="password">
         <input id="mirror" type="text">
@@ -369,11 +356,9 @@ struct AgentSecretsPageTests {
         </script>
         </body></html>
         """)
-        defer { tab.close() }
-        let secret = freshSecret()
-        #expect(await tab.signIn(user: "ann@login.test", password: secret) == "echoed")
-        let values = try await Tools.evaluate(tab.web, function: "() => [...document.querySelectorAll('input')].map(i => i.value).join('|')", ref: "", frame: nil)
-        #expect(!values.contains(secret))
+        defer { echo.close() }
+        #expect(await echo.signIn(user: "ann@login.test", password: secret) == "echoed")
+        #expect(try await !inputValues(echo).contains(secret))
         // And had a copy survived, the answer still would not say it.
         #expect(leaks(delivered("saw \(secret)"), secret).isEmpty)
     }
@@ -465,16 +450,16 @@ struct AgentSecretsPageTests {
     private func waitFrames(_ tab: Tab, want: Int) async throws {
         for _ in 0..<80 {
             if await Tools.Frames.live(tab.web).count >= want { return }
-            try await Task.sleep(for: .milliseconds(50))
+            try await Task.sleep(for: .milliseconds(20))
         }
         let got = await Tools.Frames.live(tab.web).count
         #expect(got >= want, "expected at least \(want) live subframes, got \(got)")
     }
 
-    @Test("AgentAutofill.place rejects hidden 0x0, opacity:0, filter:opacity(0), abs/fixed offscreen, sr-only clip, clip-path, covered (incl. pointer-events:none), and overflow:hidden cross-origin iframes (both auto and explicit frame:)")
-    func autofillPlaceRejectsHiddenOuterCardIframes() async throws {
+    @Test("AgentAutofill.place: rejects hidden/covered cross-origin card iframes (auto and explicit frame:), selects a single visible one, refuses ambiguous multi-frame, and ignores a focus-stealing iframe")
+    func autofillPlaceCrossOriginIframes() async throws {
         let srv = try LocalFixtureServer(routes: [
-            "/top": """
+            "/hidden": """
             <!doctype html><html><body>
             <form><input id="cn" type="text" autocomplete="cc-name"></form>
             <iframe id="zero" width="0" height="0" style="border:0" src="http://localhost:{{PORT}}/card"></iframe>
@@ -500,91 +485,27 @@ struct AgentSecretsPageTests {
             <form><input id="num" type="text" autocomplete="cc-number" style="width:180px;height:24px"></form>
             </body></html>
             """,
-        ])
-        defer { srv.stop() }
-        let tab = try await openURLTab(URL(string: "http://127.0.0.1:\(srv.port)/top")!)
-        defer { tab.close() }
-        try await waitFrames(tab, want: 10)
-        let live = await Tools.Frames.live(tab.web)
-        #expect(live.count == 10, "all 10 hidden cross-origin iframes must be live")
-        for entry in live {
-            let spot = try #require(SignIn.spot(entry.info))
-            let fp = await tab.fieldsPresent(at: spot)
-            #expect(fp.contains(.cardNumber), "precondition: each hidden iframe holds a cardNumber field")
-            let vis = await Tools.Frames.isVisible(entry.info, in: tab.web)
-            #expect(!vis, "hidden/clipped/covered iframe f\(entry.number) must fail isVisible")
-        }
-        // Auto-selection rejects all 10 hidden cross-origin iframes
-        let target = try await AgentAutofill.place([:], tab: tab, kind: "card")
-        #expect(target.frame == nil, "hidden cross-origin card iframes must NEVER be auto-selected")
-        #expect(target.host == "127.0.0.1")
-
-        // Explicit `frame: fN` also refuses EVERY hidden/covered frame
-        for entry in live {
-            var refusedExplicit = false
-            do {
-                _ = try await AgentAutofill.place(["frame": "f\(entry.number)"], tab: tab, kind: "card")
-            } catch {
-                refusedExplicit = error.localizedDescription.contains("not visible")
-            }
-            #expect(refusedExplicit, "explicit frame: f\(entry.number) must throw when hidden/covered")
-        }
-    }
-
-    @Test("AgentAutofill.place selects a single visible cross-origin card iframe over top-page cc-name, and refuses ambiguous multi-frame")
-    func autofillPlaceSingleVisibleCardIframeAndMultiRefusal() async throws {
-        let srv = try LocalFixtureServer(routes: [
             "/single": """
             <!doctype html><html><body>
             <form><input id="cn" type="text" autocomplete="cc-name"></form>
             <div id="scroller" style="height:260px;overflow:auto;border:1px solid #ccc">
               <div style="height:2000px">Long order summary inside overflow:auto checkout panel</div>
-              <iframe id="stripe" width="320" height="80" src="http://localhost:{{PORT}}/card"></iframe>
+              <iframe id="stripe" width="320" height="80" src="http://localhost:{{PORT}}/card-wide"></iframe>
             </div>
             </body></html>
             """,
             "/double": """
             <!doctype html><html><body>
-            <iframe id="a" width="320" height="80" src="http://localhost:{{PORT}}/card"></iframe>
-            <iframe id="b" width="320" height="80" src="http://localhost:{{PORT}}/card"></iframe>
+            <iframe id="a" width="320" height="80" src="http://localhost:{{PORT}}/card-wide"></iframe>
+            <iframe id="b" width="320" height="80" src="http://localhost:{{PORT}}/card-wide"></iframe>
             </body></html>
             """,
-            "/card": """
+            "/card-wide": """
             <!doctype html><html><body>
             <form><input id="num" type="text" autocomplete="cc-number" style="width:200px;height:28px"></form>
             </body></html>
             """,
-        ])
-        defer { srv.stop() }
-
-        // 1. Single visible hosted card iframe inside an overflow:auto scroll panel -> selected cleanly AND scrollTop restored!
-        let t1 = try await openURLTab(URL(string: "http://127.0.0.1:\(srv.port)/single")!)
-        defer { t1.close() }
-        try await waitFrames(t1, want: 1)
-        let target = try await AgentAutofill.place([:], tab: t1, kind: "card")
-        #expect(target.frame != nil, "single visible hosted card iframe (including inside overflow:auto panel) should be selected")
-        #expect(target.host == "localhost")
-        let scrollAfter = try await t1.web.evaluateJavaScript("({ win: window.scrollY, box: document.getElementById('scroller').scrollTop })") as? [String: NSNumber]
-        #expect(scrollAfter?["win"]?.doubleValue == 0, "window.scrollY must be restored after visibility check")
-        #expect(scrollAfter?["box"]?.doubleValue == 0, "overflow:auto parent scrollTop must be restored after visibility check")
-
-        // 2. Two visible card iframes -> refuses ambiguously and asks for `frame:`
-        let t2 = try await openURLTab(URL(string: "http://127.0.0.1:\(srv.port)/double")!)
-        defer { t2.close() }
-        try await waitFrames(t2, want: 2)
-        var threwAmbiguous = false
-        do {
-            _ = try await AgentAutofill.place([:], tab: t2, kind: "card")
-        } catch {
-            threwAmbiguous = error.localizedDescription.contains("several embedded frames")
-        }
-        #expect(threwAmbiguous, "multiple visible card iframes must throw asking for explicit frame:")
-    }
-
-    @Test("AgentAutofill.place ignores focus-stealing cross-origin iframe when top page has visible identity fields")
-    func autofillPlaceIgnoresFocusSteal() async throws {
-        let srv = try LocalFixtureServer(routes: [
-            "/top": """
+            "/focus": """
             <!doctype html><html><body>
             <form>
               <input id="name" type="text" autocomplete="name">
@@ -601,13 +522,68 @@ struct AgentSecretsPageTests {
             """,
         ])
         defer { srv.stop() }
-        let tab = try await openURLTab(URL(string: "http://127.0.0.1:\(srv.port)/top")!)
-        defer { tab.close() }
-        try await waitFrames(tab, want: 1)
+        let base = "http://127.0.0.1:\(srv.port)"
+
+        // Hidden 0x0, opacity:0, filter:opacity(0), abs/fixed offscreen, sr-only clip, clip-path, covered (incl. pointer-events:none) and overflow:hidden iframes.
+        let hiddenTab = try await openURLTab(URL(string: "\(base)/hidden")!)
+        try await waitFrames(hiddenTab, want: 10)
+        let live = await Tools.Frames.live(hiddenTab.web)
+        #expect(live.count == 10, "all 10 hidden cross-origin iframes must be live")
+        for entry in live {
+            let spot = try #require(SignIn.spot(entry.info))
+            let fp = await hiddenTab.fieldsPresent(at: spot)
+            #expect(fp.contains(.cardNumber), "precondition: each hidden iframe holds a cardNumber field")
+            let vis = await Tools.Frames.isVisible(entry.info, in: hiddenTab.web)
+            #expect(!vis, "hidden/clipped/covered iframe f\(entry.number) must fail isVisible")
+        }
+        // Auto-selection rejects all 10 hidden cross-origin iframes
+        let hiddenTarget = try await AgentAutofill.place([:], tab: hiddenTab, kind: "card")
+        #expect(hiddenTarget.frame == nil, "hidden cross-origin card iframes must NEVER be auto-selected")
+        #expect(hiddenTarget.host == "127.0.0.1")
+
+        // Explicit `frame: fN` also refuses EVERY hidden/covered frame
+        for entry in live {
+            var refusedExplicit = false
+            do {
+                _ = try await AgentAutofill.place(["frame": "f\(entry.number)"], tab: hiddenTab, kind: "card")
+            } catch {
+                refusedExplicit = error.localizedDescription.contains("not visible")
+            }
+            #expect(refusedExplicit, "explicit frame: f\(entry.number) must throw when hidden/covered")
+        }
+        hiddenTab.close()
+
+        // A single visible hosted card iframe inside an overflow:auto scroll panel -> selected cleanly AND scrollTop restored!
+        let t1 = try await openURLTab(URL(string: "\(base)/single")!)
+        try await waitFrames(t1, want: 1)
+        let target = try await AgentAutofill.place([:], tab: t1, kind: "card")
+        #expect(target.frame != nil, "single visible hosted card iframe (including inside overflow:auto panel) should be selected")
+        #expect(target.host == "localhost")
+        let scrollAfter = try await t1.web.evaluateJavaScript("({ win: window.scrollY, box: document.getElementById('scroller').scrollTop })") as? [String: NSNumber]
+        #expect(scrollAfter?["win"]?.doubleValue == 0, "window.scrollY must be restored after visibility check")
+        #expect(scrollAfter?["box"]?.doubleValue == 0, "overflow:auto parent scrollTop must be restored after visibility check")
+        t1.close()
+
+        // Two visible card iframes -> refuses ambiguously and asks for `frame:`
+        let t2 = try await openURLTab(URL(string: "\(base)/double")!)
+        try await waitFrames(t2, want: 2)
+        var threwAmbiguous = false
+        do {
+            _ = try await AgentAutofill.place([:], tab: t2, kind: "card")
+        } catch {
+            threwAmbiguous = error.localizedDescription.contains("several embedded frames")
+        }
+        #expect(threwAmbiguous, "multiple visible card iframes must throw asking for explicit frame:")
+        t2.close()
+
+        // A focus-stealing cross-origin iframe is ignored when the top page has visible identity fields.
+        let focusTab = try await openURLTab(URL(string: "\(base)/focus")!)
+        try await waitFrames(focusTab, want: 1)
         try await Task.sleep(for: .milliseconds(150))
-        let target = try await AgentAutofill.place([:], tab: tab, kind: "identity")
-        #expect(target.frame == nil, "top page with visible identity fields must win even when cross-origin iframe steals caret focus")
-        #expect(target.host == "127.0.0.1")
+        let focusTarget = try await AgentAutofill.place([:], tab: focusTab, kind: "identity")
+        #expect(focusTarget.frame == nil, "top page with visible identity fields must win even when cross-origin iframe steals caret focus")
+        #expect(focusTarget.host == "127.0.0.1")
+        focusTab.close()
     }
 
     @Test("SIGN_IN_OTP availability: offered only on non-private tab with visible OTP field (single or split) + shared TOTP credential for exact origin; omitted for SMS/unshared/private/hidden-iframe")
@@ -1085,7 +1061,7 @@ private final class LocalFixtureServer: @unchecked Sendable {
 }
 
 @MainActor
-private func openURLTab(_ url: URL) async throws -> Tab {
+private func openURLTab(_ url: URL, waitMs: UInt64 = 30) async throws -> Tab {
     _ = NSApplication.shared
     let tab = Tab()
     let web = tab.web
@@ -1098,9 +1074,9 @@ private func openURLTab(_ url: URL) async throws -> Tab {
     for _ in 0..<300 {
         if !web.isLoading, tab.address != nil,
            (try? await web.evaluateJavaScript("document.readyState")) as? String == "complete" { break }
-        try await Task.sleep(nanoseconds: 20_000_000)
+        try await Task.sleep(nanoseconds: 10_000_000)
     }
-    try await Task.sleep(nanoseconds: 250_000_000)
+    if waitMs > 0 { try await Task.sleep(nanoseconds: waitMs * 1_000_000) }
     _ = try await Tools.Page.js(web, "true")
     return tab
 }

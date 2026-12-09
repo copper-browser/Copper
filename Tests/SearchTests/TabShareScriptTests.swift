@@ -48,7 +48,8 @@ private func value(_ js: JSContext, _ script: String) -> String {
     js.evaluateScript(script)?.toString() ?? "undefined"
 }
 
-@Test func theWrapperLooksLikeTheOriginalToFeatureDetection() {
+@Test func theWrapperIsInvisibleToFeatureDetectionAndLeavesEverythingElseAlone() {
+    // The wrapper looks like the original to feature detection.
     let js = context()
     #expect(value(js, "navigator.mediaDevices.getDisplayMedia !== originalGetDisplayMedia") == "true")
     #expect(value(js, "typeof navigator.mediaDevices.getDisplayMedia") == "function")
@@ -65,39 +66,70 @@ private func value(_ js: JSContext, _ script: String) -> String {
       return now.enumerable === originalDescriptor.enumerable && now.writable === originalDescriptor.writable
         && now.configurable === originalDescriptor.configurable; })()
     """) == "true")
+
+    // Without Copper's handler the page keeps WebKit's own.
+    do {
+        let js = context(bridge: false)
+        #expect(value(js, "navigator.mediaDevices.getDisplayMedia === originalGetDisplayMedia") == "true")
+    }
+
+    // Every frame of every page runs the script: it must not make the frame's
+    // MediaDevices object, nor leave a listener behind, for a page that never
+    // shares anything.
+    do {
+        let js = JSContext()!
+        js.exceptionHandler = { _, exception in Issue.record("JS: \(exception?.toString() ?? "?")") }
+        js.evaluateScript(page)
+        js.evaluateScript("""
+        var touched = 0, listeners = [];
+        var devices = navigator.mediaDevices;
+        navigator = { get mediaDevices() { touched++; return devices; } };
+        window.addEventListener = function (name) { listeners.push(name); };
+        """)
+        js.evaluateScript(TabShareScript.source)
+        #expect(value(js, "touched") == "0")
+        #expect(value(js, "listeners.length") == "0")
+        #expect(value(js, "MediaDevices.prototype.getDisplayMedia !== originalGetDisplayMedia") == "true")
+    }
+
+    // Other media calls are left alone.
+    do {
+        let js = context()
+        js.evaluateScript("var cam = null; navigator.mediaDevices.getUserMedia({ video: true }).then(function (s) { cam = s; });")
+        #expect(value(js, "cam") == "camera")
+        #expect(value(js, "log.length") == "0")
+    }
 }
 
-@Test func withoutCoppersHandlerThePageKeepsWebKitsOwn() {
-    let js = context(bridge: false)
-    #expect(value(js, "navigator.mediaDevices.getDisplayMedia === originalGetDisplayMedia") == "true")
-}
-
-@Test func aWindowOrTheScreenIsWebKitsStreamAndCopperIsToldItIsSettled() {
+@Test func aWindowOrTheScreenIsWebKitsStreamAndTheAskCarriesWhatThePageAskedFor() {
+    // A window or the screen is WebKit's stream and Copper is told it is settled.
     let js = context()
     js.evaluateScript("var got = null; navigator.mediaDevices.getDisplayMedia({ video: { width: { max: 1280 } }, audio: true }).then(function (s) { got = s; });")
     #expect(value(js, "got") == "native-stream")
     // Copper hears of the ask first, then WebKit's own request goes out, in the same turn.
     #expect(value(js, "log.join(',')") == "ask,native,drop")
+
+    // The ask carries what the page asked for.
+    do {
+        let js = context()
+        js.evaluateScript("""
+        var asked = null;
+        window.copperAnswer = function (m) { if (m.op === 'ask') asked = m; return Promise.resolve({ choice: 'native' }); };
+        navigator.mediaDevices.getDisplayMedia({ video: { width: { max: 1280 }, frameRate: 15, junk: { a: 1 } }, audio: true,
+                                                 selfBrowserSurface: 'include', preferCurrentTab: true });
+        """)
+        #expect(value(js, "asked.audio") == "true")
+        #expect(value(js, "asked.video.width.max") == "1280")
+        #expect(value(js, "asked.video.frameRate") == "15")
+        #expect(value(js, "'junk' in asked.video") == "false")
+        #expect(value(js, "asked.selfBrowserSurface") == "include")
+        #expect(value(js, "asked.preferCurrentTab") == "true")
+        #expect(value(js, "typeof asked.id === 'string' && asked.id.length > 8") == "true")
+    }
 }
 
-@Test func theAskCarriesWhatThePageAskedFor() {
-    let js = context()
-    js.evaluateScript("""
-    var asked = null;
-    window.copperAnswer = function (m) { if (m.op === 'ask') asked = m; return Promise.resolve({ choice: 'native' }); };
-    navigator.mediaDevices.getDisplayMedia({ video: { width: { max: 1280 }, frameRate: 15, junk: { a: 1 } }, audio: true,
-                                             selfBrowserSurface: 'include', preferCurrentTab: true });
-    """)
-    #expect(value(js, "asked.audio") == "true")
-    #expect(value(js, "asked.video.width.max") == "1280")
-    #expect(value(js, "asked.video.frameRate") == "15")
-    #expect(value(js, "'junk' in asked.video") == "false")
-    #expect(value(js, "asked.selfBrowserSurface") == "include")
-    #expect(value(js, "asked.preferCurrentTab") == "true")
-    #expect(value(js, "typeof asked.id === 'string' && asked.id.length > 8") == "true")
-}
-
-@Test func cancellingIsWebKitsNotAllowedError() {
+@Test func aCancelOrASynchronousRefusalIsWebKitsOwnAnswer() {
+    // Cancelling is WebKit's not allowed error.
     let js = context()
     js.evaluateScript("""
     var failed = null;
@@ -107,36 +139,18 @@ private func value(_ js: JSContext, _ script: String) -> String {
     """)
     #expect(value(js, "failed") == "NotAllowedError")
     #expect(value(js, "log.join(',')") == "ask,native,settled")
-}
 
-@Test func aSynchronousRefusalStillThrowsAndCopperForgetsTheAsk() {
-    let js = context()
-    js.evaluateScript("""
-    var thrown = null;
-    window.nativeAnswer = function () { throw new TypeError('bad constraints'); };
-    try { navigator.mediaDevices.getDisplayMedia({ video: { width: { min: 99999 } } }); } catch (e) { thrown = e.name; }
-    """)
-    #expect(value(js, "thrown") == "TypeError")
-    #expect(value(js, "log.join(',')") == "ask,native,drop")
-}
-
-/// Every frame of every page runs the script: it must not make the frame's
-/// MediaDevices object, nor leave a listener behind, for a page that never
-/// shares anything.
-@Test func aPageThatNeverSharesIsLeftAsItWas() {
-    let js = JSContext()!
-    js.exceptionHandler = { _, exception in Issue.record("JS: \(exception?.toString() ?? "?")") }
-    js.evaluateScript(page)
-    js.evaluateScript("""
-    var touched = 0, listeners = [];
-    var devices = navigator.mediaDevices;
-    navigator = { get mediaDevices() { touched++; return devices; } };
-    window.addEventListener = function (name) { listeners.push(name); };
-    """)
-    js.evaluateScript(TabShareScript.source)
-    #expect(value(js, "touched") == "0")
-    #expect(value(js, "listeners.length") == "0")
-    #expect(value(js, "MediaDevices.prototype.getDisplayMedia !== originalGetDisplayMedia") == "true")
+    // A synchronous refusal still throws and Copper forgets the ask.
+    do {
+        let js = context()
+        js.evaluateScript("""
+        var thrown = null;
+        window.nativeAnswer = function () { throw new TypeError('bad constraints'); };
+        try { navigator.mediaDevices.getDisplayMedia({ video: { width: { min: 99999 } } }); } catch (e) { thrown = e.name; }
+        """)
+        #expect(value(js, "thrown") == "TypeError")
+        #expect(value(js, "log.join(',')") == "ask,native,drop")
+    }
 }
 
 /// Just enough of a page for the tab path: a canvas whose capture track is a
@@ -198,11 +212,4 @@ window.nativeAnswer = function () { var e = new Error('denied'); e.name = 'NotAl
     js.evaluateScript("got.getVideoTracks()[0].readyState = 'ended'; got.getVideoTracks()[0].stop();")
     #expect(value(js, "asked[asked.length - 1].op") == "stop")
     #expect(value(js, "asked[asked.length - 1].share") == "SECRET-SHARE-ID")
-}
-
-@Test func otherMediaCallsAreLeftAlone() {
-    let js = context()
-    js.evaluateScript("var cam = null; navigator.mediaDevices.getUserMedia({ video: true }).then(function (s) { cam = s; });")
-    #expect(value(js, "cam") == "camera")
-    #expect(value(js, "log.length") == "0")
 }

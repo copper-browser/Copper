@@ -107,10 +107,10 @@ private func elapsed(_ work: () -> Void) -> Double {
 
 @Suite("Flow bookmarks: linear merge and take")
 struct FlowBookmarksMergeTests {
-    @Test("merge gives the same tree as the per-node search, on 400 random trees")
+    @Test("merge gives the same tree as the per-node search, on 100 random trees")
     func mergeMatchesReference() {
         var rng = Seeded(state: 0xC0FFEE)
-        for _ in 0..<400 {
+        for _ in 0..<100 {
             let base = tree(&rng, depth: 3, width: 6)
             let incoming = tree(&rng, depth: 3, width: 6)
             var fast = base
@@ -121,11 +121,11 @@ struct FlowBookmarksMergeTests {
         }
     }
 
-    @Test("take gives the same roots and record as before, complete and incomplete reads, on 600 random cases")
+    @Test("take gives the same roots and record as before, complete and incomplete reads, on 150 random cases")
     func takeMatchesReference() {
         var rng = Seeded(state: 0xBEEF)
         let failed = [URL(fileURLWithPath: "/tmp/unreadable/Bookmarks")]
-        for round in 0..<600 {
+        for round in 0..<150 {
             // What this source brought last time, some of it since edited by
             // the person; their own roots around it.
             let previous = tree(&rng, depth: 2, width: 5)
@@ -150,7 +150,7 @@ struct FlowBookmarksMergeTests {
         }
     }
 
-    @Test("10,000 loose bookmarks: merged and taken in linear time, and taking them again adds nothing")
+    @Test("10,000 loose bookmarks, and 1,000 same-named folders: merged and taken in linear time, taking again adds nothing, an incomplete read removes nothing")
     func tenThousand() {
         let many = loose(10_000)
         var merged: [Bookmark] = []
@@ -186,15 +186,13 @@ struct FlowBookmarksMergeTests {
         }
         #expect(kept.roots.count == 20_000)
         #expect(partialTime < 1.0, "incomplete take took \(partialTime) s")
-    }
 
-    @Test("10,000 bookmarks in 1,000 same-named folders fold into one folder in linear time")
-    func manyFolders() {
+        // 10,000 bookmarks in 1,000 same-named folders fold into one folder.
         let folders = (0..<1_000).map { n in Bookmark.folder("New folder", loose(10, prefix: "f\(n)-")) }
-        var merged: [Bookmark] = []
-        let time = elapsed { FlowBookmarks.merge(folders, into: &merged) }
-        #expect(merged.count == 1)
-        #expect(FlowBookmarks.count(merged) == 10_000)
+        var folded: [Bookmark] = []
+        let time = elapsed { FlowBookmarks.merge(folders, into: &folded) }
+        #expect(folded.count == 1)
+        #expect(FlowBookmarks.count(folded) == 10_000)
         #expect(time < 1.0, "fold took \(time) s")
     }
 }

@@ -26,16 +26,12 @@ private func press(_ key: String, _ flags: NSEvent.ModifierFlags) throws -> NSEv
 }
 
 @available(macOS 15.4, *)
-@MainActor @Test func copperKeepsItsOwnKeys() throws {
+@MainActor @Test func copperKeepsItsOwnKeysAndExtensionsKeepTheRest() throws {
     let bar = menu()
     #expect(Extensions.ownKey(try press("e", .command), in: bar))
     #expect(Extensions.ownKey(try press("E", [.command, .shift]), in: bar))
     #expect(Extensions.ownKey(try press("O", [.command, .shift]), in: bar))
-}
-
-@available(macOS 15.4, *)
-@MainActor @Test func extensionsKeepKeysCopperDoesNotUse() throws {
-    let bar = menu()
+    // Keys Copper does not use stay the extension's.
     #expect(!Extensions.ownKey(try press(".", [.command, .shift]), in: bar))
     #expect(!Extensions.ownKey(try press("e", [.command, .option]), in: bar))
     #expect(!Extensions.ownKey(try press("e", [.control, .shift]), in: bar))

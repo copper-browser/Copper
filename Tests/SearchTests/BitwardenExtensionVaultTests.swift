@@ -52,76 +52,69 @@ private let fullMain = """
 
 private func sent(_ js: JSContext) -> String { js.evaluateScript("JSON.stringify(sent)")?.toString() ?? "" }
 
-@Test func theWorkersListCarriesNoSecret() {
-    let js = worker(main: fullMain)
-    js.evaluateScript("ask('list')")
-    let out = sent(js)
-    #expect(out.contains("ana@example.com") && out.contains("https://example.com/login") && out.contains("\"hasTotp\":true"))
+@Test func theWorkerHandsOverSecretsOnlyWhenAskedAndFailsClosed() {
+    // The list carries no secret.
+    let list = worker(main: fullMain)
+    list.evaluateScript("ask('list')")
+    let listed = sent(list)
+    #expect(listed.contains("ana@example.com") && listed.contains("https://example.com/login") && listed.contains("\"hasTotp\":true"))
     // No password, no seed, no hidden field (name or value), no card, nothing deleted.
     for secret in ["hunter2", "JBSWY3DPEHPK3PXP", "1234", "\"pin\"", "4111", "Trash", "linked"] {
-        #expect(!out.contains(secret), "list leaked \(secret)")
+        #expect(!listed.contains(secret), "list leaked \(secret)")
     }
-    #expect(out.contains("\"team\"") && out.contains("blue"))
-}
+    #expect(listed.contains("\"team\"") && listed.contains("blue"))
 
-@Test func aSecretComesOnlyWhenAskedForThatLogin() {
-    let js = worker(main: fullMain)
-    js.evaluateScript("ask('password', { id: 'c1' }); ask('totp', { id: 'c1' }); ask('password', { id: 'c3' })")
-    let out = sent(js)
-    #expect(out.contains("\"value\":\"hunter2\""))
-    #expect(out.contains("\"value\":\"123456\""))
+    // A secret comes only when asked for that login.
+    let asked = worker(main: fullMain)
+    asked.evaluateScript("ask('password', { id: 'c1' }); ask('totp', { id: 'c1' }); ask('password', { id: 'c3' })")
+    let secrets = sent(asked)
+    #expect(secrets.contains("\"value\":\"hunter2\""))
+    #expect(secrets.contains("\"value\":\"123456\""))
     // A deleted login is not there to read.
-    #expect(out.contains("isn't in Bitwarden any more"))
-}
+    #expect(secrets.contains("isn't in Bitwarden any more"))
 
-@Test func aLockedVaultAnswersLocked() {
-    let js = worker(main: fullMain + "self.status = 1;")
-    js.evaluateScript("ask('status'); ask('password', { id: 'c1' }); ask('list')")
-    let out = sent(js)
-    #expect(out.contains("\"status\":1"))
-    #expect(!out.contains("hunter2") && !out.contains("ana@example.com\",\"hasTotp"))
-    #expect(out.components(separatedBy: "\"error\":\"locked\"").count == 3)
-}
+    // A locked vault answers locked.
+    let locked = worker(main: fullMain + "self.status = 1;")
+    locked.evaluateScript("ask('status'); ask('password', { id: 'c1' }); ask('list')")
+    let refused = sent(locked)
+    #expect(refused.contains("\"status\":1"))
+    #expect(!refused.contains("hunter2") && !refused.contains("ana@example.com\",\"hasTotp"))
+    #expect(refused.components(separatedBy: "\"error\":\"locked\"").count == 3)
 
-@Test func aBitwardenWithoutTheServicesIsUnavailable() {
-    // A later Bitwarden that renamed one service.
-    let js = worker(main: fullMain + "delete self.bitwardenMain.ossMain.cipherService;")
-    js.evaluateScript("ask('status'); ask('list'); ask('password', { id: 'c1' })")
-    let out = sent(js)
-    #expect(out.contains("\"missing\":[\"cipherService\"]"))
-    #expect(out.components(separatedBy: "unavailable").count == 3)
-    #expect(!out.contains("hunter2"))
+    // A Bitwarden without the services is unavailable (a later one that renamed one service).
+    let renamed = worker(main: fullMain + "delete self.bitwardenMain.ossMain.cipherService;")
+    renamed.evaluateScript("ask('status'); ask('list'); ask('password', { id: 'c1' })")
+    let missing = sent(renamed)
+    #expect(missing.contains("\"missing\":[\"cipherService\"]"))
+    #expect(missing.components(separatedBy: "unavailable").count == 3)
+    #expect(!missing.contains("hunter2"))
     // No MainBackground at all.
     let bare = worker(main: "")
     bare.evaluateScript("ask('status')")
     #expect(sent(bare).contains("unavailable"))
 }
 
-@Test func theWorkerRunsOnlyItsOwnOps() {
+@Test func theWorkerRunsOnlyItsOwnOpsAndStaysOutOfPagesAndOtherExtensions() {
     let js = worker(main: fullMain)
     js.evaluateScript("ask('eval', { code: '1' }); ask('constructor'); ask('__proto__'); channels[0].onmessage({ data: null })")
     #expect(sent(js) == "[]")
-}
 
-@Test func theWorkerScriptStaysOutOfPagesAndOtherExtensions() {
-    let js = JSContext()!
-    js.evaluateScript("var document = {}; var made = 0; function BroadcastChannel() { made++; }")
-    js.evaluateScript(BitwardenExtensionVault.workerScript)
-    #expect(js.evaluateScript("made")?.toInt32() == 0)
+    let page = JSContext()!
+    page.evaluateScript("var document = {}; var made = 0; function BroadcastChannel() { made++; }")
+    page.evaluateScript(BitwardenExtensionVault.workerScript)
+    #expect(page.evaluateScript("made")?.toInt32() == 0)
     #expect(BitwardenExtensionVault.workerScript(for: URL(fileURLWithPath: "/x/Extensions/aeblfdkhhhdcdjpifhhbdiojplfjncoa")) == "")
     #expect(!BitwardenExtensionVault.workerScript(for: URL(fileURLWithPath: "/x/Extensions/.staging-nngceckbapebfimnlniiiahkandclblb")).isEmpty)
 }
 
-@Test func statusAnswersReadFailClosed() {
+@Test func statusListAndErrorAnswersReadFailClosed() throws {
     #expect(BitwardenExtensionVault.parse(status: ["version": "2026.11.0", "missing": [String](), "status": 2, "email": "a@b.c"]).0 == .unlocked(email: "a@b.c"))
     #expect(BitwardenExtensionVault.parse(status: ["missing": [String](), "status": 1, "email": "a@b.c"]).0 == .locked(email: "a@b.c"))
     #expect(BitwardenExtensionVault.parse(status: ["missing": [String](), "status": 0]).0 == .signedOut)
     for bad: Any? in [nil, "unlocked", ["status": "2"], ["status": 7], ["status": 2, "missing": ["lockService"]]] {
         if case .unavailable = BitwardenExtensionVault.parse(status: bad).0 {} else { Issue.record("\(String(describing: bad)) read as open") }
     }
-}
 
-@Test func listAnswersBecomeBitwardenItems() throws {
     let answer: [String: Any] = [
         "items": [
             ["id": "c1", "name": "Example", "folderId": "f1", "username": "ana", "hasTotp": true,
@@ -139,9 +132,7 @@ private func sent(_ js: JSContext) -> String { js.evaluateScript("JSON.stringify
     #expect(item.fields == [Bitwarden.Field(name: "team", value: "blue", hidden: false)])
     #expect(BitwardenExtensionVault.parse(list: nil) == nil)
     #expect(BitwardenExtensionVault.parse(list: ["items": "nope"]) == nil)
-}
 
-@Test func errorsFromTheWorkerBecomeFailures() throws {
     #expect(try BitwardenExtensionVault.value(of: ["value": "x"]) as? String == "x")
     #expect(throws: (any Error).self) { try BitwardenExtensionVault.value(of: ["error": "locked"]) }
     do {

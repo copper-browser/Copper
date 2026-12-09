@@ -5,15 +5,44 @@ import Testing
 // The field's words (Fork/SearchEngines.swift): engines, the calculator,
 // `.new` shortcuts, !bangs and site keywords — all worked out on this Mac.
 
-// MARK: - engines
-
-@Test func everyBuiltInEngineFillsItsTemplateWithEscapedWords() {
+@Test func enginesFillTheirTemplatesAndBangsSearchTheirSites() {
+    // Every built in engine fills its template with escaped words.
     for engine in SearchEngines.builtIn {
         let url = engine.url(for: "c++ & cats")!.absoluteString
         #expect(url.contains("c%2B%2B%20%26%20cats"), "\(engine.name): \(url)")
         #expect(url.hasPrefix("https://"))
     }
     #expect(SearchEngines.builtIn.map(\.name) == ["Google", "DuckDuckGo", "Bing", "Kagi", "Perplexity", "Ecosia", "Brave Search"])
+
+    // The bundled bangs are the most used ones.
+    #expect(Bangs.bundled.count == 200)
+    for trigger in ["g", "yt", "w", "gh", "a", "r", "maps", "imdb", "npm", "mdn"] {
+        #expect(Bangs.table[trigger] != nil, "!\(trigger)")
+    }
+    // Every template keeps the words out of its host, and opens a page.
+    for bang in Bangs.ordered {
+        #expect(!bang.host.isEmpty && !bang.host.contains("%s"), "!\(bang.trigger)")
+        #expect(SearchEngines.fill(bang.template, with: "a b") != nil, "!\(bang.trigger)")
+    }
+
+    // A bang first or last searches its site.
+    let first = Bangs.resolve("!w paris")!
+    #expect(first.url.absoluteString == "https://en.wikipedia.org/wiki/Special:Search?search=paris")
+    #expect(first.label == "Search Wikipedia for “paris”")
+    #expect(Bangs.resolve("paris !W")?.url == first.url)
+    #expect(Bangs.resolve("!yt")?.url.absoluteString == "https://www.youtube.com")
+    #expect(Bangs.resolve("!gh copper browser")?.url.absoluteString.hasPrefix("https://github.com/search") == true)
+    // Not bangs: words that happen to hold a "!".
+    #expect(Bangs.resolve("hello!") == nil)
+    #expect(Bangs.resolve("wow ! nice") == nil)
+    #expect(Bangs.resolve("!") == nil)
+    #expect(Bangs.resolve("!!! now") == nil)
+    #expect(Bangs.resolve("cats") == nil)
+
+    // An unknown bang is left to DuckDuckGo.
+    let ddg = Bangs.resolve("!zzqqx cats")!
+    #expect(ddg.url.absoluteString == "https://duckduckgo.com/?q=%21zzqqx%20cats")
+    #expect(ddg.name == "DuckDuckGo")
 }
 
 @Test func aCustomEngineNeedsHttpAHostAndTheWordsOutsideIt() {
@@ -25,9 +54,8 @@ import Testing
     #expect(SearchEngines.custom("file:///tmp/%s") == nil)
 }
 
-// MARK: - calculator
-
-@Test func sumsAreWorkedOut() {
+@Test func sumsAreWorkedOutAndCopiedAndNonSumsLeftAlone() {
+    // Sums are worked out.
     let cases: [(String, String)] = [
         ("2*21", "42"), ("2 × 21", "42"), ("1920x1080", "2073600"), ("10/4", "2.5"), ("7 ÷ 2", "3.5"),
         ("2^10", "1024"), ("-2^2", "-4"), ("(1+2)*3", "9"), ("1 + 2 * 3", "7"), ("0.1+0.2", "0.3"),
@@ -37,25 +65,22 @@ import Testing
     for (typed, value) in cases {
         #expect(Calculator.answer(typed)?.value == value, "\(typed)")
     }
-}
 
-@Test func thingsThatAreNotSumsAreLeftAlone() {
+    // Things that are not sums are left alone.
     for typed in ["42", "-5", "(5)", "50%", "-(5)", "2026-11-25", "1-800-555-0100", "1.2.3", "192.168.1.1", "localhost:3000", "github.com", "hello 2+2",
                   "1/0", "2*", "(1+2", "1,2+3", "", "x", "cats", "! 1", "1 2"] {
         #expect(Calculator.answer(typed) == nil, "\(typed)")
     }
-}
 
-@Test func aSumRowCopiesItsValue() {
+    // A sum row copies its value.
     let row = SearchEngines.answer(for: "2*21")!
     #expect(row.key == "2*21 = 42")
     #expect(row.url.scheme == "copper" && row.url.host() == "copy" && row.url.lastPathComponent == "42")
     #expect(row.kind == .command && row.hint == "Copy")
 }
 
-// MARK: - .new
-
-@Test func dotNewShortcutsAndNewPhrases() {
+@Test func dotNewAndSiteKeywordsAreLocalAnswers() {
+    // Dot new shortcuts and new phrases.
     #expect(QuickNew.all.count == 17)
     #expect(QuickNew.find("doc.new")?.url == "https://docs.new")
     #expect(QuickNew.find("Sheet.new")?.title == "New Google Sheet")
@@ -71,44 +96,8 @@ import Testing
     #expect(QuickNew.find("foo.new") == nil)                           // a .new site we don't know is still an address
     #expect(Google.destination(for: "doc.new")?.absoluteString == "https://docs.new")
     #expect(Google.destination(for: "foo.new")?.absoluteString == "https://foo.new")
-}
 
-// MARK: - !bangs
-
-@Test func theBundledBangsAreTheMostUsedOnes() {
-    #expect(Bangs.bundled.count == 200)
-    for trigger in ["g", "yt", "w", "gh", "a", "r", "maps", "imdb", "npm", "mdn"] {
-        #expect(Bangs.table[trigger] != nil, "!\(trigger)")
-    }
-    // Every template keeps the words out of its host, and opens a page.
-    for bang in Bangs.ordered {
-        #expect(!bang.host.isEmpty && !bang.host.contains("%s"), "!\(bang.trigger)")
-        #expect(SearchEngines.fill(bang.template, with: "a b") != nil, "!\(bang.trigger)")
-    }
-}
-
-@Test func aBangFirstOrLastSearchesItsSite() {
-    let first = Bangs.resolve("!w paris")!
-    #expect(first.url.absoluteString == "https://en.wikipedia.org/wiki/Special:Search?search=paris")
-    #expect(first.label == "Search Wikipedia for “paris”")
-    #expect(Bangs.resolve("paris !W")?.url == first.url)
-    #expect(Bangs.resolve("!yt")?.url.absoluteString == "https://www.youtube.com")
-    #expect(Bangs.resolve("!gh copper browser")?.url.absoluteString.hasPrefix("https://github.com/search") == true)
-    // Not bangs: words that happen to hold a "!".
-    #expect(Bangs.resolve("hello!") == nil)
-    #expect(Bangs.resolve("wow ! nice") == nil)
-    #expect(Bangs.resolve("!") == nil)
-    #expect(Bangs.resolve("!!! now") == nil)
-    #expect(Bangs.resolve("cats") == nil)
-}
-
-@Test func anUnknownBangIsLeftToDuckDuckGo() {
-    let ddg = Bangs.resolve("!zzqqx cats")!
-    #expect(ddg.url.absoluteString == "https://duckduckgo.com/?q=%21zzqqx%20cats")
-    #expect(ddg.name == "DuckDuckGo")
-}
-
-@Test func siteKeywordsForTab() {
+    // Site keywords for tab.
     #expect(Bangs.keyword("yt") == "yt")
     #expect(Bangs.keyword("YouTube") == "youtube")
     #expect(Bangs.keyword("youtube.com") == "yt")
@@ -120,9 +109,8 @@ import Testing
     #expect(Bangs.keyword("cats and dogs") == nil)
     #expect(Bangs.keyword("!yt") == nil)
     #expect(Bangs.keyword("zzqqx.example") == nil)
-}
 
-@Test func localAnswersAreNeverSentForCompletion() {
+    // Local answers are never sent for completion.
     for typed in ["2*21", "doc.new", "new doc", "!w paris", "!yt ", "yt", "github.com"] {
         #expect(SearchEngines.local(typed), "\(typed)")
     }

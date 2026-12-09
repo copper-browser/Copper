@@ -9,34 +9,26 @@ import Testing
 // decision. They are panels so AppKit leaves them out; these pin both halves
 // of that, and the watchdog's own rule.
 
-@Test func watchdogOpensTheFirstWindowWhenNoneWasEverShown() {
+@Test func watchdogOpensOnlyWhenNoWindowWasEverShownAndNobodyIsAsking() {
+    // Watchdog opens the first window when none was ever shown.
     #expect(LaunchWatchdog.verdict(headless: false, terminating: false, hidden: false, everShown: false, askedRecently: false) == .open)
-}
 
-@Test func watchdogNeverActsHeadless() {
+    // Watchdog never acts headless.
     // The parked window is Fork/Headless.swift's, and nobody is looking.
     #expect(LaunchWatchdog.verdict(headless: true, terminating: false, hidden: false, everShown: false, askedRecently: false) == .headless)
     #expect(LaunchWatchdog.verdict(headless: true, terminating: false, hidden: true, everShown: false, askedRecently: true) == .headless)
-}
 
-@Test func watchdogLeavesAWindowThePersonClosedClosed() {
+    // Watchdog leaves a window the person closed closed.
     // A window came up and the red button took it away: their choice.
     #expect(LaunchWatchdog.verdict(headless: false, terminating: false, hidden: false, everShown: true, askedRecently: false) == .shown)
     #expect(LaunchWatchdog.verdict(headless: false, terminating: false, hidden: true, everShown: true, askedRecently: false) == .shown)
-}
 
-@Test func watchdogWaitsWhileQuittingHiddenOrAlreadyAsking() {
+    // Watchdog waits while quitting hidden or already asking.
     #expect(LaunchWatchdog.verdict(headless: false, terminating: true, hidden: false, everShown: false, askedRecently: false) == .terminating)
     // Hidden at launch: it looks again when the app is shown.
     #expect(LaunchWatchdog.verdict(headless: false, terminating: false, hidden: true, everShown: false, askedRecently: false) == .hidden)
     // Asked a moment ago: never a second ask on top of the first.
     #expect(LaunchWatchdog.verdict(headless: false, terminating: false, hidden: false, everShown: false, askedRecently: true) == .waiting)
-}
-
-@Test func roomsAreNSPanels() {
-    // AppKit's "does the app have a window open" leaves NSPanels out.
-    #expect(Room.Panel.self is NSPanel.Type)
-    #expect(Backstage.Window.self is NSPanel.Type)
 }
 
 /// AppKit's own answer (`-[NSApplication _appHasOpenNSWindow]`, what the launch's

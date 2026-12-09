@@ -10,7 +10,8 @@ private func classes(_ password: String) -> Int {
         .filter { !Set(password).isDisjoint(with: $0) }.count
 }
 
-@Test func withNoRulesAPasswordHasEveryClassAndNoLongRuns() {
+@Test func strongPasswordsKeepTheirRules() {
+    // No rules: every class, no long runs, only the default pool.
     for _ in 0..<500 {
         let password = StrongPassword.generate()
         #expect(password.count == 20)
@@ -19,16 +20,12 @@ private func classes(_ password: String) -> Int {
         #expect(Set(password).isSubset(of: PasswordRules.lower.union(PasswordRules.upper)
             .union(PasswordRules.digit).union(PasswordRules.defaultSymbols)))
     }
-}
-
-@Test func theBoxesOwnLengthsWin() {
+    // The box's own lengths win (UKG: 15–64, maxlength 65 on the box).
     #expect(StrongPassword.generate(rules: PasswordRules(maxLength: 12)).count == 12)
     #expect(StrongPassword.generate(rules: PasswordRules(minLength: 32)).count == 32)
-    // UKG: 15–64, maxlength 65 on the box.
     #expect(StrongPassword.generate(rules: PasswordRules(minLength: 15, maxLength: 65)).count == 20)
-}
 
-@Test func passwordrulesAreRead() {
+    // passwordrules are read, and kept.
     let rules = PasswordRules(passwordrules: "required: upper; required: lower; required: digit; required: [-().&@?'#,/\"+]; max-consecutive: 2; minlength: 12; maxlength: 16;")
     #expect(rules.minLength == 12)
     #expect(rules.maxLength == 16)
@@ -41,29 +38,25 @@ private func classes(_ password: String) -> Int {
         #expect(!Set(password).isDisjoint(with: rules.required[3]))
         #expect(StrongPassword.longestRun(password) <= 2)
     }
-}
 
-@Test func allowedNarrowsThePool() {
-    let rules = PasswordRules(passwordrules: "allowed: lower, digit; required: digit; maxlength: 10")
+    // allowed narrows the pool.
+    let narrow = PasswordRules(passwordrules: "allowed: lower, digit; required: digit; maxlength: 10")
     for _ in 0..<200 {
-        let password = StrongPassword.generate(rules: rules)
+        let password = StrongPassword.generate(rules: narrow)
         #expect(password.count == 10)
         #expect(Set(password).isSubset(of: PasswordRules.lower.union(PasswordRules.digit)))
         #expect(!Set(password).isDisjoint(with: PasswordRules.digit))
     }
 }
 
-@Test func bracketSetsKeepTheirLiteralBracketAndDash() {
+@Test func bracketSetsAndTheUsernameStayRight() {
+    // Brackets keep their literal bracket and dash; junk never loops.
     #expect(PasswordRules.characters(in: "[]-]") == Set("]-"))
     #expect(PasswordRules.characters(in: "upper, [_]") == PasswordRules.upper.union(["_"]))
-    // Junk never loops.
     #expect(PasswordRules.characters(in: "] ,, nonsense") == [])
-}
-
-@Test func theUsernameNeverAppears() {
     // A tiny pool makes "abc" likely by chance; it must still never appear.
-    let rules = PasswordRules(passwordrules: "allowed: [abc]; maxlength: 12; max-consecutive: 12")
+    let tiny = PasswordRules(passwordrules: "allowed: [abc]; maxlength: 12; max-consecutive: 12")
     for _ in 0..<300 {
-        #expect(!StrongPassword.generate(rules: rules, avoiding: ["abc"]).contains("abc"))
+        #expect(!StrongPassword.generate(rules: tiny, avoiding: ["abc"]).contains("abc"))
     }
 }

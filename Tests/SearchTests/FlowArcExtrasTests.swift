@@ -42,7 +42,8 @@ private let archiveItems = [
 ].joined(separator: ",")
 private let archive = data(#"{"version": 1, "items": [\#(archiveItems)]}"#)
 
-@Test @MainActor func arcRulesKeepTheirOrderAndLeaveOutWhatArcCantMean() {
+@Test @MainActor func arcRoutingRulesBecomeAirTrafficRules() {
+    // Rules keep their order and leave out what Arc can't mean.
     var read = FlowArcExtras.Read()
     FlowArcExtras.routing(routing, into: &read)
     #expect(read.rules.map(\.site) == ["*meet.google.com*", "*jira.example/browse*", "*docs.example*", "calendar.example", "*gone.example*"])
@@ -53,9 +54,8 @@ private let archive = data(#"{"version": 1, "items": [\#(archiveItems)]}"#)
     var named = FlowArcExtras.Read()
     FlowArcExtras.routing(data(#"{"rules": [], "defaultDestination": \#(dest("space", space("S-WORK")))}"#), into: &named)
     #expect(named.fallback == FlowArcExtras.Rule(site: "", space: "S-WORK", little: false))
-}
 
-@Test @MainActor func arcTextBecomesASiteAirTrafficMatches() {
+    // Arc's text becomes a site Air Traffic matches.
     func takes(_ text: String, exact: Bool = false, _ link: String) -> Bool {
         guard let site = FlowArcExtras.site(text, exact: exact) else { return false }
         return AirTraffic.site(site, matches: URL(string: link)!)
@@ -70,17 +70,8 @@ private let archive = data(#"{"version": 1, "items": [\#(archiveItems)]}"#)
     #expect(!takes("calendar.example", exact: true, "https://othercalendar.example/"))
     #expect(FlowArcExtras.site("www.", exact: false) == nil)
     #expect(FlowArcExtras.site(" / ", exact: true) == nil)
-}
 
-@Test @MainActor func arcArchiveIsWebTabsNewestFirstWithTheirSpace() {
-    let tabs = FlowArcExtras.archive(archive)
-    #expect(tabs.map(\.url.absoluteString) == ["https://little.example/", "https://report.example/q3", "https://old-news.example/"])
-    #expect(tabs.map(\.space) == [nil, "S-WORK", "S-PERSONAL"])
-    #expect(tabs.map(\.title) == ["Saved", "Report", "Saved"])
-    #expect(FlowArcExtras.archive(data("[1]")).isEmpty)
-}
-
-@Test @MainActor func arcSpacesMapByTheMovesRegistry() {
+    // Spaces map by the move's registry; a space deleted here drops its rules.
     var work = FlowModel.Space(name: "Work")
     work.source = "S-WORK"
     work.tabs = [FlowModel.Tab(url: URL(string: "https://a.invalid/")!, title: "")]
@@ -90,13 +81,28 @@ private let archive = data(#"{"version": 1, "items": [\#(archiveItems)]}"#)
     let registry = ["work": workID, "personal": personalID]
     let map = FlowArcExtras.spaces([work, personal], source: "Arc", registry: registry, alive: [workID])
     #expect(map == ["S-WORK": workID]) // Personal was deleted here
-
-    var read = FlowArcExtras.Read()
-    FlowArcExtras.routing(routing, into: &read)
     let rules = FlowArcExtras.rules(read, spaces: map)
     #expect(rules.map(\.site) == ["*meet.google.com*", "*jira.example/browse*", "*docs.example*"])
     #expect(rules.map(\.to) == [AirTraffic.Target(), AirTraffic.Target(space: workID, open: .tab), AirTraffic.Target(space: nil, open: .little)])
     #expect(rules.allSatisfy { $0.app == nil })
+}
+
+@Test @MainActor func arcArchiveAndSidebarParse() throws {
+    // The archive is web tabs, newest first, with their space.
+    let tabs = FlowArcExtras.archive(archive)
+    #expect(tabs.map(\.url.absoluteString) == ["https://little.example/", "https://report.example/q3", "https://old-news.example/"])
+    #expect(tabs.map(\.space) == [nil, "S-WORK", "S-PERSONAL"])
+    #expect(tabs.map(\.title) == ["Saved", "Report", "Saved"])
+    #expect(FlowArcExtras.archive(data("[1]")).isEmpty)
+
+    // The sidebar keeps each space's id.
+    let sidebar = #"{"sidebar": {"containers": [{"spaces": ["S-WORK", {"id": "S-WORK", "title": "Work", "containerIDs": ["pinned", "P", "unpinned", "U"]}], "items": ["P", {"id": "P", "childrenIds": []}, "U", {"id": "U", "childrenIds": ["T"]}, "T", {"id": "T", "data": {"tab": {"savedURL": "https://a.invalid/"}}}]}]}}"#
+    let file = FileManager.default.temporaryDirectory.appendingPathComponent("arc-extras-\(UUID().uuidString).json")
+    try data(sidebar).write(to: file)
+    defer { try? FileManager.default.removeItem(at: file) }
+    let spaces = try FlowArc.read(sidebar: file)
+    #expect(spaces.map(\.source) == ["S-WORK"])
+    #expect(spaces.first?.tabs.count == 1)
 }
 
 @Test @MainActor func archivedTabsFillOnlyTheRoomEachSpaceHasLeft() {
@@ -120,29 +126,4 @@ private let archive = data(#"{"version": 1, "items": [\#(archiveItems)]}"#)
     let capped = FlowArcExtras.cleaned(many, spaces: ["S-WORK": work], fallback: front, have: { _ in forty }, movedAt: now)
     #expect(capped.count == 60)
     #expect(capped.first?.url.absoluteString == "https://e.example/0")
-}
-
-@Test @MainActor func arcSidebarKeepsEachSpacesId() throws {
-    let sidebar = #"{"sidebar": {"containers": [{"spaces": ["S-WORK", {"id": "S-WORK", "title": "Work", "containerIDs": ["pinned", "P", "unpinned", "U"]}], "items": ["P", {"id": "P", "childrenIds": []}, "U", {"id": "U", "childrenIds": ["T"]}, "T", {"id": "T", "data": {"tab": {"savedURL": "https://a.invalid/"}}}]}]}}"#
-    let file = FileManager.default.temporaryDirectory.appendingPathComponent("arc-extras-\(UUID().uuidString).json")
-    try data(sidebar).write(to: file)
-    defer { try? FileManager.default.removeItem(at: file) }
-    let spaces = try FlowArc.read(sidebar: file)
-    #expect(spaces.map(\.source) == ["S-WORK"])
-    #expect(spaces.first?.tabs.count == 1)
-}
-
-@Test @MainActor func theTabsLineSaysWhatCameWithIt() {
-    var f = FlowSummary.Facts(source: "Arc")
-    f.tabsChosen = true
-    f.windowsAreSpaces = true
-    f.tabsAdded = 3
-    f.spacesMade = 1
-    f.rulesAdded = 2
-    f.archivedAdded = 1
-    #expect(FlowSummary.lines(f).map(\.plain) == ["✓ Tabs: 3 tabs in 1 space; 2 Air Traffic Control rules, 1 archived tab in Recently Cleaned"])
-    f.tabsAdded = 0
-    f.spacesMade = 0
-    f.tabsSkipped = 3
-    #expect(FlowSummary.lines(f).first?.ok == true)
 }

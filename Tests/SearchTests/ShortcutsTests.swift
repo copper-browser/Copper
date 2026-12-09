@@ -16,7 +16,8 @@ private func press(_ chars: String, _ flags: NSEvent.ModifierFlags, keyCode: UIn
 
 @Suite("Shortcut table")
 struct ShortcutTableTests {
-    @Test func everyDefaultIsUniqueLegalAndBound() throws {
+    @Test func everyDefaultIsUniqueLegalAndBoundAndTextRoundTrips() throws {
+        // Every default is unique legal and bound.
         let table = ShortcutTable()
         var seen: [KeyCombo: MenuCommand] = [:]
         for command in MenuCommand.allCases {
@@ -34,9 +35,8 @@ struct ShortcutTableTests {
         #expect(MenuCommand.split.standard?.text == "⇧⌘D")
         #expect(MenuCommand.copyMarkdown.standard?.text == "⌥⇧⌘C")
         #expect(MenuCommand.allCases.allSatisfy { MenuCommand.menus.contains($0.menu) && !$0.title.isEmpty })
-    }
 
-    @Test func textRoundTripsInApplesOrder() throws {
+        // Text round trips in Apple's order.
         let combo = try #require(KeyCombo("⌘⇧⌥C"))
         #expect(combo.key == "c")
         #expect(combo.mods == [.command, .shift, .option])
@@ -52,7 +52,8 @@ struct ShortcutTableTests {
         #expect(KeyCombo("⇧⌘D")?.keyboardShortcut == KeyboardShortcut("d", modifiers: [.command, .shift]))
     }
 
-    @Test func aRebindingMovesTheKeyAndFreesTheOldOne() throws {
+    @Test func aRebindingMovesTheKeyAndPlainOrReservedKeysAreRefused() throws {
+        // A rebinding moves the key and frees the old one.
         let table = ShortcutTable()
         let new = try #require(KeyCombo("⌥⌘U"))
         #expect(table.check(new, for: .duplicateTab) == nil)
@@ -68,38 +69,41 @@ struct ShortcutTableTests {
         #expect(none.overrides == ["closeTab": ""])
         #expect(none.combo(.closeTab) == nil)
         #expect(none.command(for: KeyCombo("⌘W")!) == nil)
+
+        // A key another command holds asks then moves.
+        do {
+            let table = ShortcutTable()
+            let agent = try #require(KeyCombo("⌘E"))
+            #expect(table.check(agent, for: .reload) == .taken(.agent))
+            let taken = ShortcutTable(table.setting(.reload, to: agent))
+            #expect(taken.command(for: agent) == .reload)
+            #expect(taken.combo(.agent) == nil)
+            #expect(taken.overrides == ["reload": "⌘E", "agent": ""])
+            // Resetting the agent asks for ⌘E back from Reload.
+            #expect(taken.check(MenuCommand.agent.standard, for: .agent) == .taken(.reload))
+            // A key of yours wins over a default nobody moved.
+            let shadow = ShortcutTable(["reload": "⌘T"])
+            #expect(shadow.command(for: KeyCombo("⌘T")!) == .reload)
+            #expect(shadow.combo(.newTab) == nil)
+        }
+
+        // Plain and reserved keys are refused.
+        do {
+            let table = ShortcutTable()
+            #expect(table.check(KeyCombo("X"), for: .reload) == .needsModifier)
+            #expect(table.check(KeyCombo("⇧X"), for: .reload) == .needsModifier)
+            #expect(table.check(KeyCombo("F5"), for: .reload) == nil)
+            #expect(table.check(KeyCombo("⌥C"), for: .reload) == nil) // Option alone, as Ardia allows
+            #expect(table.check(KeyCombo("⌘Q"), for: .reload) == .reserved("Quit"))
+            #expect(table.check(KeyCombo("⌘3"), for: .reload) == .reserved("tab 3"))
+            #expect(table.check(KeyCombo("⌃⇥"), for: .reload) == .reserved("the next tab"))
+            #expect(table.check(KeyCombo("⌥⌘←"), for: .reload) == .reserved("the space before"))
+            #expect(table.check(nil, for: .reload) == nil)
+        }
     }
 
-    @Test func aKeyAnotherCommandHoldsAsksThenMoves() throws {
-        let table = ShortcutTable()
-        let agent = try #require(KeyCombo("⌘E"))
-        #expect(table.check(agent, for: .reload) == .taken(.agent))
-        let taken = ShortcutTable(table.setting(.reload, to: agent))
-        #expect(taken.command(for: agent) == .reload)
-        #expect(taken.combo(.agent) == nil)
-        #expect(taken.overrides == ["reload": "⌘E", "agent": ""])
-        // Resetting the agent asks for ⌘E back from Reload.
-        #expect(taken.check(MenuCommand.agent.standard, for: .agent) == .taken(.reload))
-        // A key of yours wins over a default nobody moved.
-        let shadow = ShortcutTable(["reload": "⌘T"])
-        #expect(shadow.command(for: KeyCombo("⌘T")!) == .reload)
-        #expect(shadow.combo(.newTab) == nil)
-    }
-
-    @Test func plainAndReservedKeysAreRefused() throws {
-        let table = ShortcutTable()
-        #expect(table.check(KeyCombo("X"), for: .reload) == .needsModifier)
-        #expect(table.check(KeyCombo("⇧X"), for: .reload) == .needsModifier)
-        #expect(table.check(KeyCombo("F5"), for: .reload) == nil)
-        #expect(table.check(KeyCombo("⌥C"), for: .reload) == nil) // Option alone, as Ardia allows
-        #expect(table.check(KeyCombo("⌘Q"), for: .reload) == .reserved("Quit"))
-        #expect(table.check(KeyCombo("⌘3"), for: .reload) == .reserved("tab 3"))
-        #expect(table.check(KeyCombo("⌃⇥"), for: .reload) == .reserved("the next tab"))
-        #expect(table.check(KeyCombo("⌥⌘←"), for: .reload) == .reserved("the space before"))
-        #expect(table.check(nil, for: .reload) == nil)
-    }
-
-    @Test func aKeystrokeFindsItsCommand() throws {
+    @Test func aKeystrokeFindsItsCommandAndRecordsAsTheMenusWriteIt() throws {
+        // A keystroke finds its command.
         let table = ShortcutTable()
         #expect(table.command(for: try press("t", .command)) == .newTab)
         #expect(table.command(for: try press("G", [.command, .shift])) == .findPrevious)
@@ -115,9 +119,8 @@ struct ShortcutTableTests {
         let moved = ShortcutTable(["duplicateTab": "⌥⌘U"])
         #expect(moved.command(for: try press("u", [.command, .option])) == .duplicateTab)
         #expect(moved.command(for: try press("d", .command)) == nil)
-    }
 
-    @Test func keysRecordAsTheMenusWriteThem() throws {
+        // Keys record as the menus write them.
         #expect(KeyCombo.recorded(try press("u", [.command, .option]))?.text == "⌥⌘U")
         #expect(KeyCombo.recorded(try press("}", [.command, .shift], keyCode: 30))?.text == "⇧⌘]")
         #expect(KeyCombo.recorded(try press("\u{F703}", [.control, .option]))?.text == "⌃⌥→")

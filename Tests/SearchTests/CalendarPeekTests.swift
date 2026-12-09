@@ -5,16 +5,15 @@ import Testing
 
 @Suite("Calendar pin card")
 struct CalendarPeekTests {
-    @Test("Only Google Calendar pins peek")
-    func peeks() {
+    @Test("Calendar pins peek, join the call link, and list what is next")
+    func peeksJoinLinkAndNext() {
+        // Only Google Calendar pins peek
         #expect(CalendarPeek.peeks(URL(string: "https://calendar.google.com/calendar/u/1/r")))
         #expect(CalendarPeek.peeks(URL(string: "https://CALENDAR.google.com/calendar/r?authuser=a@b.com")))
         #expect(!CalendarPeek.peeks(URL(string: "https://mail.google.com/mail/u/0/")))
         #expect(!CalendarPeek.peeks(nil))
-    }
 
-    @Test("Join is a video call link: the event's URL first, then the location, then the notes; never a doc link")
-    func joinLink() {
+        // Join is a video call link: the event's URL first, then the location, then the notes; never a doc link
         let meet = URL(string: "https://meet.google.com/abc-defg-hij")!
         #expect(CalendarPeek.joinLink(url: meet, location: nil, notes: nil) == meet)
         #expect(CalendarPeek.joinLink(url: URL(string: "https://docs.google.com/doc/1"), location: "Room 4",
@@ -24,10 +23,8 @@ struct CalendarPeekTests {
             .host() == "teams.microsoft.com")
         #expect(CalendarPeek.joinLink(url: nil, location: "HQ, 2nd floor", notes: "see https://notzoom.us.example.com/j/1") == nil)
         #expect(CalendarPeek.joinLink(url: URL(string: "http://meet.google.com/abc"), location: nil, notes: nil) == nil)
-    }
 
-    @Test("The card lists what isn't over yet, soonest first, four at most")
-    func next() {
+        // The card lists what isn't over yet, soonest first, four at most
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         func meeting(_ id: String, _ start: Double, _ end: Double) -> CalendarPeek.Meeting {
             .init(id: id, title: id, start: now + start * 60, end: now + end * 60, color: .blue, join: nil)

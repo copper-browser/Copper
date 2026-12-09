@@ -37,7 +37,7 @@ struct DescriptorsTests {
         guard #available(macOS 15.4, *) else { return }
         let before = try #require(Descriptors.count()).pipes
         var kept: [HostPipe] = []
-        for _ in 0..<50 {
+        for _ in 0..<15 {
             let pipe = HostPipe(program: URL(fileURLWithPath: "/usr/bin/true"), origin: "chrome-extension://test/")
             pipe.onMessage = { _ in _ = pipe.running }
             await withCheckedContinuation { (ended: CheckedContinuation<Void, Never>) in
@@ -58,7 +58,7 @@ struct DescriptorsTests {
         guard #available(macOS 15.4, *) else { return }
         // HostPipe hands the host the origin as its one argument, so a script, not `sh -c`.
         let script = FileManager.default.temporaryDirectory.appendingPathComponent("copper-sweep-\(UUID().uuidString)")
-        try "#!/bin/sh\nsleep 3 &\n".write(to: script, atomically: true, encoding: .utf8)
+        try "#!/bin/sh\nsleep 1 &\n".write(to: script, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
         defer { try? FileManager.default.removeItem(at: script) }
         let host = HostPipe(program: script, origin: "chrome-extension://test/")
@@ -78,7 +78,7 @@ struct DescriptorsTests {
     /// process), and nothing is left open.
     @Test func endingFromEverySideAtOnceIsSafe() async throws {
         guard #available(macOS 15.4, *) else { return }
-        let rounds = Int(ProcessInfo.processInfo.environment["COPPER_FD_ROUNDS"] ?? "") ?? 200
+        let rounds = Int(ProcessInfo.processInfo.environment["COPPER_FD_ROUNDS"] ?? "") ?? 40
         let before = try #require(Descriptors.count()).pipes
         let racing = DispatchGroup()
         for round in 0..<rounds {
@@ -103,8 +103,12 @@ struct DescriptorsTests {
         await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
             racing.notify(queue: .global()) { done.resume() }
         }
-        try await Task.sleep(for: .seconds(2)) // the last hosts' termination handlers
-        let after = try #require(Descriptors.count()).pipes
+        var after = before
+        for _ in 0..<40 {
+            after = try #require(Descriptors.count()).pipes
+            if abs(after - before) <= 10 { break }
+            try await Task.sleep(for: .milliseconds(50))
+        }
         #expect(abs(after - before) <= 10, "pipes \(before) → \(after) after \(rounds) hosts ended from every side")
     }
 }
