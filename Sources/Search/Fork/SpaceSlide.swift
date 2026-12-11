@@ -385,6 +385,7 @@ final class SpaceSlide: ObservableObject {
                 from = spaces.space(in: browser)
                 leaving = nil
                 anchor.home = current
+                anchor.kept[ObjectIdentifier(browser)] = nil // planned afresh for these fingers (SpacePreviewStack)
                 // The previews were planned against the column's scroll as
                 // it was; if it has scrolled since, they land elsewhere now.
                 let scroll = ColumnScrollView.column?.contentView.bounds.minY ?? 0

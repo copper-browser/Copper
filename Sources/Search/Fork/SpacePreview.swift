@@ -487,8 +487,12 @@ struct SpacePreviewStack: View, Equatable {
         // (the space changed) — and the neighbours it kept drawn, out of
         // sight, were planned again there, the one being gone to dropped.
         // They stay as they are until the column has settled (`anchor.home`).
+        // A swipe's arriving space is planned as soon as it is named: with
+        // nothing premounted (#306) the kept list is empty when fingers go down.
         let slide = SpaceSlide.shared
-        if !(slide.sliding && slide.owner === browser) {
+        let kept = anchor.kept[ObjectIdentifier(browser)] ?? []
+        let missing = anchor.arriving.map { id in !kept.contains { $0.space.id == id } } ?? false
+        if !(slide.sliding && slide.owner === browser) || missing {
             anchor.scrollSeen = ColumnScrollView.column?.contentView.bounds.minY ?? 0
             anchor.kept[ObjectIdentifier(browser)] = wanted.compactMap { SpacePreviewModel.parked($0, in: browser, width: width, height: height) }
         }
