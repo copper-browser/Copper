@@ -564,6 +564,27 @@ PY2
 grep -q 'holds the new passkey; not kept twice' "$tmp/copper.log" || fail "no log line for the landed create"
 ok "create that landed but reported a timeout: one vault copy, none in the keychain"
 
+# 7h. A create the CLI reports as done but that dropped the passkey: Copper
+#     reads it back, finds no passkey, and keeps it in the keychain instead.
+python3 - "$tmp/bw/state.json" <<'PY2'
+import fcntl, json, sys
+lock=open(sys.argv[1] + ".lock", "w"); fcntl.flock(lock, fcntl.LOCK_EX)
+state=json.load(open(sys.argv[1])); state["drop_fido2_on_create"]=True
+json.dump(state, open(sys.argv[1], "w"), indent=1)
+PY2
+bench eval "$id" "window.__create('ines', 'ines')" >/dev/null
+wait_result "$id" ines "$tmp/ines.json"
+bench passkeys count >"$tmp/count-ines.json"
+python3 - "$tmp/ines.json" "$tmp/count-ines.json" "$tmp/bw/state.json" <<'PY2'
+import json,sys
+r=json.load(open(sys.argv[1])); c=json.load(open(sys.argv[2])); state=json.load(open(sys.argv[3]))
+assert not r.get("error") and r["verified"], r
+assert "drop_fido2_on_create" not in state, "the fault was not exercised"
+assert c["count"]==1, ("the dropped passkey did not go to the keychain", c)
+PY2
+grep -q 'did not keep the new passkey' "$tmp/copper.log" || fail "no log line for the dropped create"
+ok "create the CLI took but that lost the passkey: read back, kept in the keychain"
+
 # 7g. Counters: two sign-ins on one item at once get distinct counters; one
 #     at UInt32.max stays there (no wrap to 0) and is not rewritten; a write
 #     that loses the passkey stops further writes to that item.
@@ -596,7 +617,7 @@ wait_result "$id" bob-4 "$tmp/bob-4.json"
 python3 -c 'import json,sys; a,b=(json.load(open(p)) for p in sys.argv[1:3]); assert a["verified"] and a["counter"]==9 and b["verified"], (a, b)' "$tmp/bob-3.json" "$tmp/bob-4.json" \
   || fail "bob after the lost write: $(cat "$tmp/bob-3.json" "$tmp/bob-4.json")"
 [ "$(grep -c '"edit", "item", "item-bob"' "$tmp/bw/calls.log")" = "$edits" ] || fail "counters still written after the passkey went missing"
-grep -q 'missing after its counter write-back' "$tmp/copper.log" || fail "no log line for the lost passkey"
+grep -q 'missing after its counter write-back; put it back' "$tmp/copper.log" || fail "no log line for the lost passkey"
 ok "counters: concurrent signs on one item → 7 and 8 (serialised); UInt32.max saturates, not rewritten; a write-back that loses the passkey stops further writes (logged)"
 
 # 7c. Bitwarden locked: the save target falls back to the keychain, and the
@@ -609,7 +630,7 @@ python3 - "$tmp/gina.json" "$tmp/count3.json" "$tmp/bw/state.json" <<'PY2'
 import json,sys
 r=json.load(open(sys.argv[1])); c=json.load(open(sys.argv[2])); state=json.load(open(sys.argv[3]))
 assert not r.get("error") and r["verified"], r
-assert c["count"]==1 and c["bitwarden"]==0, c
+assert c["count"]==2 and c["bitwarden"]==0, c
 assert not [i for i in state["items"] if i["login"]["username"]=="gina"], "saved to a locked vault"
 PY2
 bench eval "$id" "window.__get('locked', ['$(idof a)'], $keys_json)" >/dev/null

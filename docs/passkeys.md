@@ -78,9 +78,12 @@ fails the sign-in still stands and the log says so. The counter stops at
 4294967295 rather than wrap to 0 (and is then not rewritten). Sign-ins with
 passkeys on the same item run one at a time, so two at once get consecutive
 counters. `bw edit item` replaces the whole item, so Copper reads it back
-afterwards: if the passkey it advanced is gone (another client changed the item
-in between), it logs one line and writes no more counters to that item for the
-rest of the run.
+afterwards: if the passkey it advanced is gone (a CLI that drops
+`fido2Credentials`, or another client changing the item in between), it writes
+the copy it holds back once, logs one line and writes no more counters to that
+item for the rest of the run. No `bw sync` runs before the read, so a change
+made on another device since the last sync can be overwritten by the counter
+write.
 
 **Saving new passkeys to Bitwarden.** With Settings › Passwords › *Save new
 passwords to* set to Bitwarden **and** Bitwarden unlocked (the same rule as
@@ -99,7 +102,9 @@ site. If Bitwarden is locked, set to another target, or refuses the write, the
 passkey is kept in the keychain as before — a site mid-registration never gets
 a failure because of the vault. A write that reports a failure (a timeout, say)
 is checked first: when the vault already holds the new passkey, no second copy
-goes to the keychain. `excludeCredentials` is checked against both.
+goes to the keychain. A write that reports success is read back too: if the
+vault doesn't hold the passkey (a CLI that drops `fido2Credentials`), it goes
+to the keychain. `excludeCredentials` is checked against both.
 
 **Agents.** An agent signs in with a Bitwarden passkey under the same rule as a
 Bitwarden password (Settings › Passwords › Agent access: a per-item toggle,
@@ -115,7 +120,9 @@ never a frame of another origin inside it) and:
   signin --passkey`) — one request, within 60 s, from the origin the tab showed
   when it was armed, with the named (or only) shared account — and then clicked
   the site's passkey button; or
-- the tab is one only the agent can be driving: held backstage, on no screen.
+- the tab is one only the agent can be driving: held backstage, on no screen,
+  and the request's rpId is the page's own host (a parent domain's rpId needs
+  the arm).
 
 A tab on screen that an agent has merely touched lately is still the person's:
 a passkey request there gets the person's chooser and Touch ID. A backstage tab

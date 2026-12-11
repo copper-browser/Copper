@@ -270,6 +270,9 @@ enum SignIn {
             if !all.isEmpty {
                 throw Failure(message: "passkey for \(host) exists but is not shared with agents — enable it in Settings › Passwords › Agent access")
             }
+            if Bitwarden.shared.viaExtension {
+                throw Failure(message: "Bitwarden passkeys need the Bitwarden CLI connection; with the Bitwarden extension on, Copper can't sign with them")
+            }
             if case .unlocked = Bitwarden.shared.state {} else {
                 throw Failure(message: "no passkey for \(host) while Bitwarden is locked — unlock it in Settings › Passwords")
             }

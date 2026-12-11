@@ -7,7 +7,9 @@ import Foundation
 // The unlocked item cache carries only their metadata (Bitwarden.Passkey):
 // site, account, credential id, counter. The private key is read from
 // `bw get item` at the moment a sign-in has been chosen and verified, used
-// in memory, and the buffers Copper holds are overwritten before it returns.
+// in memory, and the byte buffers Copper holds are overwritten before it
+// returns (the Strings Foundation parses out of that JSON can't be zeroed;
+// they are released).
 // Keys also pass through memory on every cache refresh (`bw list items`
 // returns them; that buffer is cleared once decoded, and the decoder never
 // copies `keyValue`) and in `bw edit`/`bw create` replies (cleared too).
@@ -193,12 +195,18 @@ enum BitwardenPasskeys {
                 object["login"] = login
                 do {
                     try await edit(id, object)
-                    // `bw edit item` replaces the whole item: if anything
-                    // else changed it since the read above, the passkey
-                    // could be gone. Look, and stop rewriting if so.
+                    // `bw edit item` replaces the whole item. A CLI that drops
+                    // fido2Credentials, or a client writing in between, can
+                    // leave it without the passkey: put the copy held here
+                    // back once (a lost key is worse than a lost concurrent
+                    // edit) and stop rewriting counters on that item.
+                    // shortcut: no `bw sync` before the read (a network call per
+                    // sign-in), so a change made on another device since the last
+                    // sync is overwritten; add a revisionDate check if that bites.
                     if try await !holds(id, credential: match.passkey.credentialId) {
                         counterless.insert(id)
-                        NSLog("%@", "Copper: a Bitwarden passkey was missing after its counter write-back; Copper no longer writes counters to that item")
+                        try? await edit(id, object)
+                        NSLog("%@", "Copper: a Bitwarden passkey was missing after its counter write-back; put it back, and Copper no longer writes counters to that item")
                     }
                 } catch {
                     // The sign-in still stands; the next one repeats this count,
@@ -222,6 +230,15 @@ enum BitwardenPasskeys {
         if let number = value as? NSNumber { return number.uint32Value }
         if let text = value as? String { return UInt32(text.trimmingCharacters(in: .whitespaces)) ?? 0 }
         return 0
+    }
+
+    /// A save stands only once the vault, read fresh, holds the passkey: a CLI
+    /// that drops fido2Credentials would leave a site registered to a key
+    /// nobody has. Throwing sends it to the keychain (Passkeys.store).
+    private static func kept(_ id: String?, _ credential: String) async throws {
+        guard let id, try await holds(id, credential: credential) else {
+            throw Failure(message: "Bitwarden did not keep the new passkey")
+        }
     }
 
     /// Whether the vault item still carries this credential, read fresh.
@@ -318,6 +335,7 @@ enum BitwardenPasskeys {
                 login["fido2Credentials"] = [entry]
                 object["login"] = login
                 try await edit(candidate.id, object)
+                try await kept(candidate.id, credentialID)
                 joined = candidate
                 break
             }
@@ -336,6 +354,7 @@ enum BitwardenPasskeys {
                     ] as [String: Any],
                 ]
                 let made = try await write(["create", "item"], object)
+                try await kept(made, credentialID)
                 let uri = Bitwarden.URI(uri: "\(OnePassword.scheme(for: credential.rpId))://\(credential.rpId)", match: nil)
                 Bitwarden.shared.cache(metadata, on: made ?? "", otherwise: Bitwarden.Item(
                     id: made ?? "pending-\(credentialID)", name: credential.rpId, folderId: nil, username: credential.userName,

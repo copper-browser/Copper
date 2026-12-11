@@ -21,6 +21,8 @@ Fault switches a test may set in the state, each used once:
 
     "fail_after_create": true      `create item` saves the item, then fails
                                    the way a timed-out CLI call does
+    "drop_fido2_on_create": true   `create item` saves the item without its
+                                   fido2Credentials (a CLI that drops them)
     "hide_after_edit": ["ITEM"]    after `edit item ITEM`, the next
                                    `get item ITEM` shows no fido2Credentials
                                    (another client changed it meanwhile)
@@ -161,6 +163,8 @@ def main():
             die("Not found.")
         item["id"] = str(uuid.uuid4())
         item["object"] = "item"
+        if state.pop("drop_fido2_on_create", False):
+            item.setdefault("login", {})["fido2Credentials"] = []
         items.append(item)
         failing = state.pop("fail_after_create", False)
         save(state)

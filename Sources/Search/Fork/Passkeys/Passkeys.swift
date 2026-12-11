@@ -638,6 +638,8 @@ enum Passkeys {
                     why = "the request came from \(origin) in a frame, not the tab's own page; an agent's passkey sign-in is only for the page itself"
                 } else if tab.shy {
                     why = "a private tab never uses a passkey for an agent"
+                } else if grant == nil, URL(string: origin)?.host?.lowercased() != rpId.lowercased() {
+                    why = "\(origin) asked for \(rpId)'s passkey; unarmed, an agent's passkey sign-in is only for the page's own host (arm it with browser_sign_in what=passkey)"
                 } else if (body["userVerification"] as? String)?.lowercased() == "required" {
                     why = "\(rpId) requires user verification, which only the person can give (Touch ID); an agent's sign-in proves presence only"
                 } else {
@@ -718,7 +720,11 @@ enum Passkeys {
                                "authenticatorData": assertion.authenticatorData.base64URL,
                                "signature": assertion.signature.base64URL, "userHandle": match.userHandle.base64URL], nil)
             } catch {
-                refuse(request, "Bitwarden: \(error.localizedDescription)")
+                // The person's own sign-in failing is theirs, not an agent's to read.
+                if agent { refuse(request, "Bitwarden: \(error.localizedDescription)") } else {
+                    NSLog("%@", "Copper: passkey sign-in on \(request.origin) failed: Bitwarden: \(error.localizedDescription)")
+                    refuse(request, nil)
+                }
             }
         }
     }
