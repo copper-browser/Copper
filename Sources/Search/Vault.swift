@@ -30,11 +30,16 @@ struct Login: Identifiable, Equatable, Hashable {
 enum Vault {
     /// What every item of ours is tagged with. A test run tags its own, so a
     /// password saved while trying something never sits among the real ones.
-    private static let label = Store.world.map { "\(Fork.name) (\($0))" } ?? Fork.name
+    /// Fork (browser-profiles): Main's label; another browser profile's adds
+    /// its id (`BrowserProfiles.label`), so it never reads Main's items.
+    static let baseLabel = Store.world.map { "\(Fork.name) (\($0))" } ?? Fork.name
+    private static let label = BrowserProfiles.label(baseLabel)
 
     /// Fork (exowatt signing): an item label of ours, Shared's or a profile's
-    /// (CopperKeychain's sweep of the login keychain).
-    static func isOurs(_ itemLabel: String) -> Bool { itemLabel == label || itemLabel.hasPrefix(label + " · ") }
+    /// (CopperKeychain's sweep of the login keychain); a browser profile's too.
+    static func isOurs(_ itemLabel: String) -> Bool {
+        itemLabel == baseLabel || itemLabel.hasPrefix(baseLabel + " · ") || itemLabel.hasPrefix(baseLabel + " [")
+    }
 
     // MARK: - drawers (Fork: ardia profiles)
     //
@@ -226,12 +231,15 @@ enum Vault {
         // A profile's drawer by its label. Shared's as it always was, by the
         // account alone — unless a profile keeps a login for the same
         // account, which a Shared save mustn't reach.
-        if drawer != nil || twinned(host: host, user: user) { identity[kSecAttrLabel as String] = drawerLabel(drawer) }
+        // Fork (browser-profiles): another browser profile's always by its
+        // label, and in a security domain of its own, so its item is never
+        // Main's for the same site and account.
+        if drawer != nil || !BrowserProfiles.isMain || twinned(host: host, user: user) { identity[kSecAttrLabel as String] = drawerLabel(drawer) }
         var fields: [String: Any] = [
             kSecValueData as String: data,
             kSecAttrLabel as String: drawerLabel(drawer),
         ]
-        if let drawer { fields[kSecAttrSecurityDomain as String] = drawer }
+        if let domain = BrowserProfiles.securityDomain(drawer: drawer, profile: BrowserProfiles.activeID) { fields[kSecAttrSecurityDomain as String] = domain }
         if let used { fields[kSecAttrComment as String] = String(used.timeIntervalSince1970) }
         fields.merge(place(origin)) { _, new in new } // Fork (origin-save): the latest save's scheme and port
 
@@ -261,7 +269,7 @@ enum Vault {
             kSecAttrServer as String: host,
             kSecAttrAccount as String: user,
         ]
-        if drawer != nil || twinned(host: host, user: user) { query[kSecAttrLabel as String] = drawerLabel(drawer) }
+        if drawer != nil || !BrowserProfiles.isMain || twinned(host: host, user: user) { query[kSecAttrLabel as String] = drawerLabel(drawer) } // Fork (browser-profiles)
         CopperKeychain.delete(query) // Fork (exowatt signing)
     }
 
@@ -276,7 +284,10 @@ enum Vault {
             kSecMatchLimit as String: kSecMatchLimitAll,
         ], &out)
         guard status == errSecSuccess, let rows = out as? [[String: Any]] else { return false }
-        return rows.contains { ($0[kSecAttrLabel as String] as? String)?.hasPrefix(label + " · ") == true }
+        return rows.contains { row in // Fork (browser-profiles): another browser profile's item for it too
+            guard let other = row[kSecAttrLabel as String] as? String else { return false }
+            return other.hasPrefix(label + " · ") || (other != label && other.hasPrefix(baseLabel + " ["))
+        }
     }
 
     // MARK: - sites that asked not to be asked

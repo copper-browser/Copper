@@ -48,7 +48,9 @@ enum PasskeyStore {
 
     /// Every item of ours is tagged with this, the way `Vault` does, so a
     /// test run's passkeys never sit among the real ones.
-    static let service = Store.world.map { "\(Fork.name) Passkeys (\($0))" } ?? "\(Fork.name) Passkeys"
+    static let baseService = Store.world.map { "\(Fork.name) Passkeys (\($0))" } ?? "\(Fork.name) Passkeys"
+    /// Fork (browser-profiles): Main's as it was; another profile's carries its id.
+    static let service = BrowserProfiles.service(baseService, profile: BrowserProfiles.activeID)
 
     /// All passkeys, newest first.
     static func all() -> [Credential] {

@@ -173,12 +173,12 @@ final class CloudSync: ObservableObject {
 
     /// Signed in, sync on, and this domain switched on.
     func active(_ domain: Domain) -> Bool {
-        cloud.isSignedIn && on && enabled.contains(domain)
+        cloud.isSignedIn && on && enabled.contains(domain) && BrowserProfiles.syncs(domain.rawValue) // history: Main's alone
     }
 
     /// Sync is on and this domain is one of the chosen — whether or not
     /// anyone is signed in right now (the caller checks that).
-    func syncs(_ domain: Domain) -> Bool { on && enabled.contains(domain) }
+    func syncs(_ domain: Domain) -> Bool { on && enabled.contains(domain) && BrowserProfiles.syncs(domain.rawValue) }
 
     // MARK: - starting
 

@@ -34,7 +34,7 @@ final class Cleaned: ObservableObject {
     @Published private(set) var all: [CleanedEntry] = []
 
     private struct File: Codable { var entries: [CleanedEntry] }
-    private static var file: URL { Store.file("cleaned.json") }
+    private static var file: URL { BrowserProfiles.file("cleaned.json") } // a browser profile's own (titles are page content)
 
     private init() {
         if let saved = Store.readJSON(File.self, from: Cleaned.file) {

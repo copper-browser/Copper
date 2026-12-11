@@ -63,6 +63,7 @@ enum Store {
     /// The jar of every space without a profile, whatever is being built.
     /// (Fork: ardia profiles — the Shared extensions' pages use it.)
     static let sharedWebsites: WKWebsiteDataStore = {
+        if let id = BrowserProfiles.store(.websites) { return WKWebsiteDataStore(forIdentifier: id) } // Fork (browser-profiles): another profile's own
         guard testing, !ownContainer else { return .default() }
         return WKWebsiteDataStore(forIdentifier: probeStore(1))
     }()

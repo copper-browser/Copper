@@ -233,7 +233,9 @@ enum CopperKeychain {
     /// Not in a test run: a release's launch check opens it in a throwaway
     /// world, and that never looks through the keychain of the Mac it runs on.
     static func sweepSoon() {
-        guard let group, legacyLeft, !Store.testing, !ProbeKeychain.active else { return }
+        // Main alone: another browser profile counts only its own items, and
+        // finding none of them must not stop Main reading the login keychain.
+        guard let group, legacyLeft, !Store.testing, !ProbeKeychain.active, BrowserProfiles.isMain else { return }
         DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 15) {
             let left = oldItems()
             if left == 0 {

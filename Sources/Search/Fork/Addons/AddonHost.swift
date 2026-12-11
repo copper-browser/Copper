@@ -166,6 +166,8 @@ final class AddonSlotHost: NSObject, ObservableObject, WKNavigationDelegate, WKU
     /// every browsing profile, and — like `Spaces.store(forProfile:)` —
     /// salted with the test world so a probe never reads the real one.
     static let store: WKWebsiteDataStore = {
+        // Fork (browser-profiles): an addon's sign-in is the browser profile's.
+        if let id = BrowserProfiles.store(.addons) { return WKWebsiteDataStore(forIdentifier: id) }
         var hash: UInt64 = 14_695_981_039_346_656_037
         for byte in "\u{1}copper-addons\u{1}\(Store.world ?? "")".utf8 { hash = (hash ^ UInt64(byte)) &* 1_099_511_628_211 }
         let text = String(format: "AD0A0000-%04X-4000-8000-%012llX", UInt16(truncatingIfNeeded: hash >> 48), hash & 0xFFFF_FFFF_FFFF)

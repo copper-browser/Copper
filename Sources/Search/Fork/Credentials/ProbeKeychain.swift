@@ -54,7 +54,7 @@ enum ProbeKeychain {
         var passkeys: [Passkey] = []
     }
 
-    nonisolated static var file: URL { Store.file("probe-keychain.json") }
+    nonisolated static var file: URL { BrowserProfiles.file("probe-keychain.json") } // Fork (browser-profiles)
 
     private nonisolated static let lock = NSLock()
 

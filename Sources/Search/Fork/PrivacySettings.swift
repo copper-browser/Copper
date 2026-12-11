@@ -23,10 +23,9 @@ final class PrivacyClear: ObservableObject {
     /// profile a space wears. A test world's are its own (`Store.probeStore`,
     /// `Spaces.store(forProfile:)` salted with the world).
     static var jars: [WKWebsiteDataStore] {
-        let shared: WKWebsiteDataStore = Store.testing && !Store.ownContainer
-            ? WKWebsiteDataStore(forIdentifier: Store.probeStore(1))
-            : .default()
-        return [shared] + Spaces.shared.profiles.map(Spaces.store(forProfile:))
+        // Fork (browser-profiles): the browser profile's own (Main's is
+        // what it always was: the default store, or a test world's).
+        [Store.sharedWebsites] + Spaces.shared.profiles.map(Spaces.store(forProfile:))
     }
 
     /// The types removed from every jar, then `done` once, on the main actor.

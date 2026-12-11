@@ -337,7 +337,7 @@ final class Bitwarden: ObservableObject {
 
     var appDataURL: URL {
         let suffix = Store.world.map { " (\($0))" } ?? ""
-        return Store.folder.appendingPathComponent("bitwarden\(suffix)", isDirectory: true)
+        return BrowserProfiles.folder.appendingPathComponent("bitwarden\(suffix)", isDirectory: true) // Fork (browser-profiles): its sign-in is the profile's
     }
     var appDataFolder: URL { appDataURL }
 

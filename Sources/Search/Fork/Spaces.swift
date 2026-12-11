@@ -1107,6 +1107,11 @@ final class Spaces: ObservableObject {
     /// store of that profile's — C0FFEE01 is its extensions' storage (Fork:
     /// ardia profiles).
     nonisolated static func storeID(forProfile name: String, kind: UInt32 = 0xC0FFEE00) -> UUID {
+        // Fork (browser-profiles): inside another browser profile, salted
+        // with it too — Main's are exactly what they always were.
+        if let browser = BrowserProfiles.activeID {
+            return BrowserProfiles.spaceStoreID(name: name, kind: kind, profile: browser, world: Store.world)
+        }
         // A fixed id per name, so the jar is the same one next launch. A
         // test world salts it with its own name: a probe shares this app's
         // WebKit container, and must never read or wipe the jar of the
@@ -1413,6 +1418,8 @@ struct ForkCommands: Commands {
             Button("Task Manager") { TaskManager.shared.show() }
             Divider()
         }
+        // Fork (browser-profiles): Copper › Profile › (Fork/BrowserProfilesUI.swift).
+        ProfileCommands(browser: browser)
     }
 }
 

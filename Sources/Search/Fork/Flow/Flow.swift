@@ -1358,7 +1358,7 @@ final class Flow: ObservableObject {
         mergeHistory(places, source: source.name, into: browser)
         let seconds = Double(DispatchTime.now().uptimeNanoseconds - started) / 1_000_000_000
         return ["source": source.name, "places": places.count, "visits": browser.history.visitCount,
-                "seconds": seconds, "historyFile": Store.file("history.json").path]
+                "seconds": seconds, "historyFile": BrowserProfiles.file("history.json").path]
     }
 
     private func historySource(named name: String, rootOverride: URL?) -> FlowSource? {
