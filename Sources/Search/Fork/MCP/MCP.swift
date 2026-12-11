@@ -358,7 +358,9 @@ final class MCP: ObservableObject {
         if path == "/" || path == "/health" {
             var health: [String: Any] = ["name": "copper", "version": Fork.version, "mcp": MCP.path, "running": running,
                                          "headless": Headless.on, "port": Int(port),
-                                         "agentTelemetry": Intelligence.shared.agentTelemetryEnabled]
+                                         "agentTelemetry": Intelligence.shared.agentTelemetryEnabled,
+                                         "profile": ProfileBook.shared.activeName, // Fork (browser-profiles)
+                                         "profileID": BrowserProfiles.activeID?.uuidString ?? "main"]
             if Headless.on { health["headlessWindow"] = Headless.health }
             answer(HTTPResponse(status: 200, json: health))
             return
@@ -393,6 +395,10 @@ final class MCP: ObservableObject {
                 } else if let one = body as? [String: Any], one["method"] as? String == "copper/claude" {
                     // `copper claude …`: loopback + bearer only, never via the agent link.
                     let result = ClaudeAccount.shared.control(one["params"] as? [String: Any] ?? [:], in: self.browser)
+                    answer(HTTPResponse(status: 200, json: ["jsonrpc": "2.0", "id": one["id"] ?? NSNull(), "result": result]))
+                } else if let one = body as? [String: Any], one["method"] as? String == "copper/profile" {
+                    // `copper profile …` (Fork/BrowserProfilesBench.swift): loopback + bearer only.
+                    let result = await BrowserProfilesControl.control(one["params"] as? [String: Any] ?? [:], in: self.browser)
                     answer(HTTPResponse(status: 200, json: ["jsonrpc": "2.0", "id": one["id"] ?? NSNull(), "result": result]))
                 } else if let one = body as? [String: Any], one["method"] as? String == "copper/bitwarden" {
                     // `copper bitwarden …` and an external daemon's sealed

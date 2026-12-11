@@ -538,6 +538,12 @@
                                        extension, a dialog) — held for the bench in a headless test run;
                                        answer it by button number, title, or the start of its title;
                                        selftest puts up a SwiftUI dialog and answers it end to end
+    ./bench profile [list|new NAME [--stay]|switch NAME|ask NAME|rename NAME NEW|delete NAME [--ask]|stores|ui [new|close]|picture switch|delete NAME PATH [light|dark]]
+                                       whole-browser profiles (Fork/BrowserProfilesBench.swift): the
+                                       registry, the one running and its stores/labels/files; new and
+                                       switch restart Copper in the profile; ask/--ask put the
+                                       confirmation up for `settings confirm answer`; stores lists every
+                                       WebKit store and whose it is; picture draws a confirmation to a PNG
     ./bench settings browse folder PATH|ask [PATH|cancel|folder|reset]|prefs
                                        Downloads' Change… as a pick of PATH; how "Ask where to save" is
                                        answered in a test run, and the names it was asked about; the
@@ -782,6 +788,12 @@ def main(argv):
         rest = args[1:]
         if verb == "tasks" and request["op"] == "shot" and rest: rest = [os.path.abspath(rest[0])]
         request["arg"] = " ".join(rest)
+    elif verb == "profile":  # Fork (browser-profiles): Fork/BrowserProfilesBench.swift
+        request["op"] = args[0] if args else "list"
+        request["args"] = args[1:]
+        if request["op"] == "picture" and len(args) > 3:  # a PATH from here, before [light|dark]
+            at = len(args) - (2 if args[-1] in ("light", "dark") else 1)
+            request["args"][at - 1] = os.path.abspath(args[at])
     elif verb == "player":  # Fork (ardia polish): Fork/MiniPlayer.swift
         request["op"] = args[0] if args else "state"
         request["arg"] = " ".join(args[1:])

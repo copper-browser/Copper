@@ -263,6 +263,8 @@ final class Bench {
 
         case "player": answer(MiniPlayer.bench(request, in: browser)) // Fork (ardia polish): Fork/MiniPlayer.swift
 
+        case "profile": BrowserProfilesControl.bench(request, in: browser, answer: answer) // Fork (browser-profiles): Fork/BrowserProfilesBench.swift
+
         case "little", "peek", "atc", "shortcuts": // Fork (ardia: windows): Fork/Little.swift, Fork/Peek.swift, Fork/AirTraffic.swift; (ardia-shortcuts) Fork/Shortcuts.swift
             answer(Fork.bench(verb, request, in: browser))
 
