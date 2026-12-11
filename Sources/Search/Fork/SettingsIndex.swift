@@ -42,7 +42,7 @@ extension SettingsPanel.Page {
         switch self {
         case .general, .tabs, .spaces, .extensions, .shortcuts: return .browsing // Fork (ardia-shortcuts)
         case .intelligence, .agents: return .copper
-        case .passwords, .privacy: return .data
+        case .profiles, .passwords, .privacy: return .data // Fork (browser-profiles): Profiles first
         case .cloud, .about: return .about // Fork (settings-merge): Copper Cloud beside About
         }
     }
@@ -52,7 +52,7 @@ extension SettingsPanel.Page {
     static let railOrder: [SettingsPanel.Page] = [
         .general, .tabs, .spaces, .extensions, .shortcuts,
         .intelligence, .agents,
-        .passwords, .privacy,
+        .profiles, .passwords, .privacy,
         .cloud, .about,
     ]
 
@@ -70,6 +70,7 @@ extension SettingsPanel.Page {
         case .privacy: return "Blocking ads and trackers, site permissions, and clearing what sites keep."
         case .about: return "The version you have, what's new and feedback."
         case .shortcuts: return "Every menu command and its keys. Click one to give it new ones."
+        case .profiles: return "Copper as if freshly installed for every site, with the same tabs and settings. Switch between them here."
         }
     }
 
@@ -89,6 +90,8 @@ extension SettingsPanel.Page {
         case .privacy: return ["security", "tracking", "data", "clear"]
         case .about: return ["version", "credits", "help", "update", "updates", "upgrade", "release"]
         case .shortcuts: return ["keyboard shortcuts", "shortcuts", "hotkeys", "keys", "keyboard", "key bindings", "rebind", "remap", "cheat sheet"]
+        case .profiles: return ["profile", "browser profile", "chrome profile", "arc profile", "switch profile", "work", "personal",
+                                "accounts", "people", "users", "identity", "separate", "start fresh"]
         }
     }
 
@@ -129,6 +132,7 @@ enum SettingsIndex {
         extensions, passwords, privacy, updates, about,
         AirTrafficSettingsIndex.entries, // Fork (ardia: windows): Fork/AirTrafficSettings.swift
         ShortcutsSettingsIndex.entries, // Fork (ardia-shortcuts): Fork/ShortcutsSettings.swift
+        profiles, // Fork (browser-profiles)
         AddonSettingsIndex.entries, // Fork (addons): Fork/Addons/AddonUI.swift — last, so Copper's own update rows win a tie
     ].flatMap { $0 }
 
@@ -203,7 +207,7 @@ enum SettingsIndex {
           ["rename", "space name", "title"], "spaces.name", fallback: "spaces.picker"),
         e(.spaces, "Space", "Look", "Colour, gradient, picture or an animated scene behind the column",
           ["theme", "gradient", "picture", "wallpaper", "background", "animated", "backdrop"], "spaces.look", fallback: "spaces.picker"),
-        e(.spaces, "Space", "Profile", "Its own sign-ins and cookies, shared with spaces of the same profile",
+        e(.spaces, "Space", "Space profile", "Its own sign-ins and cookies inside the browser profile, shared with spaces of the same space profile",
           ["cookies", "separate logins", "container", "isolation", "work profile", "sign-ins"], "spaces.profile", fallback: "spaces.picker"),
         e(.spaces, "Space", "Customize", "Icon, colours, picture and the column's grain and tone",
           ["customise", "customize", "theme", "look", "appearance"], "spaces.customize", fallback: "spaces.picker"),
@@ -481,6 +485,19 @@ enum SettingsIndex {
         e(.general, "Downloads", "Ask where to save each file", "A save panel for every download",
           ["save as", "prompt", "choose location", "ask", "ask before download", "confirm download", "save dialog"],
           "downloads.ask", toggle: pref(\.asksWhereToSave)),
+    ]
+
+    // MARK: profiles (Fork: browser-profiles)
+
+    private static let profiles: [SettingsEntry] = [
+        e(.profiles, "Profiles", "Switch profile", "Restart Copper in another profile: its own cookies, sign-ins, passwords and history",
+          ["switch", "change profile", "work profile", "personal profile", "restart"], "profiles.list"),
+        e(.profiles, "Profiles", "New profile", "Signed out of every site, with the same tabs and settings",
+          ["add profile", "create profile", "fresh", "start from zero", "clean slate"], "profiles.new", fallback: "profiles.list"),
+        e(.profiles, "Profiles", "Rename or delete a profile", "Deleting one deletes its cookies, passwords and history from this Mac",
+          ["rename profile", "delete profile", "remove profile"], "profiles.list"),
+        e(.profiles, "In every profile", "What a profile keeps", "Its own site data and passwords; spaces, tabs, settings and Copper Cloud are shared",
+          ["shared", "separate", "isolation", "cookies", "history sync"], "profiles.kept", fallback: "profiles.list"),
     ]
 
     // MARK: privacy

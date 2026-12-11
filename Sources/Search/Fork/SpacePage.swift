@@ -229,7 +229,7 @@ struct SpacePage: View {
                                       selection: Binding(get: { kind }, set: choose(kind:)), wide: true, label: "Look")
                         }
                         .settingsAnchor("spaces.look")
-                        section("Profile") { profile(space) }
+                        section("Space profile") { profile(space) }
                             .settingsAnchor("spaces.profile")
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -712,9 +712,9 @@ struct SpacePage: View {
             .buttonStyle(.plain)
             .menuIndicator(.hidden)
             .fixedSize()
-            .accessibilityLabel("Profile")
+            .accessibilityLabel("Space profile")
             if namingProfile {
-                TextField("Profile name", text: $profileDraft)
+                TextField("Space profile name", text: $profileDraft)
                     .textFieldStyle(.plain)
                     .font(.system(size: 12.5))
                     .focused($focus, equals: .profile)
