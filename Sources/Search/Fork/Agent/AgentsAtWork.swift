@@ -61,7 +61,7 @@ struct AgentsAtWork: View {
     static func go(to tab: Tab, in browser: Browser) -> Bool {
         if browser.tabs.contains(where: { $0.id == tab.id }) {
             browser.select(tab)
-        } else if let space = Spaces.shared.spaceID(of: tab) {
+        } else if let space = Spaces.shared.spaceID(of: tab) ?? Spaces.shared.pinSpace(tab) {
             Spaces.shared.select(space, in: browser, landing: tab.id)
         } else {
             return false
