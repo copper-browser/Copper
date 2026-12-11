@@ -135,3 +135,35 @@ struct PinnedTabTests {
         tab.close()
     }
 }
+
+// Fork (pins-hidden): "Let pinned tabs sleep after 2 hours hidden", off by default.
+@Suite("Pins hidden two hours may sleep — only if you opt in")
+struct PinsHiddenTests {
+    @Test("Off by default: nothing stored is off, and off a pin never sleeps however long hidden")
+    func offNever() {
+        #expect(!PinsHidden.on(stored: nil))
+        #expect(PinsHidden.on(stored: true))
+        #expect(!PinsHidden.maySleep(on: false, hidden: 99 * 3600, after: 7200))
+        // Off leaves the old rules exactly: big pins only under memory pressure, else never.
+        #expect(!PinRule.mayDoze(on: true, short: false, hidden: 99 * 3600, bytes: 4_000 * 1_048_576, after: 7200, least: 300 * 1_048_576))
+        #expect(!PinRule.mayUnload(pinned: true, .sleep))
+    }
+
+    @Test("On: two hours hidden and it may sleep; a minute short and it may not")
+    func onAfterTwoHours() {
+        #expect(PinsHidden.maySleep(on: true, hidden: 7200, after: 7200))
+        #expect(!PinsHidden.maySleep(on: true, hidden: 7140, after: 7200))
+        #expect(PinRule.mayUnload(pinned: true, .doze))
+    }
+
+    @Test("On, the exemptions every tab has still keep a pin awake")
+    func exemptionsHold() {
+        #expect(PinsHidden.maySleep(on: true, hidden: 9 * 3600, after: 7200))
+        #expect(SleepRule.keeps() == nil)
+        #expect(SleepRule.keeps(noisy: true) == "playing sound")
+        #expect(SleepRule.keeps(onCall: true) == "on a call")
+        #expect(SleepRule.keeps(typed: true) == "holding something typed")
+        #expect(SleepRule.keeps(downloading: true) == "downloading")
+        #expect(SleepRule.keeps(videoOut: true) == "its video is out")
+    }
+}

@@ -39,7 +39,19 @@ def serve():
         time.sleep(1)
 
 
-def start(app):
+def defaults(label):
+    """PERF_DEFAULTS="key -type value; …" for every arm, PERF_DEFAULTS_<label> for one: written into the
+    world's settings after the seed (each launch first removes the keys any arm sets)."""
+    suite = f"com.collinrijock.copper.test.{WORLD}"
+    every = [x for k, v in os.environ.items() if k.startswith("PERF_DEFAULTS_") for x in v.split(";") if x.strip()]
+    for item in every:
+        subprocess.run(["defaults", "delete", suite, item.split()[0]], capture_output=True)
+    mine = os.environ.get("PERF_DEFAULTS", "").split(";") + os.environ.get(f"PERF_DEFAULTS_{label}", "").split(";")
+    for item in (x.split() for x in mine if x.strip()):
+        subprocess.run(["defaults", "write", suite, *item], check=True)
+
+
+def start(app, label=None):
     """Quit, re-seed, launch; wait for the socket and for `settled`."""
     perf.quit_world(WORLD)
     # Nothing else may hold the world (a stray instance answers the socket instead).
@@ -52,6 +64,7 @@ def start(app):
         perf.seed(WORLD)
     finally:
         sys.stdout = so
+    defaults(label)
     sock = os.path.join(perf.folder(WORLD), "bench.sock")
     if os.path.exists(sock):
         os.unlink(sock)
@@ -87,14 +100,16 @@ def mem():
     f = family.family(pid) if pid else {}
     try:
         heat = perf.ask(WORLD, {"do": "heat"}, timeout=10).get("tabs", [])
-        pins = {p["id"] for p in perf.ask(WORLD, {"do": "pins"}, timeout=10).get("pins", [])}
+        listed = perf.ask(WORLD, {"do": "pins"}, timeout=10).get("pins", [])
+        pins = {p["id"] for p in listed}
+        asleep = sum(1 for p in listed if p.get("asleep"))
     except Exception:
-        heat, pins = [], set()
+        heat, pins, asleep = [], set(), None
     tabs = [{"mb": t.get("mb"), "pid": t.get("pid"), "title": (t.get("title") or "")[:40],
              "pin": (t.get("id") or "")[:8].lower() in pins} for t in heat]
     return {"total_mb": f.get("total_mb"), "by_kind": f.get("by_kind"), "count": f.get("count"),
             "procs": f.get("procs"), "tabs": tabs,
-            "pins_mb": sum(t["mb"] or 0 for t in tabs if t["pin"]), "built": len(tabs)}
+            "pins_mb": sum(t["mb"] or 0 for t in tabs if t["pin"]), "pins_asleep": asleep, "built": len(tabs)}
 
 
 def arms(argv):
@@ -104,7 +119,7 @@ def arms(argv):
 def launches(out, n, arms_):
     for r in range(n):
         for label, app in (arms_ if r % 2 == 0 else arms_[::-1]):
-            _, pace = start(app)
+            _, pace = start(app, label)
             time.sleep(3)
             m = mem()
             emit(out, "launch", {"arm": label, "round": r, "marks": marks(pace), "launchBusy": pace.get("launchBusy"),
@@ -117,19 +132,20 @@ def session(out, arms_):
     idle = [float(x) for x in os.environ.get("PERF_IDLE_MIN", "1,2,5,10").split(",")]
     visit = int(os.environ.get("PERF_VISIT", "20"))
     for label, app in arms_:
-        t0, pace = start(app)
+        t0, pace = start(app, label)
         time.sleep(5)
         emit(out, "session", {"arm": label, "at": "launch", "marks": marks(pace), **mem()})
         for minute in idle:
             time.sleep(max(0, t0 + minute * 60 - time.time()))
             emit(out, "session", {"arm": label, "at": f"idle{minute:g}m", **mem()})
-        so, sys.stdout = sys.stdout, open(os.devnull, "w")
-        try:
-            rows = perf.tabs(WORLD, 1, visit, settle=4.0)
-        finally:
-            sys.stdout = so
-        time.sleep(5)
-        emit(out, "session", {"arm": label, "at": f"visited{visit}", "visits": rows, **mem()})
+        if visit:
+            so, sys.stdout = sys.stdout, open(os.devnull, "w")
+            try:
+                rows = perf.tabs(WORLD, 1, visit, settle=4.0)
+            finally:
+                sys.stdout = so
+            time.sleep(5)
+            emit(out, "session", {"arm": label, "at": f"visited{visit}", "visits": rows, **mem()})
         perf.quit_world(WORLD)
 
 
@@ -139,7 +155,7 @@ def visit(out, rounds, arms_):
     n = int(os.environ.get("PERF_VISIT", "20"))
     for r in range(rounds):
         for label, app in (arms_ if r % 2 == 0 else arms_[::-1]):
-            start(app)
+            start(app, label)
             time.sleep(60)
             emit(out, "visit", {"arm": label, "round": r, "at": "before", **mem()})
             so, sys.stdout = sys.stdout, open(os.devnull, "w")
@@ -166,7 +182,7 @@ def browse(out, rounds, arms_):
     n = int(os.environ.get("PERF_BROWSE", "8"))
     for r in range(rounds):
         for label, app in (arms_ if r % 2 == 0 else arms_[::-1]):
-            start(app)
+            start(app, label)
             time.sleep(60)
             listing = perf.ask(WORLD, {"do": "tabs"}).get("tabs", [])
             first = next(t for t in listing if t.get("active"))
