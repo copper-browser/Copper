@@ -190,6 +190,14 @@ final class Extensions: NSObject, ObservableObject {
         controller.delegate = self
         guard profile == nil else { return } // its list is Shared's (`of(profile:)`)
         installed = (try? JSONDecoder().decode([Installed].self, from: Data(contentsOf: Extensions.list))) ?? []
+        // Fork (extension-compatibility): one that can't work here is switched off, its files and data kept.
+        var changed = false
+        for index in installed.indices {
+            guard let reason = ExtensionCompatibility.reason(id: installed[index].id, folder: Extensions.folder(for: installed[index].id)) else { continue }
+            noteError(reason, for: installed[index].id)
+            if installed[index].enabled { installed[index].enabled = false; changed = true }
+        }
+        if changed { save() }
     }
 
     // MARK: - starting
@@ -336,6 +344,8 @@ final class Extensions: NSObject, ObservableObject {
     private func load(_ item: Installed) async -> Bool {
         // Fork (ardia profiles): only where it runs, once at a time.
         guard item.reaches(profile) else { return false }
+        // Fork (extension-compatibility): every path (enable, reload, revive, update, settle) loads through here.
+        guard ExtensionCompatibility.reason(id: item.id, folder: Extensions.folder(for: item.id)) == nil else { return false }
         if contexts[item.id] != nil { return true }
         guard loading.insert(item.id).inserted else { return false }
         defer { loading.remove(item.id) }
@@ -443,6 +453,10 @@ final class Extensions: NSObject, ObservableObject {
             browser?.announce(Crx.Refused.notAnID.localizedDescription)
             return
         }
+        if let reason = ExtensionCompatibility.reason(id: id) { // Fork (extension-compatibility): before downloading
+            browser?.announce(reason)
+            return
+        }
         if let item = installed.first(where: { $0.id == id }) {
             guard !item.reaches(profile) else {
                 browser?.announce("Already installed")
@@ -477,7 +491,7 @@ final class Extensions: NSObject, ObservableObject {
     /// sync); a list from Move in runs everywhere, as it did in that browser.
     /// Fork (bundled-bitwarden): `crx` is a copy shipped in the app, checked the same way.
     func installAgreed(id text: String, enabled: Bool = true, profiles: [String]? = nil, crx bundled: Data? = nil) async -> Bool {
-        guard let id = Crx.id(in: text) else { return false }
+        guard let id = Crx.id(in: text), ExtensionCompatibility.reason(id: id) == nil else { return false } // Fork (extension-compatibility)
         if installed.contains(where: { $0.id == id }) { return true }
         busy = id
         defer { busy = nil }
@@ -531,7 +545,11 @@ final class Extensions: NSObject, ObservableObject {
             browser?.announce("Couldn't copy the extension")
             return
         }
-        Task { try? await admit(staged, as: id, fromStore: false, finalFolder: Extensions.folder(for: id), confirm: confirm || !Store.testing, source: source, in: profile) }
+        Task {
+            do { try await admit(staged, as: id, fromStore: false, finalFolder: Extensions.folder(for: id), confirm: confirm || !Store.testing, source: source, in: profile) }
+            catch let refused as ExtensionCompatibility.Refused { browser?.announce(refused.reason) } // Fork (extension-compatibility): a refusal is said
+            catch {}
+        }
     }
 
     /// Takes the extension up again — the way Chrome's reload button does
@@ -539,6 +557,10 @@ final class Extensions: NSObject, ObservableObject {
     /// that folder first, so what its author just saved is what runs.
     func reload(_ id: String) {
         guard let index = installed.firstIndex(where: { $0.id == id }) else { return }
+        if let reason = ExtensionCompatibility.reason(id: id, folder: Extensions.folder(for: id)) { // Fork (extension-compatibility)
+            browser?.announce(reason)
+            return
+        }
         let target = Extensions.folder(for: id)
         if let path = installed[index].source {
             let source = URL(fileURLWithPath: path, isDirectory: true)
@@ -638,6 +660,11 @@ final class Extensions: NSObject, ObservableObject {
     private func admit(_ staged: URL, as id: String, fromStore: Bool, finalFolder: URL, confirm: Bool = true, source: URL? = nil, enabled: Bool = true,
                        in profile: String? = nil, profiles: [String]? = nil) async throws {
         let files = FileManager.default
+        // Fork (extension-compatibility): refused before WebKit reads it.
+        if let reason = ExtensionCompatibility.reason(id: id, folder: staged) {
+            try? files.removeItem(at: staged)
+            throw ExtensionCompatibility.Refused(reason: reason)
+        }
         let found: WKWebExtension
         do {
             found = try await WKWebExtension(resourceBaseURL: staged)
@@ -739,6 +766,10 @@ final class Extensions: NSObject, ObservableObject {
 
     func setEnabled(_ id: String, _ on: Bool) {
         guard let index = installed.firstIndex(where: { $0.id == id }) else { return }
+        if on, let reason = ExtensionCompatibility.reason(id: id, folder: Extensions.folder(for: id)) { // Fork (extension-compatibility)
+            browser?.announce(reason)
+            return
+        }
         installed[index].enabled = on
         save() // Fork (ardia profiles): the other profiles settle from here
         if on {
@@ -763,7 +794,7 @@ final class Extensions: NSObject, ObservableObject {
         let last = Store.settings.object(forKey: key) as? Date ?? .distantPast
         guard Date().timeIntervalSince(last) > 60 * 60 * 20 else { return }
         Store.settings.set(Date(), forKey: key)
-        for item in installed where item.fromStore {
+        for item in installed where item.fromStore && ExtensionCompatibility.reason(id: item.id) == nil { // Fork (extension-compatibility)
             Task { await update(item) }
         }
     }

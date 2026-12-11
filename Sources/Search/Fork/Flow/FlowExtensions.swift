@@ -53,7 +53,7 @@ enum FlowExtensions {
     @MainActor
     static func install(_ list: [FlowModel.Extension], done: (@MainActor (Int) -> Void)? = nil) -> Int {
         let pending = list.filter { item in
-            !Extensions.shared.installed.contains(where: { $0.id == item.id })
+            !Extensions.shared.installed.contains(where: { $0.id == item.id }) && ExtensionCompatibility.reason(id: item.id) == nil
         }
         guard !pending.isEmpty else { done?(0); return 0 }
         Task { @MainActor in

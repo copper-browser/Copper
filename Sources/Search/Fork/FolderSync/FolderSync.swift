@@ -906,7 +906,7 @@ extension FolderSync {
         let remote = state.extSeen == nil ? Set(state.replica.records.keys.filter(mine)) : changed.filter(mine)
         for key in remote where !published.contains(key) {
             let id = String(key.dropFirst(4))
-            guard let have = record(id), have.removed != true, installed[id] == nil,
+            guard let have = record(id), have.removed != true, installed[id] == nil, ExtensionCompatibility.reason(id: id) == nil,
                   !installing.contains(id), !failedInstalls.contains(id) else { continue }
             install(id, name: have.n, profiles: have.p)
         }
