@@ -62,6 +62,14 @@ minute: Copper stopped loading it again and shows *This page keeps closing as it
 Try again. macOS's own log says why the process went (`log show --predicate 'process ==
 "Copper" AND eventMessage CONTAINS "invalid message"'` for one WebKit refused).
 
+The iCloud Passwords Chrome extension (`pejdijmoenmkgeppbflobdenhhabjlaj`) was one such page
+killer on passkey sign-ins, and its Apple helper can't launch under Copper anyway, so Copper keeps
+it off (`Fork/ExtensionCompatibility.swift`): switched off at launch with the reason in Settings ›
+Extensions › Details, its files and data kept, and refused on enable, reload, store install, Move
+in and Load Unpacked (an unpacked copy is known by its manifest `key`, not its name). Checked by
+`swift test --filter onlyIncompatibleExtensionsAreBlocked` and, in a headless world with inert
+synthetic copies, `docs/fixtures/extension-compatibility-e2e.sh`.
+
 `pin-reload` is a pinned tab whose page's process went while it was out of sight, loaded again
 in the background at once (`n` is how many times in the last ten minutes); `pin-reload-stop` is
 the fourth inside ten minutes, not reloaded — the pin waits to be reloaded when you come back to
