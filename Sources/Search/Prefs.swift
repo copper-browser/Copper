@@ -85,6 +85,15 @@ final class Preferences: ObservableObject {
     @Published var sleepsTabs: Bool {
         didSet { store.set(sleepsTabs, forKey: "tabs.sleep") }
     }
+    /// Fork (per-space pins): each space shows the pins kept to it and the ones
+    /// in every space; a new pin is kept to the space it was pinned in. Off by default.
+    @Published var perSpacePins: Bool {
+        didSet {
+            guard perSpacePins != oldValue else { return }
+            store.set(perSpacePins, forKey: Spaces.perSpacePinsKey)
+            Spaces.shared.pinScopeChanged()
+        }
+    }
     /// Fork (telemetry): the anonymous daily ping (Fork/Ping.swift). On unless turned off.
     @Published var pings: Bool {
         didSet { store.set(pings, forKey: "ping") }
@@ -193,6 +202,7 @@ final class Preferences: ObservableObject {
         tabSwitching = store.string(forKey: "tabs.switching").flatMap(TabSwitching.init) ?? .row
         swipeDirection = store.string(forKey: "spaces.swipe").flatMap(SwipeDirection.init) ?? .system
         sleepsTabs = store.object(forKey: "tabs.sleep") as? Bool ?? true
+        perSpacePins = store.bool(forKey: Spaces.perSpacePinsKey) // Fork (per-space pins)
         shielded = store.object(forKey: "shield") as? Bool ?? true
         pings = store.object(forKey: "ping") as? Bool ?? true // Fork (telemetry)
         // Offered by default only in a build that can actually do them —

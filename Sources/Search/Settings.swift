@@ -391,6 +391,13 @@ struct SettingsPanel: View {
                     .settingsAnchor("tabs.swipe")
                 }
             }
+            // Fork (per-space pins)
+            SettingsSection("Pins") {
+                Line("Each space has its own pins", "A new pin stays in the space you pinned it in. Right-click a pin to show it in every space, or keep it to this one.") {
+                    Switch(on: $prefs.perSpacePins)
+                }
+                .settingsAnchor("tabs.perSpacePins")
+            }
             SettingsSection("Tabs you leave") {
                 Line("Sleep tabs you aren't using",  "When many pages are open, a page is heavy or memory runs short, the tabs you left longest sleep and come back where you were. Sound, calls and anything typed stay awake; pins follow the setting below.") {
                     Switch(on: $prefs.sleepsTabs)

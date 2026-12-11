@@ -140,6 +140,17 @@ reaches every profile; what a profile adds stays in that profile.
   profile's places and Shared's. iCloud sync carries the profiles with each
   place and each Web Store extension; Copper Cloud gets Shared's places only.
 
+## Pins per space
+
+Pins are one set every space shows. Settings › Tabs › *Each space has its own
+pins* (off by default) lets a pin be kept to one space: a new pin stays in the
+space it was pinned in, and a pin's right-click menu (or Tabs › the pin menu)
+offers *Keep to \<space>* or *Show in Every Space*. Pins kept to no space show
+everywhere, so turning the setting off shows every pin in every space again,
+and turning it on restores each one's place (the pin's `only` in
+`session.json`). Deleting a space lets its pins go to every space. Which space a
+pin is kept to stays on this Mac: Copper Cloud syncs the pins, not that.
+
 ## The model
 
 `Space { id, name, hue: Double?, profile: String?, icon: String? }` — all of
@@ -164,6 +175,8 @@ views (header, strip, editor, menu, delete sheet).
 ./bench spaces edit [N|NAME]                the editor popover, on the header
 ./bench spaces delete N|NAME                the Delete sheet (prints its text)
 ./bench spaces answer close|move|cancel     press one of the sheet's buttons
+./bench spaces perpins on|off               Each space has its own pins
+./bench spaces pin-space PIN SPACE|all      keep a pin (id prefix from `spaces`) to a space, or every space
 ./bench spaces backdrop pause|still|run|auto  an animated space's scene, as with Copper behind another app (pause) and back (auto)
 ./bench ui width 176                        the column's width, for a look
 ```
