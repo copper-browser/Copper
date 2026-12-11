@@ -788,6 +788,7 @@ final class Spaces: ObservableObject {
         CloudIntents.shared.confirm()
         let row = rows.removeValue(forKey: id) ?? []
         // Pins kept to it are not lost with it: they are in every space now.
+        let freed = pinOnly.values.contains(id)
         pinOnly = pinOnly.filter { $0.value != id }
         // Windows on the space leave it before anything in its row closes,
         // so no stage is holding a view that is being torn down.
@@ -816,7 +817,8 @@ final class Spaces: ObservableObject {
             }
             Recent.shared.rebuild(from: other.tabs)
         }
-        if let kept { publish(kept) }
+        // Freed pins reach every window, or its next change would drop them.
+        if freed { publishAll() } else if let kept { publish(kept) }
         objectWillChange.send()
         keep()
     }

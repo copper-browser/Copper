@@ -126,11 +126,15 @@ try:
     check("still on after a relaunch", spaces()["perSpacePins"] is True)
     check("pins keep their spaces", only() == {one: "", two: "Work", three: "Home"}, only())
 
-    print("== deleting Work lets its pin go everywhere")
+    print("== deleting Work (from Home) lets its pin go everywhere")
+    spaces("select", "0")
     spaces("remove", "Work")
     time.sleep(0.5)
     check("Work's pin is in every space", only().get(two) == "", only())
     check("Home shows all three", sorted(shown()) == sorted([one, two, three]), shown())
+    ask({"do": "windows", "op": "open", "arg": "0 https://example.com/after"})
+    time.sleep(0.5)
+    check("a change on Home after the delete keeps every pin", len(spaces()["pins"]) == 3, spaces()["pins"])
 finally:
     proc.terminate()
     print(f"\n{sum(RESULTS)}/{len(RESULTS)} passed")
