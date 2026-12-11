@@ -89,7 +89,8 @@ enum AgentTabs {
     /// Every tab in every window and space, once each.
     static var all: [Tab] {
         var seen = Set<Tab.ID>()
-        return (Windows.all.flatMap(\.tabs) + Spaces.shared.parkedTabs).filter { seen.insert($0.id).inserted }
+        // everyTab, not parkedTabs: a pin kept to a space no window is on, too.
+        return (Windows.all.flatMap(\.tabs) + Spaces.shared.everyTab).filter { seen.insert($0.id).inserted }
     }
 
     static func find(_ id: UUID?) -> Tab? {

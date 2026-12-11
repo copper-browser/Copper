@@ -133,6 +133,7 @@
                                        1Password through the op CLI (SEARCH_OP_PATH may point at
                                        docs/fixtures/op-mock/op); status never holds a secret
     ./bench spaces [new NAME|select N|next|prev|move N|remove N [--keep]|profile NAME]
+    ./bench spaces perpins on|off | pin-space PIN SPACE|all   each space its own pins (Settings › Tabs)
     ./bench spaces history [TEXT]      the places the page in front's profile lists (⌘Y, the field)
                                        lists global pins once and loose tabs per space
     ./bench spaces [icon N EMOJI|sf:symbol|none|colour N NAME|reorder N M]

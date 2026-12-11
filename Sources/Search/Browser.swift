@@ -1439,7 +1439,8 @@ final class Browser: NSObject {
         if summoning { summoning = false }
         if launching { launching = false }
         if suggesting != nil { suggesting = nil }
-        if !tabs.contains(where: { $0.id == tab.id }), let space = Spaces.shared.spaceID(of: tab) {
+        // Fork (per-space pins): a pin kept to another space is reached by going there.
+        if !tabs.contains(where: { $0.id == tab.id }), let space = Spaces.shared.spaceID(of: tab) ?? Spaces.shared.pinSpace(tab) {
             // Straight to this tab, not by way of the one the space last showed.
             Spaces.shared.select(space, in: self, landing: tab.id)
         }
@@ -1677,7 +1678,7 @@ final class Browser: NSObject {
         if tab.pin != nil {
             // Fork: global pins — the pins lead every row, so a pin's index
             // is its place in the grid, and the order is one for every space.
-            Spaces.shared.movePin(tab, to: index)
+            Spaces.shared.movePin(tab, to: index, in: self) // Fork (per-space pins): index is in this window's grid
             return
         }
         guard let here = tabs.firstIndex(where: { $0.id == tab.id }),
