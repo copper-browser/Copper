@@ -387,9 +387,11 @@ enum BitwardenPasskeys {
             }
         } catch {
             // A write that timed out may still have landed. Look before the
-            // caller keeps a second copy of the same passkey in the keychain.
-            await Bitwarden.shared.refreshCacheIfPossible()
-            if all().contains(where: { $0.passkey.credentialId == credentialID }) {
+            // caller keeps a second copy of the same passkey in the keychain:
+            // a fresh `bw list items`, not refreshCacheIfPossible, which skips
+            // while another refresh is in flight and would leave the cache stale.
+            let fresh = (try? await Bitwarden.shared.items()) ?? []
+            if fresh.contains(where: { $0.passkeys.contains { $0.credentialId == credentialID } }) {
                 NSLog("%@", "Copper: Bitwarden reported \(error.localizedDescription) but holds the new passkey; not kept twice")
                 return
             }
