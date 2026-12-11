@@ -111,6 +111,10 @@ no tabs asks with a plain **Delete**. The last space cannot be deleted.
 
 ## Profiles
 
+These are space profiles. A whole-browser profile, which gives every space a fresh start
+(Settings › Profiles), is [profiles.md](profiles.md). A space profile works the same inside
+each one, with a jar of its own there.
+
 A profile is a name a space wears (Profile › in the space menu). Its tabs
 sign in with a cookie jar of their own, and each profile also keeps its own
 extensions, saved passwords and history (Ardia parity; `Fork/Profiles.swift`
