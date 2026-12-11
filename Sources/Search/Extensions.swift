@@ -547,7 +547,8 @@ final class Extensions: NSObject, ObservableObject {
         }
         Task {
             do { try await admit(staged, as: id, fromStore: false, finalFolder: Extensions.folder(for: id), confirm: confirm || !Store.testing, source: source, in: profile) }
-            catch { browser?.announce(error.localizedDescription) } // Fork (extension-compatibility): a refusal is said
+            catch let refused as ExtensionCompatibility.Refused { browser?.announce(refused.reason) } // Fork (extension-compatibility): a refusal is said
+            catch {}
         }
     }
 
@@ -556,6 +557,10 @@ final class Extensions: NSObject, ObservableObject {
     /// that folder first, so what its author just saved is what runs.
     func reload(_ id: String) {
         guard let index = installed.firstIndex(where: { $0.id == id }) else { return }
+        if let reason = ExtensionCompatibility.reason(id: id, folder: Extensions.folder(for: id)) { // Fork (extension-compatibility)
+            browser?.announce(reason)
+            return
+        }
         let target = Extensions.folder(for: id)
         if let path = installed[index].source {
             let source = URL(fileURLWithPath: path, isDirectory: true)
@@ -789,7 +794,7 @@ final class Extensions: NSObject, ObservableObject {
         let last = Store.settings.object(forKey: key) as? Date ?? .distantPast
         guard Date().timeIntervalSince(last) > 60 * 60 * 20 else { return }
         Store.settings.set(Date(), forKey: key)
-        for item in installed where item.fromStore {
+        for item in installed where item.fromStore && ExtensionCompatibility.reason(id: item.id) == nil { // Fork (extension-compatibility)
             Task { await update(item) }
         }
     }

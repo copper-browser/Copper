@@ -21,7 +21,7 @@ enum ExtensionCompatibility {
     /// Names are localized and editable, so they are not checked.
     static func reason(id: String, manifestKey: String? = nil) -> String? {
         if id.lowercased() == iCloudPasswords { return iCloudReason }
-        guard let manifestKey, let key = Data(base64Encoded: manifestKey), !key.isEmpty else { return nil }
+        guard let manifestKey, let key = Data(base64Encoded: manifestKey, options: .ignoreUnknownCharacters), !key.isEmpty else { return nil }
         let letters = Array("abcdefghijklmnop")
         let derived = SHA256.hash(data: key).prefix(16).flatMap { [letters[Int($0 >> 4)], letters[Int($0 & 15)]] }
         return String(derived) == iCloudPasswords ? iCloudReason : nil
