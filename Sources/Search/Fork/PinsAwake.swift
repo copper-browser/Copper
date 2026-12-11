@@ -32,6 +32,12 @@ import WebKit
 //   loaded when you come back to it, and the trail says so.
 //
 // Unpinned, it is an ordinary tab again and sleeps by the ordinary rules.
+//
+// Fork (pins-hidden): the one way round it you choose — Settings › Tabs ›
+// "Let pinned tabs sleep after 2 hours hidden", off by default. On, a pin not
+// looked at for two hours may sleep the way any tab does (`PinsHidden`,
+// through `mayDoze`), and a launch leaves such a pin asleep under its kept
+// picture. Off, nothing here changes.
 
 /// Whether a tab may give its page back, and why it would. Pure, so the
 /// tests can say it.
@@ -203,7 +209,11 @@ final class PinsAwake {
         if Covers.keeps(tab), let jar = tab.jar, let url = tab.pending ?? tab.address {
             covered = FileManager.default.fileExists(atPath: Covers.store.file(for: url, jar: jar).path)
         }
-        let asleep = PinRule.asleepAtLaunch(on: bigPinsSleep, covered: covered, dozed: entry.dozed == true)
+        var asleep = PinRule.asleepAtLaunch(on: bigPinsSleep, covered: covered, dozed: entry.dozed == true)
+        // Fork (pins-hidden): opted in, a covered pin last seen two hours ago stays asleep
+        // under its picture instead of being loaded only to go back to sleep.
+        if PinsHidden.on, covered, let seen = entry.seen,
+           PinsHidden.maySleep(on: true, hidden: Date().timeIntervalSince1970 - seen, after: PinsHidden.after) { asleep = true }
         tab.restorePin(seen: entry.seen.map { Date(timeIntervalSince1970: $0) },
                        weighed: entry.mb.map { UInt64(max(0, $0)) * 1_048_576 }, dozed: asleep,
                        home: entry.home.flatMap(URL.init(string:)))
@@ -216,6 +226,8 @@ final class PinsAwake {
 
     /// Whether this pin may sleep now (Browser.awake(because:)).
     static func mayDoze(_ tab: Tab, now: Date = Date()) -> Bool {
+        // Fork (pins-hidden): opted in, a pin hidden two hours may sleep like any tab.
+        if PinsHidden.maySleep(on: PinsHidden.on, hidden: now.timeIntervalSince(tab.touched), after: PinsHidden.after) { return true }
         guard bigPinsSleep, memoryShort, now.timeIntervalSince(tab.touched) >= dozeAfter else { return false }
         return PinRule.mayDoze(on: true, short: true, hidden: now.timeIntervalSince(tab.touched), bytes: Heat.shared.weight(of: tab)?.bytes ?? 0,
                                after: dozeAfter, least: dozeBytes)
@@ -365,6 +377,38 @@ final class PinsAwake {
             "waiting": shared.waiting.count + (shared.loading == nil ? 0 : 1),
             "bigPinsSleep": bigPinsSleep,
         ]
+    }
+}
+
+/// Fork (pins-hidden): Settings › Tabs › "Let pinned tabs sleep after 2 hours
+/// hidden". Off unless you turn it on — Felipe's rule, a pin never unloads,
+/// stays the default. On, a pin nobody has looked at for two hours goes the
+/// way any tab does (Sleep.swift: never while it plays sound, is on a call,
+/// holds something typed, sends a download or has its video out) and comes
+/// back under its kept picture (Fork/Covers.swift). Off, `mayDoze` is what it
+/// was: only "Let big pins sleep" under memory pressure.
+enum PinsHidden {
+    /// What the stored setting means: nothing stored is off.
+    nonisolated static func on(stored: Any?) -> Bool { stored as? Bool ?? false }
+    nonisolated static var on: Bool { on(stored: Store.settings.object(forKey: "pins.sleep.hidden")) }
+
+    /// Two hours, or `pins.sleep.hidden.after` seconds (the bench).
+    nonisolated static var after: TimeInterval {
+        let set = Store.settings.double(forKey: "pins.sleep.hidden.after")
+        return set > 0 ? set : 2 * 3600
+    }
+
+    /// The pin's own clock; everything else is Browser.awake(because:)'s.
+    nonisolated static func maySleep(on: Bool, hidden: TimeInterval, after: TimeInterval) -> Bool { on && hidden >= after }
+}
+
+struct HiddenPinsLine: View {
+    @AppStorage("pins.sleep.hidden", store: Store.settings) private var on = false
+
+    var body: some View {
+        Line("Let pinned tabs sleep after 2 hours hidden", "Off, pinned tabs stay loaded all day. On, one you haven't looked at for two hours sleeps like any other tab and comes back under its last picture, never while it plays sound, is on a call, holds something typed, downloads or has its video out.") {
+            Switch(on: $on)
+        }
     }
 }
 
