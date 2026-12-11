@@ -98,6 +98,7 @@ enum Passkeys {
         InvalidStateError: 'The authenticator was previously registered.',
         NotSupportedError: 'The operation is not supported.',
         SecurityError: 'The operation is insecure.',
+        AbortError: 'The operation was aborted',
         UnknownError: 'The operation failed for an unknown transient reason.'
       };
       function fail(result) {
