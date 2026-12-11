@@ -113,6 +113,7 @@ struct SideBar: View {
             // Fork (update-pill): Arc's update button, just above the foot,
             // only while there is a newer Copper (Fork/UpdatePill.swift).
             UpdatePillSlot(browser: browser)
+            ProfileTagSlot(browser: browser) // Fork (browser-profiles): the profile, when it is not Main
 
             SlideInk(browser: browser) { tint in SpaceStrip(browser: browser, tint: tint) { foot(tint) } }
         }

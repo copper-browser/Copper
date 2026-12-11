@@ -100,6 +100,7 @@ enum CommandBar {
         PageTools.add(to: &list, in: browser) // Fork (page-tools): Copy Link (as Markdown, to Highlight), Share…, Translate Page (Fork/PageShare.swift)
         list += Cleaned.commands(browser) // Fork (ardia-tabs): Clean Up Tabs, Recently Cleaned (Fork/Cleaned.swift)
         list += LiveFolders.commands // Fork (ardia folders): live and shared folders
+        list += ProfilePalette.commands() // Fork (browser-profiles): Profiles…, New Profile…, Switch to Profile · <name>
         if Spaces.shared.all.count > 1 {
             list.append(.init(id: "delete-space", name: "Delete Space…", glyph: "trash") { b in SpaceDelete.ask(Spaces.shared.current(in: b), in: b) })
         }

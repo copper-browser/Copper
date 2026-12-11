@@ -99,10 +99,15 @@ enum Headless {
         // launchd stops a job with SIGTERM, whose default ends the process
         // on the spot; the session's last debounced write would go with it.
         // Taken as a normal quit instead, so Links flushes the session.
-        signal(SIGTERM, SIG_IGN)
+        // The handler only notes who sent it (kqueue still reports the
+        // signal to the source below), so the log can say what stopped it.
+        var action = sigaction()
+        action.__sigaction_u.__sa_sigaction = { _, info, _ in Headless.termSender = info?.pointee.si_pid ?? 0 }
+        action.sa_flags = SA_SIGINFO
+        sigaction(SIGTERM, &action, nil)
         let term = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
         term.setEventHandler {
-            log("SIGTERM — quitting")
+            log("SIGTERM\(sender(termSender)) — quitting")
             MainActor.assumeIsolated { NSApp.terminate(nil) }
         }
         term.resume()
@@ -112,6 +117,16 @@ enum Headless {
 
     private static var awake: NSObjectProtocol?
     private static var terminate: DispatchSourceSignal?
+    /// The pid the last SIGTERM came from (set in the signal handler).
+    nonisolated(unsafe) static var termSender: pid_t = 0
+
+    /// " from pid N (/path)" for the log, or nothing when it isn't known.
+    private static func sender(_ pid: pid_t) -> String {
+        guard pid > 0 else { return "" }
+        var path = [CChar](repeating: 0, count: 4 * Int(MAXPATHLEN))
+        let length = proc_pidpath(pid, &path, UInt32(path.count))
+        return length > 0 ? " from pid \(pid) (\(String(cString: path)))" : " from pid \(pid)"
+    }
 
     /// LaunchServices activated this process: a Dock click, a plain `open`
     /// or a link it routed here because this headless Copper shares the

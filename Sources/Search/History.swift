@@ -463,7 +463,7 @@ final class History: ObservableObject {
     // MARK: - the file
 
     private static var folder: URL { Store.folder }
-    private static var file: URL { Store.file("history.json") }
+    private static var file: URL { BrowserProfiles.file("history.json") } // Fork (browser-profiles)
 
     func load() {
         guard !loading && !loaded else { return }

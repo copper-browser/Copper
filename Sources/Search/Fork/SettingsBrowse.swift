@@ -126,8 +126,9 @@ enum SettingsBrowseBench {
             case "intelligence": png = picture(IntelligencePage(browser: browser), width: column, dark: dark)
             case "agents": png = picture(AgentsPage(browser: browser), width: column, dark: dark)
             case "addons": png = picture(AddonsPage(browser: browser), width: column, dark: dark) // Fork (addons)
+            case "profiles": png = picture(ProfilesSettingsPage(browser: browser), width: column, dark: dark) // Fork (browser-profiles)
             case "search": png = picture(SettingsSection("Search") { SearchEngineLine() }, width: column, dark: dark) // Fork (omnibox): General › Search
-            default: return ["error": "picture spaces|extensions|voice|cloud|updates|intelligence|agents|addons"]
+            default: return ["error": "picture spaces|extensions|voice|cloud|updates|intelligence|agents|addons|profiles"]
             }
             guard let data = png?.representation(using: .png, properties: [:]) else { return ["error": "no picture"] }
             let path = (rest[1] as NSString).expandingTildeInPath

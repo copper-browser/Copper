@@ -51,7 +51,7 @@ final class Loot: ObservableObject {
         NSWorkspace.shared.open(keep.url)
     }
 
-    private static var file: URL { Store.file("downloads.json") }
+    private static var file: URL { BrowserProfiles.file("downloads.json") } // Fork (browser-profiles)
 
     private func load() {
         kept = Store.readJSON([Keep].self, from: Loot.file) ?? []

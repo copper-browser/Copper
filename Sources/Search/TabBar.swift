@@ -129,6 +129,7 @@ struct TabBar: View {
                         Helm(browser: browser)
                             .padding(.trailing, 8)
                         UpdateToolbarPill(browser: browser) // Fork (update-pill)
+                        ProfileToolbarTag(browser: browser) // Fork (browser-profiles): the profile, when it is not Main
                         if downloads.doorShowing {
                             DownloadsDoor(browser: browser, size: 26, arrowEdge: .bottom)
                                 .transition(.scale(scale: 0.8).combined(with: .opacity))

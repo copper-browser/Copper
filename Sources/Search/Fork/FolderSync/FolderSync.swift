@@ -201,7 +201,8 @@ final class FolderSync: ObservableObject {
         return Store.world.map { "\(name) (\($0))" } ?? name
     }
 
-    func syncs(_ domain: Domain) -> Bool { on && enabled.contains(domain) }
+    /// Fork (browser-profiles): history is Main's alone (`BrowserProfiles.syncs`).
+    func syncs(_ domain: Domain) -> Bool { on && enabled.contains(domain) && BrowserProfiles.syncs(domain.rawValue) }
 }
 
 // MARK: - saved state
@@ -315,7 +316,7 @@ extension FolderSync {
     private func changed(_ domain: Domain) {
         guard !applyingRemote else { return }
         dirty.insert(domain)
-        guard on, enabled.contains(domain) else { return }
+        guard on, syncs(domain) else { return }
         schedule(3)
     }
 
@@ -619,7 +620,7 @@ extension FolderSync {
         for domain in [Domain.settings, .spaces, .bookmarks, .history, .tabs, .extensions] {
             guard dirty.contains(domain) || kinds.contains(domain.kind) else { continue }
             dirty.remove(domain)
-            guard enabled.contains(domain) else {
+            guard enabled.contains(domain), BrowserProfiles.syncs(domain.rawValue) else {
                 if domain == .tabs { ops += retireTabs() }
                 continue
             }

@@ -161,6 +161,8 @@ final class Extensions: NSObject, ObservableObject {
         // cookies and passwords. A profile keeps its own, salted like its jar.
         let configuration: WKWebExtensionController.Configuration = if let profile {
             .init(identifier: Spaces.storeID(forProfile: profile, kind: 0xC0FF_EE01))
+        } else if let id = BrowserProfiles.store(.extensions) { // Fork (browser-profiles): another profile's own
+            .init(identifier: id)
         } else if Store.testing && !Store.ownContainer {
             .init(identifier: Store.probeStore(2))
         } else {

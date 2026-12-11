@@ -110,11 +110,11 @@ final class OnePassword: ObservableObject {
     // MARK: - Settings kept in defaults (never a secret)
 
     private static let modeKey = "onepassword.mode"
-    private static let accountKey = "onepassword.account"
-    private static let emailKey = "onepassword.email"
-    private static let urlKey = "onepassword.url"
+    private static let accountKey = BrowserProfiles.key("onepassword.account") // Fork (browser-profiles): the account is the profile's
+    private static let emailKey = BrowserProfiles.key("onepassword.email") // Fork (browser-profiles): the account is the profile's
+    private static let urlKey = BrowserProfiles.key("onepassword.url") // Fork (browser-profiles): the account is the profile's
     private static let stayUnlockedKey = "onepassword.stayUnlocked"
-    private static let saveVaultKey = "onepassword.saveVault"
+    private static let saveVaultKey = BrowserProfiles.key("onepassword.saveVault") // Fork (browser-profiles): the account is the profile's
     static let defaultAddress = "my.1password.com"
 
     /// Keep the session across launches (on by default, like Bitwarden's).
@@ -149,7 +149,7 @@ final class OnePassword: ObservableObject {
 
     var folder: URL {
         let suffix = Store.world.map { " (\($0))" } ?? ""
-        return Store.folder.appendingPathComponent("1password\(suffix)", isDirectory: true)
+        return BrowserProfiles.folder.appendingPathComponent("1password\(suffix)", isDirectory: true) // Fork (browser-profiles)
     }
     private var sessionFile: URL { folder.appendingPathComponent("session") }
     private var serviceFile: URL { folder.appendingPathComponent("service-account") }

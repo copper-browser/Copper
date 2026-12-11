@@ -43,6 +43,7 @@ struct SettingsPanel: View {
     enum Page: String, CaseIterable, Identifiable {
         case general, tabs, spaces, intelligence, agents, cloud, extensions, passwords, privacy, about // Fork: spaces, intelligence, agents, cloud (settings-merge: downloads → General, labs → Tabs, voice → Intelligence, addons → Extensions, updates → About)
         case shortcuts // Fork (ardia-shortcuts): Fork/ShortcutsSettings.swift
+        case profiles // Fork (browser-profiles): Fork/BrowserProfilesUI.swift
         var id: String { rawValue }
         var title: String {
             switch self {
@@ -57,6 +58,7 @@ struct SettingsPanel: View {
             case .privacy: return "Privacy"
             case .about: return "About"
             case .shortcuts: return "Shortcuts" // Fork (ardia-shortcuts)
+            case .profiles: return "Profiles" // Fork (browser-profiles)
             }
         }
         var icon: String {
@@ -72,6 +74,7 @@ struct SettingsPanel: View {
             case .privacy: return "hand.raised"
             case .about: return "info.circle"
             case .shortcuts: return "command" // Fork (ardia-shortcuts)
+            case .profiles: return "person.crop.circle" // Fork (browser-profiles)
             }
         }
     }
@@ -240,6 +243,7 @@ struct SettingsPanel: View {
                         case .privacy: privacy
                         case .about: about
                         case .shortcuts: ShortcutsPage() // Fork (ardia-shortcuts)
+                        case .profiles: ProfilesSettingsPage(browser: browser) // Fork (browser-profiles)
                         }
                     }
                 }

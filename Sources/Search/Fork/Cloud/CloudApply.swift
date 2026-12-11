@@ -383,7 +383,7 @@ enum CloudApply {
     /// history.json on every sync), falling back to disk if no window exists.
     typealias Visit = HistoryVisit
 
-    static var historyFile: URL { Store.file("history.json") }
+    static var historyFile: URL { BrowserProfiles.file("history.json") } // the browser profile's (History.swift)
 
     static func visits(from history: History? = nil) -> [Visit] {
         if let history = history ?? Windows.all.first?.history { return Array(history.allVisits) }

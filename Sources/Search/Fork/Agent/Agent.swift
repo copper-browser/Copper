@@ -156,7 +156,7 @@ final class Agent: ObservableObject {
     /// The window the run in progress is working in (Fork/Windows.swift).
     private weak var runningIn: Browser?
 
-    private static var file: URL { Store.file("chat.json") }
+    private static var file: URL { BrowserProfiles.file("chat.json") } // a browser profile's own: it carries pages read
 
     private init() {
         if let data = try? Data(contentsOf: Agent.file), let saved = try? JSONDecoder().decode(Config.self, from: data) {

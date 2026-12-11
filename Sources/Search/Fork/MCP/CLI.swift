@@ -87,6 +87,9 @@ enum CLI {
         if command == "bitwarden" {
             return runBitwarden(Array(args.dropFirst()), dryRun: dryRun, launchRequested: launchRequested)
         }
+        if command == "profile" || command == "profiles" { // Fork (browser-profiles)
+            return runProfile(Array(args.dropFirst()), json: json, dryRun: dryRun, launchRequested: launchRequested)
+        }
         // The Listen transcript (VoiceTools.swift): reads only, never the page.
         if command == "listen" || command == "transcript" {
             guard tabRef == nil else {
@@ -1082,6 +1085,67 @@ enum CLI {
     Copper is unreachable.
     """
 
+    // MARK: - browser profiles (Fork: browser-profiles)
+
+    /// `copper profile list|new|switch|rename|delete`: Settings › Profiles in
+    /// the running app, through the loopback server's `copper/profile`.
+    private static func runProfile(_ input: [String], json: Bool, dryRun: Bool, launchRequested: Bool) -> Int {
+        var args = input
+        let op = args.isEmpty ? "list" : args.removeFirst()
+        if ["help", "-h", "--help"].contains(op) || args.contains(where: { ["-h", "--help"].contains($0) }) {
+            print(profileUsage)
+            return 0
+        }
+        switch op {
+        case "list", "status", "stores":
+            guard args.isEmpty else { error("profile \(op) takes no arguments"); return 2 }
+        case "new", "switch":
+            guard !args.filter({ $0 != "--stay" }).isEmpty else { error("profile \(op) needs a NAME"); return 2 }
+        case "rename":
+            guard args.count == 2 else { error("profile rename NAME NEW (quote names with spaces)"); return 2 }
+        case "delete":
+            guard args.count == 1 else { error("profile delete NAME (quote a name with spaces)"); return 2 }
+        default:
+            error("unknown profile command: \(op) (see copper profile --help)")
+            return 2
+        }
+        let params: [String: Any] = ["op": op, "args": args]
+        if json || op != "list" {
+            return controlJSON("profile", method: "copper/profile", params: params, mask: [], timeout: 60, dryRun: dryRun, launchRequested: launchRequested)
+        }
+        switch control("profile", method: "copper/profile", params: params, mask: [], timeout: 30, dryRun: dryRun, launchRequested: launchRequested) {
+        case .exit(let code): return code
+        case .ok(let result):
+            if let message = result["error"] as? String, !message.isEmpty { error(message); return 1 }
+            for row in result["profiles"] as? [[String: Any]] ?? [] {
+                let active = row["active"] as? Bool ?? false
+                print("\(active ? "●" : " ") \(row["name"] as? String ?? "")  (\(row["id"] as? String ?? ""))")
+            }
+            return 0
+        }
+    }
+
+    private static let profileUsage = """
+    Usage: copper profile <command>
+
+    Whole-browser profiles (Settings › Profiles). A profile is Copper as if
+    freshly installed for every site: its own cookies and site data, saved
+    passwords, passkeys, two-step codes and history. Spaces, tabs, settings,
+    extensions and the Copper Cloud sign-in are the same in every profile.
+    Switching restarts Copper in the profile.
+
+      list                       the profiles; ● is the one running (default)
+      new NAME [--stay]          make a profile and switch to it (--stay: don't)
+      switch NAME                restart Copper in NAME (Main, a name or an id)
+      rename NAME NEW            rename a profile (Main too)
+      delete NAME                delete a profile and all of its data on this Mac
+                                 (never Main, nor the one running)
+      stores                     every WebKit store and whose it is
+
+    `copper health` names the profile running. Exit 0 on success, 1 when the
+    app refuses, 2 on usage or when Copper is unreachable.
+    """
+
     // MARK: - Bitwarden
 
     /// `copper bitwarden status|login -|cancel|lock|logout|sync|policy|save -|note -`: the vault
@@ -1752,8 +1816,9 @@ enum CLI {
         let jev = tools.contains { ($0["name"] as? String) == "jev_run" }
         let headless = got.object["headless"] as? Bool ?? false
         let telemetry = got.object["agentTelemetry"] as? Bool ?? false
+        let profile = got.object["profile"] as? String // Fork (browser-profiles)
         if json {
-            printJSON(["health": got.object, "jev": jev, "headless": headless, "agentTelemetry": telemetry])
+            printJSON(["health": got.object, "jev": jev, "headless": headless, "agentTelemetry": telemetry, "profile": profile ?? "Main"])
         } else {
             let version = got.object["version"] as? String
             let versionSuffix = version.map { " · version: \($0)" } ?? ""
@@ -1761,6 +1826,7 @@ enum CLI {
             print("Jev mode: \(jev ? "on" : "off")")
             print("Headless: \(headless ? "yes" : "no")")
             print("Agent telemetry: \(telemetry ? "on" : "off")")
+            print("Profile: \(profile ?? "Main")") // Fork (browser-profiles)
         }
         return 0
     }
@@ -1936,6 +2002,9 @@ enum CLI {
       bitwarden [status|login -|cancel|lock|logout|sync|policy|save -|note -]
                                                 the Bitwarden vault; JSON only, login/save/note read stdin
                                                 (copper bitwarden --help)
+      profile [list|new NAME|switch NAME|rename NAME NEW|delete NAME]
+                                                whole-browser profiles: each its own cookies, passwords and
+                                                history; switch restarts Copper (copper profile --help)
       pins [status] | pins sleep on|off      whether big pins may sleep (Settings › Tabs › Let big pins
                                                 sleep; on by default, off: pins never sleep)
       crashes [list|show [N] [--symbolicate]|path]

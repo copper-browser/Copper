@@ -509,7 +509,7 @@ struct SpaceMenu: View {
                 }
             }
         }
-        Menu("Profile") {
+        Menu("Space Profile") { // Fork (browser-profiles): Settings › Profiles is the whole browser's
             Button { spaces.profile(space.id, named: nil) } label: {
                 Label("Shared", systemImage: space.profile == nil ? "checkmark" : "")
             }

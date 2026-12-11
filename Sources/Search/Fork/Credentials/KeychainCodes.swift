@@ -11,7 +11,9 @@ import Security
 /// never logged. Listing them reads names only — the keychain is asked for a
 /// key's bytes only when a code is actually wanted.
 enum KeychainCodes {
-    static let service = Store.world.map { "\(Fork.name) Codes (\($0))" } ?? "\(Fork.name) Codes"
+    static let baseService = Store.world.map { "\(Fork.name) Codes (\($0))" } ?? "\(Fork.name) Codes"
+    /// Fork (browser-profiles): Main's as it was; another profile's carries its id.
+    static let service = BrowserProfiles.service(baseService, profile: BrowserProfiles.activeID)
 
     /// The item's account: host, U+0001, user — the same shape a keychain
     /// `CredentialID` carries.
@@ -110,7 +112,7 @@ enum KeychainCodes {
 
     /// Beside ProbeKeychain's file, in the same world and with the same
     /// 0600 permissions, so a test run never touches the real keychain.
-    private static var probeFile: URL { Store.file("probe-codes.json") }
+    private static var probeFile: URL { BrowserProfiles.file("probe-codes.json") } // Fork (browser-profiles)
 
     private static func probe() -> [String: String] {
         guard let data = try? Data(contentsOf: probeFile) else { return [:] }
