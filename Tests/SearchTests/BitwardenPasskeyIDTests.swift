@@ -8,6 +8,16 @@ import Testing
 
 @Suite("Bitwarden passkey ids")
 struct BitwardenPasskeyIDTests {
+    // An unarmed (backstage) agent sign-in: the page's own host only.
+    @Test func unarmedAgentSignsOnlyForThePagesOwnHost() {
+        #expect(BitwardenPasskeys.ownHost(origin: "https://example.com", rpId: "example.com"))
+        #expect(BitwardenPasskeys.ownHost(origin: "https://www.example.com", rpId: "example.com"))
+        #expect(BitwardenPasskeys.ownHost(origin: "http://localhost:8123", rpId: "localhost"))
+        #expect(!BitwardenPasskeys.ownHost(origin: "https://evil.example.com", rpId: "example.com"))
+        #expect(!BitwardenPasskeys.ownHost(origin: "https://a.b.example.com", rpId: "b.example.com"))
+        #expect(!BitwardenPasskeys.ownHost(origin: "not a url", rpId: "example.com"))
+    }
+
     @Test func guidIsItsSixteenBytes() {
         let raw = BitwardenPasskeys.rawID("6f1b3a52-1c0e-4a37-9c55-2d1f0e9a7b01")
         #expect(raw == Data([0x6f, 0x1b, 0x3a, 0x52, 0x1c, 0x0e, 0x4a, 0x37, 0x9c, 0x55, 0x2d, 0x1f, 0x0e, 0x9a, 0x7b, 0x01]))

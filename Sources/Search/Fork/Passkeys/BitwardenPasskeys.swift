@@ -88,6 +88,17 @@ enum BitwardenPasskeys {
         }
     }
 
+    /// An unarmed agent request (a backstage tab) is signed only for the
+    /// page's own host as rpId (`www.` aside): a parent domain's rpId would
+    /// let any subdomain sign in as the agent with no one asking. Armed
+    /// requests keep WebAuthn's parent-domain rule.
+    nonisolated static func ownHost(origin: String, rpId: String) -> Bool {
+        guard var host = URL(string: origin)?.host?.lowercased() else { return false }
+        let rp = rpId.lowercased()
+        if host != rp, host.hasPrefix("www.") { host.removeFirst(4) }
+        return host == rp
+    }
+
     /// Whether the person shared this passkey's login with agents — the same
     /// rule, and the same switch, as its password (AgentAccess). A login
     /// with Bitwarden's master-password reprompt is never an agent's: its
@@ -206,7 +217,10 @@ enum BitwardenPasskeys {
                     if try await !holds(id, credential: match.passkey.credentialId) {
                         counterless.insert(id)
                         try? await edit(id, object)
-                        NSLog("%@", "Copper: a Bitwarden passkey was missing after its counter write-back; put it back, and Copper no longer writes counters to that item")
+                        let back = (try? await holds(id, credential: match.passkey.credentialId)) ?? false
+                        NSLog("%@", "Copper: a Bitwarden passkey was missing after its counter write-back; " +
+                              (back ? "put it back" : "still missing after putting it back: the vault has lost that key") +
+                              ", and Copper no longer writes counters to that item")
                     }
                 } catch {
                     // The sign-in still stands; the next one repeats this count,
@@ -235,8 +249,8 @@ enum BitwardenPasskeys {
     /// A save stands only once the vault, read fresh, holds the passkey: a CLI
     /// that drops fido2Credentials would leave a site registered to a key
     /// nobody has. Throwing sends it to the keychain (Passkeys.store).
-    private static func kept(_ id: String?, _ credential: String) async throws {
-        guard let id, try await holds(id, credential: credential) else {
+    private static func kept(_ id: String, _ credential: String) async throws {
+        guard try await holds(id, credential: credential) else {
             throw Failure(message: "Bitwarden did not keep the new passkey")
         }
     }
@@ -353,11 +367,22 @@ enum BitwardenPasskeys {
                         "fido2Credentials": [entry],
                     ] as [String: Any],
                 ]
-                let made = try await write(["create", "item"], object)
-                try await kept(made, credentialID)
+                guard let made = try await write(["create", "item"], object) else {
+                    throw Failure(message: "Bitwarden did not say which item it made")
+                }
+                do {
+                    try await kept(made, credentialID)
+                } catch {
+                    // A login with no password and no passkey would only mislead
+                    // (the next save for the account would join it): to the trash.
+                    do { _ = try await Bitwarden.shared.run(["delete", "item", made]) } catch {
+                        NSLog("%@", "Copper: could not remove the empty Bitwarden login a dropped passkey left: \(error.localizedDescription)")
+                    }
+                    throw error
+                }
                 let uri = Bitwarden.URI(uri: "\(OnePassword.scheme(for: credential.rpId))://\(credential.rpId)", match: nil)
-                Bitwarden.shared.cache(metadata, on: made ?? "", otherwise: Bitwarden.Item(
-                    id: made ?? "pending-\(credentialID)", name: credential.rpId, folderId: nil, username: credential.userName,
+                Bitwarden.shared.cache(metadata, on: made, otherwise: Bitwarden.Item(
+                    id: made, name: credential.rpId, folderId: nil, username: credential.userName,
                     uris: [uri], hasTOTP: false, fields: [], passkeys: [metadata]))
             }
         } catch {

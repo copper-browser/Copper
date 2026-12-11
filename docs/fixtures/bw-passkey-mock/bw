@@ -7,6 +7,7 @@ shapes, from a JSON state file instead of a Bitwarden account:
     --version | status | config server URL | unlock --passwordenv BW_PASSWORD --raw
     lock | logout | sync | list items | list folders | get item ID
     get template item | encode | edit item ID [ENCODED] | create item [ENCODED]
+    delete item ID
 
 `edit` and `create` take the base64 item from argv or, as Copper sends it,
 stdin. Commands that need the vault check BW_SESSION against the session
@@ -23,9 +24,8 @@ Fault switches a test may set in the state, each used once:
                                    the way a timed-out CLI call does
     "drop_fido2_on_create": true   `create item` saves the item without its
                                    fido2Credentials (a CLI that drops them)
-    "hide_after_edit": ["ITEM"]    after `edit item ITEM`, the next
-                                   `get item ITEM` shows no fido2Credentials
-                                   (another client changed it meanwhile)
+    "drop_fido2_on_edit": ["ITEM"]  the next `edit item ITEM` saves it without
+                                   its fido2Credentials
 
 Every call is appended to calls.log beside it: argv (an encoded item argument
 as its length only), the names of BW_* variables, and the stdin byte count —
@@ -132,12 +132,6 @@ def main():
         need_session()
         for item in state.get("items", []):
             if item.get("id") == argv[2]:
-                hidden = state.get("hidden_once", [])
-                if argv[2] in hidden:
-                    hidden.remove(argv[2])
-                    save(state)
-                    item = json.loads(json.dumps(item))
-                    item["login"]["fido2Credentials"] = []
                 return out(item)
         die("Not found.")
     if argv[:2] in (["edit", "item"], ["create", "item"]):
@@ -153,11 +147,11 @@ def main():
                 if existing.get("id") == argv[2]:
                     item["id"] = argv[2]
                     item["object"] = "item"
+                    drop = state.get("drop_fido2_on_edit", [])
+                    if argv[2] in drop:
+                        drop.remove(argv[2])
+                        item.setdefault("login", {})["fido2Credentials"] = []
                     items[i] = item
-                    hide = state.get("hide_after_edit", [])
-                    if argv[2] in hide:
-                        hide.remove(argv[2])
-                        state.setdefault("hidden_once", []).append(argv[2])
                     save(state)
                     return out(item)
             die("Not found.")
@@ -171,6 +165,14 @@ def main():
         if failing:
             die("Request timed out.")
         return out(item)
+    if argv[:2] == ["delete", "item"] and len(argv) == 3:
+        need_session()
+        items = state.get("items", [])
+        state["items"] = [i for i in items if i.get("id") != argv[2]]
+        if len(state["items"]) == len(items):
+            die("Not found.")
+        save(state)
+        return out("")
     die("mock bw: unsupported command " + " ".join(argv))
 
 

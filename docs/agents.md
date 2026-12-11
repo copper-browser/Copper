@@ -247,7 +247,8 @@ nothing: it arms the tab so the site's next WebAuthn sign-in (within 60 s, once)
 is signed with that account's shared Bitwarden passkey, with no prompt, and
 returns `armed`, `account`, `host`, `source`; click the site's passkey button
 next. A passkey request in a tab the agent drives backstage (on no screen) is
-signed the same way without arming; one in a tab on screen is the person's
+signed the same way without arming, but only when its rpId is the page's own
+host (`www.` aside; a parent domain's rpId needs the arm); one in a tab on screen is the person's
 unless armed. Only the tab's own page (main frame, the origin it showed when
 armed) is signed; the answer claims user presence, not verification, so a site
 that sets `userVerification: "required"` is refused for an agent; a login with

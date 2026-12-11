@@ -638,7 +638,7 @@ enum Passkeys {
                     why = "the request came from \(origin) in a frame, not the tab's own page; an agent's passkey sign-in is only for the page itself"
                 } else if tab.shy {
                     why = "a private tab never uses a passkey for an agent"
-                } else if grant == nil, URL(string: origin)?.host?.lowercased() != rpId.lowercased() {
+                } else if grant == nil, !BitwardenPasskeys.ownHost(origin: origin, rpId: rpId) {
                     why = "\(origin) asked for \(rpId)'s passkey; unarmed, an agent's passkey sign-in is only for the page's own host (arm it with browser_sign_in what=passkey)"
                 } else if (body["userVerification"] as? String)?.lowercased() == "required" {
                     why = "\(rpId) requires user verification, which only the person can give (Touch ID); an agent's sign-in proves presence only"
