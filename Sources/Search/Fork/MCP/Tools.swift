@@ -194,10 +194,10 @@ enum Tools {
                 "url": string("Address to open, for new"),
                 "focus": bool("Also show it to the user; default false"),
             ], required: ["action"]),
-            tool("browser_sign_in", "Sign in with a saved account the user shared with agents; you never see the secret. what=otp fills its one-time code. Fills only on the exact origin the login was saved for: the page, or a named frame.", [
+            tool("browser_sign_in", "Sign in with a saved account the user shared with agents; you never see the secret. what=otp fills its one-time code. Fills only on the exact origin the login was saved for: the page, or a named frame. what=passkey arms the account's shared Bitwarden passkey for the page's next passkey sign-in (then click the site's passkey button); the key never leaves Copper.", [
                 "account": string("Username to use when several are saved"),
                 "frame": string("The frame holding the sign-in (f2), if not the page"),
-                "what": string("password (default) or otp", ["enum": ["password", "otp"]]),
+                "what": string("password (default), otp, or passkey", ["enum": ["password", "otp", "passkey"]]),
                 "submit": bool("Default true"),
             ]),
             tool("browser_autofill", "Fill from vault (hidden values): card, identity, field, or new-password.", [
@@ -326,7 +326,7 @@ enum Tools {
         let chooser = FileChooser.began(AgentTabs.peek(args, in: browser, caller: AgentTabs.callerKey)?.id)
         defer { FileChooser.ended(chooser) }
         do {
-            let content = try await Tools.$phases.withValue(phases) { try await pinnedCall(name, args, in: browser) } + FileChooser.note(chooser, name: name)
+            var content = try await Tools.$phases.withValue(phases) { try await pinnedCall(name, args, in: browser) } + FileChooser.note(chooser, name: name)
             let tab = AgentTabs.peek(args, in: browser, caller: AgentTabs.callerKey)
             Breadcrumbs.tool(name, tab: tab?.id, started: started, error: nil, phases: phases.line)
             if AgentTelemetry.directTools.contains(name) {
@@ -338,6 +338,11 @@ enum Tools {
                     durationMs: Date().timeIntervalSince(started) * 1000,
                     succeeded: true
                 )
+            }
+            // Fork (bitwarden-passkeys): the page got a bare NotAllowedError;
+            // the agent gets why, once, on its next call on that tab.
+            if let id = tab?.id, let why = Passkeys.takeRefusal(id) {
+                content.append(.text("Passkey sign-in refused on this tab: \(why)"))
             }
             // Fork (agent-dialogs): what the page asked while the call ran, and what it was told —
             // in the next answer after browser_evaluate's, whose text is the function's value alone.
