@@ -514,6 +514,9 @@ struct ContentView: View {
                 DispatchQueue.main.async { measureLights() }
             }
             // Fork (ardia layout): the lights ride a right column (Lights.swift).
+            .onChange(of: browser.prefs.sideRight) { _, _ in
+                if let window, browser.prefs.sidebar { Lights.cross(window) }
+            }
             .onChange(of: browser.prefs.lightsColumn) { _, _ in
                 if let window { Lights.refresh(window) }
                 DispatchQueue.main.async { measureLights() }

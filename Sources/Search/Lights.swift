@@ -32,6 +32,24 @@ final class Lights: NSObject {
     /// Fork (ardia layout): put them in place now — the column changed sides or width.
     static func refresh(_ window: NSWindow) { kept[ObjectIdentifier(window)]?.place() }
 
+    /// Fork (ardia layout): the column changing sides. The lights land on the
+    /// far side at once while the column still glides over (Motion.glide), so
+    /// for the glide they sat on the page; they stay out of sight until it is
+    /// over. The title bar view holds the buttons and the resting circles.
+    private static var crossing = 0
+    static func cross(_ window: NSWindow) {
+        guard let bar = window.standardWindowButton(.closeButton)?.superview else { return }
+        crossing += 1
+        let mine = crossing
+        bar.alphaValue = 0
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+            MainActor.assumeIsolated {
+                guard mine == crossing else { return } // switched again meanwhile: that one shows them
+                NSAnimationContext.runAnimationGroup { $0.duration = 0.15; bar.animator().alphaValue = 1 }
+            }
+        }
+    }
+
     private weak var window: NSWindow?
     private let moved: () -> Void
     /// Fork (ardia layout): with the column on the right the lights ride it,
