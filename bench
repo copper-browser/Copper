@@ -79,13 +79,13 @@
     ./bench ext-folder PATH [--yes]    install an unpacked extension
     ./bench ext-press ID               press its button
     ./bench ext-page ID [PATH]         one of its pages in a bench tab → tab id, for eval
-    ./bench ext-popup ID JS            run JavaScript in its popup while it is open
+    ./bench ext-popup ID JS            run JavaScript in its newest popup window, else its popup while it is open
     ./bench ext-worker ID JS           run JavaScript in its background worker (a test world only;
                                        JS is an async function body: `return` the answer)
     ./bench ext-reload ID              take it up again (a folder one is copied in afresh)
     ./bench ext-pin ID [on|off]        keep its button in the row beside the puzzle
     ./bench ext-menu PATH              the puzzle button's list, drawn to a PNG
-    ./bench ext-shot ID PATH           a picture of its popup while it is open
+    ./bench ext-shot ID PATH           a picture of its newest popup window, else of its popup while it is open
     ./bench ext-answer yes|no|ask      test run: answer extensions' questions without asking; lists what was asked
     ./bench ext-enable ID on|off       switch an extension on or off
     ./bench ext-remove ID
@@ -125,6 +125,7 @@
               |share all|ID on|off|backend keychain|bitwarden|settings passwords|offer keep
                                        Bitwarden probe controls and Copper feed status
     ./bench bw extension [on|off]   Bitwarden's own extension as the vault (Web Store install on first on)
+    ./bench bw passkeys [on|off|check]   Bitwarden passkeys: Bitwarden's extension answers passkey requests
     ./bench op status|accounts|signin app [ACCOUNT]|signin password [--account A] PW|signin token TOKEN
               |account add ADDRESS EMAIL SECRETKEY PW|unlock [PW]|lock|signout|sync|keepalive|stay on|off
               |vault NAME|backend keychain|bitwarden|onepassword|settings passwords|candidates HOST|choose ID

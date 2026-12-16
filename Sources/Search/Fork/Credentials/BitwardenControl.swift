@@ -66,6 +66,7 @@ extension Bitwarden {
             "stayUnlocked": stayUnlocked,
             "counts": ["logins": counts.logins, "identities": counts.identities, "cards": counts.cards],
             "extension": BitwardenExtensionVault.shared.report(),
+            "passkeys": BitwardenExtensionPasskeys.shared.report(), // Fork (bitwarden-passkeys)
         ]
     }
 
@@ -107,6 +108,11 @@ extension Bitwarden {
                     throw Failure(message: problem)
                 }
                 await BitwardenExtensionVault.shared.refresh(wake: true)
+            case "passkeys": // Fork (bitwarden-passkeys): Settings › Passwords › Bitwarden › Bitwarden passkeys
+                if let on = params["on"] as? Bool, let problem = await BitwardenExtensionPasskeys.shared.setOn(on) {
+                    throw Failure(message: problem)
+                }
+                await BitwardenExtensionPasskeys.shared.check(wake: true)
             default:
                 throw Failure(message: "unknown bitwarden command: \(String(op.prefix(40)))")
             }

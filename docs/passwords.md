@@ -11,6 +11,11 @@ Copper keeps its password sources side by side:
 - **The Bitwarden extension** (Settings › Passwords › Bitwarden extension, off
   by default) makes Bitwarden's own browser extension Copper's Bitwarden: one
   sign-in in its popup, no CLI — see [The Bitwarden extension](#the-bitwarden-extension).
+- **Bitwarden passkeys** (Settings › Passwords › Bitwarden, under the extension
+  switch, off by default) lets Bitwarden's own extension sign you in with the
+  passkeys in your vault and save new ones there, in its own window — with
+  either Bitwarden, the CLI or the extension — see [Passkeys › Bitwarden
+  passkeys through Bitwarden's extension](passkeys.md#bitwarden-passkeys-through-bitwardens-extension).
 
 **Save new passwords to** (Settings › Passwords › Password managers, shown once
 a manager is connected) chooses Keychain, Bitwarden or 1Password for new save
@@ -37,8 +42,8 @@ popup and Settings › Passwords' list.
   store), enables it, and sends new saves to Bitwarden (Save new passwords to
   changes from Keychain to Bitwarden; change it back any time). Its updates
   then come from the Web Store like every store extension's (daily check).
-  **Off** disables it; its files and its sign-in are kept, and the `bw` CLI
-  card is back. Extensions are installed once for every profile; the switch is
+  **Off** disables it (unless **Bitwarden passkeys** still uses it); its files
+  and its sign-in are kept, and the `bw` CLI card is back. Extensions are installed once for every profile; the switch is
   Copper-wide, and Copper reads the Bitwarden of the profile in front (the one
   its button opens).
 - **Sign in once**, in Bitwarden's own popup (the card's **Open Bitwarden**,
@@ -100,6 +105,11 @@ popup and Settings › Passwords' list.
   instead. Bundling it in releases needs Bitwarden's written OK. "Bitwarden" is
   Bitwarden, Inc.'s trademark; the card names it as the extension's own and
   links its source (github.com/bitwarden/clients).
+- **Bitwarden passkeys**, the switch under this one, uses the same extension
+  and bridge for passkeys only (Bitwarden's `enablePasskeys`, through
+  `vaultSettingsService`), on or off whichever Bitwarden is Copper's: see
+  [Passkeys › Bitwarden passkeys through Bitwarden's
+  extension](passkeys.md#bitwarden-passkeys-through-bitwardens-extension).
 - **Test it** on a Mac with a throwaway account:
   `BW_ACCT=/tmp/acct W=b COPPER_SHOTS=/tmp/shots docs/fixtures/bitwarden-extension-e2e.sh`
   (switch on → popup sign-in → picker fill + code → save offer into Bitwarden →

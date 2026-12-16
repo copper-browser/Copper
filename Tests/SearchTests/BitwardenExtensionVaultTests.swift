@@ -94,6 +94,29 @@ private func sent(_ js: JSContext) -> String { js.evaluateScript("JSON.stringify
     #expect(sent(bare).contains("unavailable"))
 }
 
+// Bitwarden passkeys (Fork/Passkeys/BitwardenExtensionPasskeys.swift): Bitwarden's own
+// "Ask to save and use passkeys" is read and set, and a Bitwarden without it keeps the rest.
+@Test func bitwardensPasskeySettingIsReadAndSetAndOptional() {
+    let js = worker(main: fullMain + """
+        var passkeysOn = true;
+        self.bitwardenMain.ossMain.vaultSettingsService = {
+          get enablePasskeys$() { return of(passkeysOn); },
+          setEnablePasskeys: function (v) { passkeysOn = v; return Promise.resolve(); } };
+        """)
+    js.evaluateScript("ask('status')")
+    #expect(sent(js).contains("\"passkeys\":true"))
+    js.evaluateScript("ask('setPasskeys', { on: '0' })")
+    #expect(js.evaluateScript("passkeysOn")?.toBool() == false)
+    js.evaluateScript("ask('passkeys')")
+    #expect(sent(js).components(separatedBy: "\"value\":false").count == 3)
+
+    let without = worker(main: fullMain)
+    without.evaluateScript("ask('status'); ask('setPasskeys', { on: '1' })")
+    let told = sent(without)
+    #expect(told.contains("\"status\":2") && told.contains("\"passkeysMissing\":\"vaultSettingsService\""))
+    #expect(told.contains("lacks vaultSettingsService"))
+}
+
 @Test func theWorkerRunsOnlyItsOwnOpsAndStaysOutOfPagesAndOtherExtensions() {
     let js = worker(main: fullMain)
     js.evaluateScript("ask('eval', { code: '1' }); ask('constructor'); ask('__proto__'); channels[0].onmessage({ data: null })")

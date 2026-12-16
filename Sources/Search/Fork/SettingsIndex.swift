@@ -431,6 +431,9 @@ enum SettingsIndex {
         // Fork (bundled-bitwarden)
         e(.passwords, "Password managers", "Bitwarden extension", "Bitwarden's own extension: one sign-in in its popup also fills and saves in Copper",
           ["bitwarden extension", "bitwarden plugin", "browser extension", "one sign-in", "bitwarden popup"], "bitwarden.extension", fallback: "bitwarden"),
+        // Fork (bitwarden-passkeys)
+        e(.passwords, "Password managers", "Bitwarden passkeys", "Sign in with passkeys saved in Bitwarden, and save new ones there, in Bitwarden's own window",
+          ["passkeys", "bitwarden passkeys", "webauthn", "fido2", "fido", "passkey vault", "save passkeys to bitwarden"], "bitwarden.passkeys", fallback: "bitwarden"),
         e(.passwords, "Password managers", "Bitwarden server", "bitwarden.com, EU, or a self-hosted Vaultwarden server",
           ["self-hosted", "vaultwarden", "eu server", "server url"], "bitwarden.server", fallback: "bitwarden"),
         e(.passwords, "Password managers", "Save new passwords to", "Keychain, Bitwarden or 1Password — where a password saved from a page goes",

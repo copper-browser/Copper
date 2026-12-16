@@ -192,7 +192,10 @@ final class Bitwarden: ObservableObject {
     private init() {
         state = Self.installed ? .unauthenticated : .missing
         // Fork (bundled-bitwarden): with the extension switched on, it is the vault.
-        Launch.shared.whenSettled { BitwardenExtensionVault.shared.start() }
+        Launch.shared.whenSettled {
+            BitwardenExtensionVault.shared.start()
+            BitwardenExtensionPasskeys.shared.start() // Fork (bitwarden-passkeys)
+        }
         // What `bw` knows from last time — signed in, locked — so the picker
         // can say "Unlock Bitwarden…" from the first sign-in box, not only
         // after Settings has been opened.
