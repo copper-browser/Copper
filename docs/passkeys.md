@@ -178,10 +178,16 @@ which happens exactly while Copper is the authenticator. The order is then:
 3. Copper's deferred reinstall restores only a method that reverted to WebKit's
    native one, never a wrapper installed after it.
 
-If an extension's hook still lands first (a script injected dynamically, not
-from the manifest), Copper leaves it in place; if the hook is an accessor with
-a setter (1Password's), Copper is offered through that setter, which the hook
-uses whenever it is not intercepting.
+A MAIN-world script an extension adds while it runs gets the same order: the
+shim wraps `chrome.scripting.registerContentScripts`, `updateContentScripts`
+and `executeScript`, and a `world: "MAIN"` registration or injection gets
+`search-passkeys.js` first in its `js` / `files` (once; the file is written
+into every extension). Registrations a worker made before (WebKit keeps them
+across launches) are given it when the worker starts. Bitwarden's passkey hook
+arrives only this way (below). If a hook still lands first (a `func`
+injection, a script the page itself loads), Copper leaves it in place; if the
+hook is an accessor with a setter (1Password's), Copper is offered through that
+setter, which the hook uses whenever it is not intercepting.
 
 Credentials Copper returns, and ones an extension builds with
 `Object.setPrototypeOf(…, PublicKeyCredential.prototype)`, are instances of
@@ -189,6 +195,74 @@ WebKit's `PublicKeyCredential`, `AuthenticatorAssertionResponse` /
 `AuthenticatorAttestationResponse` and `AuthenticatorResponse`, with
 `getClientExtensionResults()` and `toJSON()`. A page without those classes gets
 stand-ins of the same names.
+
+## Bitwarden passkeys through Bitwarden's extension
+
+**Bitwarden passkeys** in Settings › Passwords › Bitwarden (off by default;
+`copper bitwarden` op `passkeys` with `on`, `./bench bw passkeys on|off|check`)
+lets Bitwarden's own extension take a site's passkey requests the way
+1Password's does: its own window, the passkeys in its own vault, its own unlock
+(master password, or Touch ID through the Bitwarden desktop app over native
+messaging, `com.8bit.bitwarden`). It works whether or not the extension is
+Copper's Bitwarden (the **Bitwarden extension** switch above it): with the
+`bw` CLI as Copper's Bitwarden, the extension still answers passkeys.
+
+- **On** installs Bitwarden's extension the first time (the same Web Store
+  download as the extension switch) and enables it, without making it
+  Copper's Bitwarden, then sets Bitwarden's own **Ask to save and use
+  passkeys** (vault settings `enablePasskeys`) on through the bridge in its
+  worker (`passkeys` / `setPasskeys` ops, `vaultSettingsService` checked like
+  every service it calls). Bitwarden then registers its page hook
+  (`content/fido2-page-script.js`, world MAIN, `https://*/*` and
+  `http://localhost/*`) and injects it into open tabs.
+- **Off** sets Bitwarden's `enablePasskeys` off, and keeps it off: checked when
+  the extension starts, every half minute while its worker runs, and on each
+  status the extension switch hears. Bitwarden drops its hook; Copper's
+  authenticator answers as before. The extension itself is left as it is.
+  Turning the extension switch off no longer disables an extension that
+  Bitwarden passkeys still uses.
+- **The subtitle** says where it stands: not installed, turned off, signed out,
+  locked (Bitwarden asks you to unlock in its window), or on for the account.
+- **The order.** The shim puts Copper's authenticator first inside
+  Bitwarden's registered and injected page script (above), so Bitwarden's
+  fallback is Copper. A request Bitwarden declines (no vault account, a site in
+  its excluded domains, security keys only, Bitwarden's own vault) or one you
+  send elsewhere in its window falls through to Copper's passkeys.
+- **Its window.** Bitwarden asks in a popup window
+  (`chrome.windows.create({type: "popup"})` of `popup/index.html#/fido2`).
+  Copper opens an extension's popup of its own page as a real window
+  (`Fork/ExtensionPopupWindows.swift`) that WebKit knows as a window of type
+  popup with that one tab: `windows.remove` closes it when the sign-in is
+  done, closing it yourself is `windows.onRemoved` (Bitwarden then hands the
+  request to Copper), and `window.close()` in it closes it. Before, it became a
+  tab that stayed open and whose closing Bitwarden never heard of.
+- **Origins.** Bitwarden only answers on `https:` pages and
+  `http://localhost`; elsewhere Copper's authenticator answers.
+- **The window's bounds.** Bitwarden places its window from `windows.get` of
+  the browser window; with Copper in the background (or headless) there was
+  no main window and no bounds, so `windows.create({left: NaN})` was refused
+  and the request failed at once. The browser window is now found without
+  being main, and the screen stands in when there is none.
+- **One port per page or worker.** Chrome gives every `runtime.onConnect`
+  listener of a context the same port; WebKit makes one per listener and
+  counts each as open, so when Bitwarden's passkey listener closed the port
+  of a page it won't serve (passkeys off, an excluded site), its other
+  listeners' copies kept it open and the page's hook never heard
+  `onDisconnect` to take itself down. The shim now puts one WebKit listener in
+  front of each page's and worker's `onConnect` and gives the extension's
+  listeners its port (with none, the port is closed at once, as Chrome finds
+  no receiver).
+- **The worker** stays up while it owes the page an answer (WebKit's pending
+  reply, plus the shim's `background.keep`, five minutes at most). When WebKit
+  later unloads an idle Bitwarden worker, its port to each page's hook closes
+  and Bitwarden takes its hook down there (as when Chrome stops a worker);
+  Bitwarden puts it back in every open tab the next time its worker starts.
+- **Off in the same run.** WebKit keeps a script an extension unregistered for
+  pages opened later, until Copper quits (its per-pattern injected content
+  isn't pruned on unregister). Such a page still gets Bitwarden's hook, which
+  connects, is refused by Bitwarden's worker and takes itself down at once
+  (the port fix above); Copper's authenticator answers. After a relaunch the
+  hook isn't injected at all.
 
 ## What Copper can and cannot do
 
@@ -312,6 +386,37 @@ consecutive values, UInt32.max saturates, a write-back that loses the passkey
 stops further writes); and finally that no private key appears in any bench/MCP output,
 calls.log, the Copper log or the world's files. It does not exercise the real
 `bw` CLI, a real vault, a real Touch ID prompt or a live site.
+
+```sh
+# Bitwarden's own extension (the real one, from the Chrome Web Store) and a
+# throwaway account, e.g. on a local Vaultwarden (BWSERVER=http://127.0.0.1:8222):
+BW_ACCT=/tmp/acct COPPER_SKIP_BUILD=1 docs/fixtures/passkey-bitwarden-extension-e2e.sh
+```
+
+The Bitwarden-extension fixture turns **Bitwarden passkeys** on in a fresh
+headless test world (the probe file for the keychain): the extension is
+downloaded and enabled, Copper's Bitwarden and save target stay as they were,
+and Bitwarden's `enablePasskeys` is on. It signs in once in Bitwarden's popup
+(choosing the self-hosted server when `BWSERVER` is set) and checks that
+Bitwarden's page hook is registered as `[search-passkeys.js,
+content/fido2-page-script.js]`. A `localhost` relying party then creates a
+passkey: Bitwarden's window opens as a popup window (not a tab), the passkey
+is saved as a login (read back from the server with the `bw` CLI when it is
+installed), the window closes and Copper's store stays empty. Signing in with
+it through Bitwarden returns the same credential and user handle, and
+WebCrypto verifies the ES256 signature over authData‖SHA-256(clientData), the
+RP hash and UP. A second create sent elsewhere in Bitwarden's window (**Use
+your device or hardware key › Just once**) closes the window and is answered by
+Copper's authenticator. Switching off turns Bitwarden's setting off,
+unregisters its hook, keeps it out of a new page and leaves the extension
+installed; Copper's authenticator creates and signs (verified). Test-world
+deviations: Copper's Touch ID sheet answers yes; headless, the page Bitwarden
+hands back is sent the focus event a person's return gives it (Bitwarden's
+hook waits for focus before falling back); and with an http server the
+world's copy of Bitwarden has its "https only" guard (`isDev()`, which on the
+fido2 path gates nothing) turned on, since the store build refuses http
+servers, then Copper relaunches so the worker reads it. It does not exercise a
+real Touch ID or Bitwarden-desktop unlock, an https site, or a live sign-in.
 
 For automated QA, `./bench --world pkqa passkeys answer yes` answers the native
 verification prompt in that isolated test world, and `passkeys pick NAME|N|ask`

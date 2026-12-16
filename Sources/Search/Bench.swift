@@ -813,6 +813,8 @@ final class Bench {
                     "action": action?.label ?? "", "badge": action?.badgeText ?? "",
                     "popup": action?.presentsPopup ?? false,
                     "pinned": item.pinned ?? false, "source": item.source ?? "",
+                    // Fork (extension-popup-windows): the popup windows it has up, by address.
+                    "windows": ExtensionPopupWindow.open.filter { $0.extensionID == item.id }.map { $0.web?.url?.absoluteString ?? "" },
                 ]
             }])
         case "ext-add":
@@ -843,8 +845,10 @@ final class Bench {
             answer(["answer": request["answer"] as? String ?? "ask", "asked": extensions.asked])
         case "ext-shot":
             // A picture of the extension's popup, while it is open.
-            guard let id = request["id"] as? String, ExtensionPopup.shared.extensionID == id,
-                  let web = ExtensionPopup.shared.view, let path = request["path"] as? String
+            // Fork (extension-popup-windows): its newest popup window first, while one is up.
+            guard let id = request["id"] as? String,
+                  let web = ExtensionPopupWindow.view(for: id) ?? (ExtensionPopup.shared.extensionID == id ? ExtensionPopup.shared.view : nil),
+                  let path = request["path"] as? String
             else { answer(["error": "no popup open for that extension"]); return }
             shoot(web, to: URL(fileURLWithPath: path), width: nil, answer)
         case "ext-menu":
@@ -869,8 +873,9 @@ final class Bench {
             answer(["removed": true])
         case "ext-popup":
             // JavaScript in the extension's popup, while it is open.
-            guard let id = request["id"] as? String, ExtensionPopup.shared.extensionID == id,
-                  let web = ExtensionPopup.shared.view
+            // Fork (extension-popup-windows): its newest popup window first, while one is up.
+            guard let id = request["id"] as? String,
+                  let web = ExtensionPopupWindow.view(for: id) ?? (ExtensionPopup.shared.extensionID == id ? ExtensionPopup.shared.view : nil)
             else { answer(["error": "no popup open for that extension"]); return }
             web.evaluateJavaScript(request["js"] as? String ?? "document.title") { value, error in
                 MainActor.assumeIsolated {

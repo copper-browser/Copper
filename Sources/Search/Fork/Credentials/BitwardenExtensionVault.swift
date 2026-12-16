@@ -84,26 +84,7 @@ final class BitwardenExtensionVault: ObservableObject {
         problem = nil
         if on {
             guard !busy else { return nil }
-            busy = true
-            defer { busy = false; progress = nil }
-            if extensions.installed.contains(where: { $0.id == Self.id }) {
-                extensions.setEnabled(Self.id, true)
-            } else {
-                let crx: Data
-                if let bundled = Self.bundledCRX() {
-                    crx = bundled
-                } else {
-                    progress = 0
-                    do { crx = try await download() } catch {
-                        problem = Self.downloadProblem(error)
-                        return problem
-                    }
-                }
-                guard await extensions.installAgreed(id: Self.id, crx: crx) else {
-                    problem = "Bitwarden couldn't be installed — its signature or files didn't hold up"
-                    return problem
-                }
-            }
+            if let why = await install() { problem = why; return why }
             Store.settings.set(true, forKey: Self.onKey)
             // Copper's saves go to Bitwarden while it is open (the keychain otherwise).
             if Windows.main.prefs.passwordsBackend == .keychain { Windows.main.prefs.passwordsBackend = .bitwarden }
@@ -115,8 +96,37 @@ final class BitwardenExtensionVault: ObservableObject {
             Store.settings.set(false, forKey: Self.onKey)
             stopTimer()
             state = .off
-            if extensions.installed.contains(where: { $0.id == Self.id }) { extensions.setEnabled(Self.id, false) }
+            // Fork (bitwarden-passkeys): still running while it answers passkeys.
+            if extensions.installed.contains(where: { $0.id == Self.id }), !BitwardenExtensionPasskeys.shared.isOn { extensions.setEnabled(Self.id, false) }
             Bitwarden.shared.dropExtension()
+        }
+        return nil
+    }
+
+    /// Installed — from the Chrome Web Store the first time (a copy in the
+    /// app, in a build that bundles one) — and enabled, nothing else changed:
+    /// the extension switch above, and Bitwarden passkeys (Fork/Passkeys/
+    /// BitwardenExtensionPasskeys.swift), which leaves Copper's Bitwarden as
+    /// it is. Nil, or why it couldn't (each switch shows its own).
+    func install() async -> String? {
+        guard #available(macOS 15.4, *) else { return "Extensions need macOS 15.4" }
+        guard !busy else { return "Bitwarden is already being installed — try again in a moment" }
+        let extensions = Extensions.shared
+        busy = true
+        defer { busy = false; progress = nil }
+        if extensions.installed.contains(where: { $0.id == Self.id }) {
+            extensions.setEnabled(Self.id, true)
+            return nil
+        }
+        let crx: Data
+        if let bundled = Self.bundledCRX() {
+            crx = bundled
+        } else {
+            progress = 0
+            do { crx = try await download() } catch { return Self.downloadProblem(error) }
+        }
+        guard await extensions.installAgreed(id: Self.id, crx: crx) else {
+            return "Bitwarden couldn't be installed — its signature or files didn't hold up"
         }
         return nil
     }
@@ -211,6 +221,8 @@ final class BitwardenExtensionVault: ObservableObject {
         let (fresh, seen) = Self.parse(status: answer)
         version = seen
         quiet = (answer as? [String: Any])?["quiet"] as? [String: Any] ?? [:]
+        // Fork (bitwarden-passkeys): Bitwarden's passkey setting kept where the switch says.
+        BitwardenExtensionPasskeys.shared.heard(answer)
         // Once: Bitwarden's own inline menu and save bar off, before it can show either.
         if case .unavailable = fresh {} else if !Store.settings.bool(forKey: Self.quietKey), (try? await ask("quiet", wake: false)) != nil {
             Store.settings.set(true, forKey: Self.quietKey)
@@ -277,6 +289,24 @@ final class BitwardenExtensionVault: ObservableObject {
         await refresh(wake: true)
     }
 
+    // MARK: - Bitwarden passkeys (Fork/Passkeys/BitwardenExtensionPasskeys.swift)
+
+    /// Where the extension stands, from one profile's copy of it, whether or
+    /// not it is Copper's Bitwarden: the status answer, `passkeys` included.
+    @available(macOS 15.4, *)
+    func status(in context: WKWebExtensionContext, wake: Bool) async throws -> Any? {
+        try await ask("status", wake: wake, in: context)
+    }
+
+    /// Bitwarden's own "Ask to save and use passkeys", set; what it says now.
+    @available(macOS 15.4, *)
+    func setPasskeys(_ on: Bool, in context: WKWebExtensionContext) async throws -> Bool {
+        guard let now = try await ask("setPasskeys", args: ["on": on ? "1" : "0"], wake: true, in: context) as? Bool else {
+            throw Bitwarden.Failure(message: "Bitwarden's extension answered in a shape this Copper doesn't know")
+        }
+        return now
+    }
+
     private func string(_ op: String, _ args: [String: String]) async throws -> String {
         guard let value = try await ask(op, args: args, wake: true) as? String else {
             throw Bitwarden.Failure(message: "Bitwarden's extension answered in a shape this Copper doesn't know")
@@ -314,9 +344,9 @@ final class BitwardenExtensionVault: ObservableObject {
     /// again when `wake` and asked once more); the question itself is sent
     /// once and given time — a save waits on Bitwarden's server, and sending
     /// it twice could save twice.
-    private func ask(_ op: String, args: [String: String] = [:], wake: Bool) async throws -> Any? {
+    private func ask(_ op: String, args: [String: String] = [:], wake: Bool, in given: AnyObject? = nil) async throws -> Any? {
         guard #available(macOS 15.4, *) else { throw Unanswered.noBackground }
-        guard let context = Extensions.shared.context(Self.id) else { throw Unanswered.notLoaded }
+        guard let context = (given as? WKWebExtensionContext) ?? Extensions.shared.context(Self.id) else { throw Unanswered.notLoaded }
         var ping = await post("status", [:], to: context, wait: 2000)
         if case .answer = ping {} else {
             guard wake else { throw ping == .hung ? Unanswered.hung : Unanswered.asleep }
@@ -476,6 +506,11 @@ final class BitwardenExtensionVault: ObservableObject {
       const main = () => self.bitwardenMain && self.bitwardenMain.ossMain;
       const needs = ["accountService", "authService", "cipherService", "folderService", "totpService", "lockService",
         "notificationBackground", "autofillSettingsService", "userNotificationSettingsService"];
+      // Bitwarden passkeys only: a Bitwarden without it leaves the rest of the bridge working.
+      const passkeySettings = (m) => {
+        if (!m.vaultSettingsService) throw new Error("Bitwarden " + chrome.runtime.getManifest().version + " lacks vaultSettingsService");
+        return m.vaultSettingsService;
+      };
       // The first value an observable has (`some`: the first that isn't null).
       const first = (o, some) => new Promise((resolve, reject) => {
         let done = false, sub = null;
@@ -521,6 +556,9 @@ final class BitwardenExtensionVault: ObservableObject {
           const quiet = { inlineMenu: await read(m.autofillSettingsService.inlineMenuVisibility$),
             addPrompt: await read(m.userNotificationSettingsService.enableAddedLoginPrompt$),
             changePrompt: await read(m.userNotificationSettingsService.enableChangedPasswordPrompt$) };
+          // Whether Bitwarden takes passkey requests (its "Ask to save and use passkeys"; null: can't tell).
+          const passkeys = m.vaultSettingsService ? await read(m.vaultSettingsService.enablePasskeys$) : null;
+          const passkeysMissing = m.vaultSettingsService ? undefined : "vaultSettingsService";
           // A cheap mark of the vault's contents (count and newest revision, nothing decrypted),
           // so Copper lists again only after something changed.
           let stamp = null;
@@ -528,7 +566,7 @@ final class BitwardenExtensionVault: ObservableObject {
             try { const v = Object.values((await first(m.cipherService.ciphers$(a.id))) || {});
               stamp = v.length + ":" + v.reduce((x, c) => (c && c.revisionDate > x ? c.revisionDate : x), ""); } catch (e) {}
           }
-          return { version, missing, status, email: a ? a.email || "" : "", quiet, stamp };
+          return { version, missing, status, email: a ? a.email || "" : "", quiet, stamp, passkeys, passkeysMissing };
         },
         async list(m) {
           const user = await unlocked(m);
@@ -572,6 +610,14 @@ final class BitwardenExtensionVault: ObservableObject {
           return (saved && saved.id) || a.id;
         },
         async lock(m) { const a = await account(m); if (a) await m.lockService.lock(a.id, "manual"); return true; },
+        // Copper: Settings › Passwords › Bitwarden › Bitwarden passkeys. A global setting of
+        // Bitwarden's, so it holds signed out too; Bitwarden registers or drops its page hook on it.
+        async passkeys(m) { return (await first(passkeySettings(m).enablePasskeys$)) === true; },
+        async setPasskeys(m, a) {
+          const settings = passkeySettings(m);
+          await settings.setEnablePasskeys(a.on === "1");
+          return (await first(settings.enablePasskeys$)) === true;
+        },
         // Copper's picker and save offer stand in for these.
         async quiet(m) {
           await m.autofillSettingsService.setInlineMenuVisibility(0);
@@ -602,16 +648,20 @@ struct BitwardenExtensionLines: View {
     let browser: Browser
     @ObservedObject private var vault = BitwardenExtensionVault.shared
     @ObservedObject private var bitwarden = Bitwarden.shared
+    @ObservedObject private var passkeys = BitwardenExtensionPasskeys.shared
 
     var body: some View {
         Line("Bitwarden extension", switchDetail) {
             HStack(spacing: 8) {
                 if vault.busy { Ring(size: 10) }
-                Switch(on: Binding(get: { vault.isOn || vault.busy }, set: { on in Task { _ = await vault.setOn(on) } }))
+                // Fork (bitwarden-passkeys): an install for Bitwarden passkeys isn't this switch going on.
+                Switch(on: Binding(get: { vault.isOn || (vault.busy && !passkeys.busy) }, set: { on in Task { _ = await vault.setOn(on) } }))
                     .disabled(vault.busy)
             }
         }
         .settingsAnchor("bitwarden.extension")
+        Rule()
+        BitwardenPasskeysLine(browser: browser)
         if let problem = vault.problem {
             Rule()
             Line("Bitwarden couldn't be switched on", problem) { Pill("Try Again") { Task { _ = await vault.setOn(true) } } }
@@ -635,8 +685,8 @@ struct BitwardenExtensionLines: View {
     private var isUnlocked: Bool { if case .unlocked = vault.state { return true } else { return false } }
 
     private var switchDetail: String {
-        if let progress = vault.progress { return "Downloading Bitwarden from the Chrome Web Store… \(Int(progress * 100))%" }
-        if vault.busy { return "Installing Bitwarden…" }
+        if !passkeys.busy, let progress = vault.progress { return "Downloading Bitwarden from the Chrome Web Store… \(Int(progress * 100))%" }
+        if vault.busy, !passkeys.busy { return "Installing Bitwarden…" }
         return vault.isOn
             ? "Sign in once in its popup: Copper's own list fills and saves from the same vault"
             : "Bitwarden's own extension in Copper. On, one sign-in in its popup also fills and saves here — no CLI"

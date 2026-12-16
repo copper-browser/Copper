@@ -109,8 +109,10 @@ enum ExtensionShims {
         // Content scripts too — there only the sendMessage mend applies. A
         // MAIN-world one also carries Copper's WebAuthn authenticator first.
         // Fork (passkeys-hooks): Fork/Passkeys/Passkeys.swift extensionPrelude
+        // Fork (passkeys-dynamic): written for every extension, for a MAIN-world
+        // script it registers or injects later (the shim puts it first there).
+        try Passkeys.extensionPrelude.write(to: folder.appendingPathComponent(Passkeys.extensionFile), atomically: true, encoding: .utf8)
         if let entries = manifest["content_scripts"] as? [[String: Any]] {
-            try Passkeys.extensionPrelude.write(to: folder.appendingPathComponent(Passkeys.extensionFile), atomically: true, encoding: .utf8)
             manifest["content_scripts"] = entries.map { entry -> [String: Any] in
                 var entry = entry
                 if var js = entry["js"] as? [String] {
@@ -179,6 +181,7 @@ enum ExtensionShims {
             .replacingOccurrences(of: "__SEARCH_SCRIPTS__", with: shipped)
             .replacingOccurrences(of: "__SEARCH_CHROME__", with: Crx.chromeVersion)
             .replacingOccurrences(of: "__SEARCH_VERBOSE__", with: Store.testing ? "true" : "false")
+            .replacingOccurrences(of: "__SEARCH_PASSKEYS__", with: Passkeys.extensionFile)
     }
 
     /// Defines only what is missing, so the day WebKit implements an API,
@@ -615,6 +618,42 @@ enum ExtensionShims {
 
       gather(runtime && runtime.onMessage);
       gather(runtime && runtime.onMessageExternal);
+
+      // Fork (port-per-context): Chrome hands every onConnect listener of a
+      // page or worker the same port; WebKit makes one per listener and
+      // counts each as open, so when the listener the port was for closes
+      // it, the others' copies keep it open and the connecting end never
+      // hears onDisconnect. Bitwarden's worker has several listeners, and
+      // its passkey hook in a page is taken down only on that disconnect
+      // (an excluded site, passkeys off). So one WebKit listener per page
+      // or worker, and the extension's listeners share its port; with none
+      // left the port is closed at once, as Chrome finds no receiver.
+      ((event) => {
+        if (!event || typeof event.addListener !== "function") return;
+        const add = event.addListener.bind(event);
+        const remove = event.removeListener.bind(event);
+        const listeners = new Set();
+        let attached = false;
+        const dispatch = (port) => {
+          if (!listeners.size) { try { port.disconnect(); } catch (e) {} return; }
+          for (const listener of [...listeners]) {
+            try { listener(port); } catch (e) { setTimeout(() => { throw e; }); }
+          }
+        };
+        put(event, "addListener", (listener) => {
+          if (typeof listener !== "function") return add(listener);
+          listeners.add(listener);
+          if (!attached) { attached = true; add(dispatch); }
+        });
+        put(event, "removeListener", (listener) => {
+          listeners.delete(listener);
+          if (attached && !listeners.size && !background) { attached = false; remove(dispatch); }
+        });
+        put(event, "hasListener", (listener) => listeners.has(listener));
+        put(event, "hasListeners", () => listeners.size > 0);
+        // A worker adds listeners only while it starts (above).
+        if (background) { attached = true; add(dispatch); }
+      })(runtime && runtime.onConnect);
 
       // Whole namespaces WebKit lacks, answered by the browser.
       const define = (name, methods, events = [], extra = {}) => {
@@ -1244,6 +1283,56 @@ enum ExtensionShims {
         }));
       }
 
+      // Fork (passkeys-dynamic): a MAIN-world script an extension registers
+      // or injects while it runs gets Copper's WebAuthn authenticator first,
+      // as its manifest ones do (ExtensionShims.prepare): Bitwarden puts its
+      // passkey hook (content/fido2-page-script.js) in only this way, and it
+      // binds whatever navigator.credentials is when it runs as the fallback
+      // for a request it declines. The file leads, once, in `js` / `files`.
+      // Registrations a worker made before this Copper (WebKit keeps them
+      // across launches) are given it when the worker starts.
+      const scripting = chrome.scripting;
+      if (scripting && typeof scripting.registerContentScripts === "function") {
+        const lead = "__SEARCH_PASSKEYS__";
+        const main = (world) => typeof world === "string" && world.toUpperCase() === "MAIN";
+        const led = (files) => [lead, ...files.filter((f) => String(f).replace(/^\/+/, "") !== lead)];
+        const mend = (script, known) => {
+          if (!script || typeof script !== "object") return script;
+          const was = known && known.find((k) => k.id === script.id);
+          const js = script.js || (was && was.js);
+          if (!main(script.world || (was && was.world)) || !Array.isArray(js) || !js.length) return script;
+          return Object.assign({}, script, { js: led(js) });
+        };
+        const register = scripting.registerContentScripts.bind(scripting);
+        put(scripting, "registerContentScripts", (scripts, ...rest) => register(Array.isArray(scripts) ? scripts.map((s) => mend(s)) : scripts, ...rest));
+        const listed = typeof scripting.getRegisteredContentScripts === "function" ? scripting.getRegisteredContentScripts.bind(scripting) : null;
+        if (typeof scripting.updateContentScripts === "function") {
+          const update = scripting.updateContentScripts.bind(scripting);
+          // An update may name the world or the files alone: the rest is the registration's.
+          put(scripting, "updateContentScripts", (scripts, callback) => {
+            const p = (async () => {
+              const list = Array.isArray(scripts) ? scripts : [];
+              const known = listed && list.some((s) => s && (!s.world || !s.js)) ? await listed({ ids: list.map((s) => s && s.id) }).catch(() => []) : [];
+              return update(Array.isArray(scripts) ? scripts.map((s) => mend(s, known)) : scripts);
+            })();
+            if (typeof callback !== "function") return p;
+            p.then(() => callback(), (e) => withLastError(e, callback));
+          });
+          if (background && listed) {
+            listed().then((all) => {
+              const stale = (all || []).filter((s) => s && main(s.world) && Array.isArray(s.js) && s.js.length && s.js[0] !== lead);
+              if (stale.length) return update(stale.map((s) => ({ id: s.id, js: led(s.js) })));
+            }).catch(() => {});
+          }
+        }
+        if (typeof scripting.executeScript === "function") {
+          const execute = scripting.executeScript.bind(scripting);
+          put(scripting, "executeScript", (injection, ...rest) => execute(
+            injection && typeof injection === "object" && main(injection.world) && Array.isArray(injection.files) && injection.files.length
+              ? Object.assign({}, injection, { files: led(injection.files) }) : injection, ...rest));
+        }
+      }
+
       // chrome.userScripts — what Tampermonkey, Violentmonkey and the
       // advanced rules of the ad blockers run on — carried out through
       // WebKit's registered content scripts. The browser writes each script
@@ -1252,7 +1341,6 @@ enum ExtensionShims {
       // USER_SCRIPT world, so its messages reach onUserScriptMessage rather
       // than the extension's own onMessage. The list lives with the browser,
       // and is registered again whenever the worker starts.
-      const scripting = chrome.scripting;
       const wantsUserScripts = (() => { try { return (runtime.getManifest().permissions || []).includes("userScripts"); } catch (e) { return false; } })();
       if (!chrome.userScripts && wantsUserScripts && scripting && typeof scripting.registerContentScripts === "function") {
         const tag = "search-us-";

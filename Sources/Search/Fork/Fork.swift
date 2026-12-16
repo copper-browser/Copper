@@ -229,6 +229,16 @@ enum Fork {
                 guard word == "on" || word == "off" else { return ["error": "bw extension on|off"] }
                 Task { _ = await vault.setOn(word == "on") }
                 return ["started": true]
+            case "passkeys":
+                // Fork (bitwarden-passkeys): `bw passkeys [on|off|check]`; the bare form says where it stands.
+                let passkeys = BitwardenExtensionPasskeys.shared
+                guard let word = words.first else { return passkeys.report() }
+                switch word {
+                case "on", "off": Task { _ = await passkeys.setOn(word == "on") }
+                case "check": Task { await passkeys.check(wake: true) }
+                default: return ["error": "bw passkeys on|off|check"]
+                }
+                return ["started": true]
             case "server":
                 guard let url = words.first else { return ["error": "bw server needs a URL"] }
                 Task { do { try await bw.configure(server: url) } catch { Fork.bwLastError = error.localizedDescription } }

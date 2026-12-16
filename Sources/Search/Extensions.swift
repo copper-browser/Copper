@@ -1070,11 +1070,11 @@ final class Extensions: NSObject, ObservableObject {
 @available(macOS 15.4, *)
 extension Extensions: WKWebExtensionControllerDelegate {
     func webExtensionController(_ controller: WKWebExtensionController, openWindowsFor extensionContext: WKWebExtensionContext) -> [any WKWebExtensionWindow] {
-        [window]
+        [window] + ExtensionPopupWindow.windows(of: self) // Fork (extension-popup-windows)
     }
 
     func webExtensionController(_ controller: WKWebExtensionController, focusedWindowFor extensionContext: WKWebExtensionContext) -> (any WKWebExtensionWindow)? {
-        window
+        ExtensionPopupWindow.focused(of: self) ?? window // Fork (extension-popup-windows)
     }
 
     func webExtensionController(_ controller: WKWebExtensionController, openNewTabUsing configuration: WKWebExtension.TabConfiguration, for extensionContext: WKWebExtensionContext) async throws -> (any WKWebExtensionTab)? {
@@ -1087,6 +1087,9 @@ extension Extensions: WKWebExtensionControllerDelegate {
 
     /// One window, on purpose. A new window's pages become tabs in this one.
     func webExtensionController(_ controller: WKWebExtensionController, openNewWindowUsing configuration: WKWebExtension.WindowConfiguration, for extensionContext: WKWebExtensionContext) async throws -> (any WKWebExtensionWindow)? {
+        // Fork (extension-popup-windows): a popup of the extension's own page is a window of its own.
+        if ExtensionPopupWindow.wanted(configuration, for: extensionContext),
+           let popup = ExtensionPopupWindow.make(configuration, for: extensionContext, owner: self) { return popup }
         guard let browser else { return nil }
         for (index, url) in configuration.tabURLs.enumerated() {
             browser.open(url, foreground: index == 0 && configuration.shouldBeFocused, atEnd: true)
@@ -1260,6 +1263,9 @@ final class ExtensionWindow: NSObject, WKWebExtensionWindow {
     private var nsWindow: NSWindow? {
         NSApp.windows.first { $0.isVisible && $0.contentView != nil && $0.frameAutosaveName == "search" }
             ?? NSApp.mainWindow
+            // Fork (extension-popup-windows): with Copper in the background (headless, or another app
+            // in front) there is no main window; the browser's is still the one extensions see.
+            ?? NSApp.windows.first { $0.isVisible && $0.canBecomeMain && $0.contentView != nil && !ExtensionPopupWindow.isOne($0) }
     }
 
     func tabs(for context: WKWebExtensionContext) -> [any WKWebExtensionTab] {
@@ -1277,7 +1283,9 @@ final class ExtensionWindow: NSObject, WKWebExtensionWindow {
         return window.isZoomed ? .maximized : .normal
     }
 
-    func frame(for context: WKWebExtensionContext) -> CGRect { nsWindow?.frame ?? .null }
+    // Fork (extension-popup-windows): Chrome always reports a window's bounds; Bitwarden places its
+    // passkey window from them, and `left: NaN` makes windows.create refuse it.
+    func frame(for context: WKWebExtensionContext) -> CGRect { nsWindow?.frame ?? NSScreen.main?.visibleFrame ?? .null }
     func screenFrame(for context: WKWebExtensionContext) -> CGRect { nsWindow?.screen?.frame ?? NSScreen.main?.frame ?? .null }
 
     func focus(for context: WKWebExtensionContext) async throws {
