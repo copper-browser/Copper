@@ -398,7 +398,7 @@ def jsonld(bench, agents=None):
         "name": "Mac browser benchmarks: Copper vs Safari, Chrome and Ardia",
         "description": "Cold launch, memory with 1 to 20 tabs, idle CPU, wakeups and power, and Speedometer 3.1, measured on one Mac mini; medians with range and run count.",
         "url": "https://copper.exowatt.com/benchmarks/", "dateModified": bench["date"], "isAccessibleForFree": True,
-        "license": "https://opensource.org/licenses/MIT",
+        "license": "https://www.apache.org/licenses/LICENSE-2.0",
         "creator": {"@type": "Organization", "name": "Copper", "url": "https://copper.exowatt.com/"},
         "distribution": {"@type": "DataDownload", "encodingFormat": "application/json", "contentUrl": "https://copper.exowatt.com/assets/bench.json"},
         "variableMeasured": [r["label"] for r in bench["rows"]],

@@ -175,4 +175,4 @@ Issues and pull requests are genuinely welcome — see [CONTRIBUTING.md](CONTRIB
 
 ### License
 
-MIT — see [LICENSE](LICENSE). Do what you want with the code. Copper and the app icon are Collin and Felipe's.
+Apache License 2.0 — see [LICENSE](LICENSE). The portions derived from Search remain under its MIT terms in [LICENSE-MIT](LICENSE-MIT). Copper and the app icon are Collin and Felipe's.

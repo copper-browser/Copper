@@ -60,12 +60,12 @@
     },
     readme: function () {
       return page(head('copper-browser / Copper', '#24292F', 'G', ['Code', 'Issues', 'Pull requests', 'Actions'], '<span class="fakebtn ghost">★ Star</span>'),
-        '<ul class="files">' + [['Sources', 'The app, in Swift'], ['Tests', 'Unit and UI tests'], ['docs', 'How each feature works'], ['site', 'copper.exowatt.com'], ['README.md', ''], ['LICENSE', 'MIT']].map(function (f) {
+        '<ul class="files">' + [['Sources', 'The app, in Swift'], ['Tests', 'Unit and UI tests'], ['docs', 'How each feature works'], ['site', 'copper.exowatt.com'], ['README.md', ''], ['LICENSE', 'Apache-2.0']].map(function (f) {
           return '<li><span class="fi' + (/\./.test(f[0]) || f[0] === 'LICENSE' ? ' doc' : '') + '"></span><span>' + f[0] + '</span><span>' + f[1] + '</span></li>';
         }).join('') + '</ul>' +
         '<div class="readme"><p class="kick">README.md</p><h3>Copper</h3><p>An open source Mac browser on WebKit, made by Collin and Felipe.</p>' +
         '<p>Tabs go down the left or across the top. An MCP server is built in, so the agent you already pay for can drive it.</p>' +
-        rows([['Language', 'Swift'], ['Engine', 'WebKit'], ['License', 'MIT']]) +
+        rows([['Language', 'Swift'], ['Engine', 'WebKit'], ['License', 'Apache-2.0']]) +
         '<h4>Keys</h4>' + rows([['Find a tab', '⌘K'], ['Split view', '⇧⌘D'], ['Tabs on top or on the left', '⇧⌘S'], ['Hide the sidebar', '⌘S'], ['Hide part of a page', '⇧⌘H']]) + '</div>',
         'github.com', '', true);
     },

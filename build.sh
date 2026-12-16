@@ -96,8 +96,8 @@ fi
 # travel with the binary it is compiled into (Settings › Voice credits it).
 mkdir -p "$APP/Contents/Resources/phonon-coreml"
 cp Sources/Search/Fork/Voice/Phonon/LICENSE Sources/Search/Fork/Voice/Phonon/NOTICE "$APP/Contents/Resources/phonon-coreml/"
-# Copper's own licence, which carries the MIT notice it was forked under.
-cp LICENSE "$APP/Contents/Resources/LICENSE"
+# Copper's Apache-2.0 license, the retained upstream MIT terms, and their notices.
+cp LICENSE LICENSE-MIT NOTICE "$APP/Contents/Resources/"
 # Fork (ardia: automation): the AppleScript dictionary (Fork/Scripting.swift).
 cp Sources/Search/Fork/Copper.sdef "$APP/Contents/Resources/Copper.sdef"
 # Fork (bundled-bitwarden): Bitwarden's official extension inside the app,
