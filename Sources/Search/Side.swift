@@ -708,6 +708,8 @@ struct SideRow: View, Equatable { // Fork: was private; GroupedRows draws it
     var benchHover = false
     /// The window's refusals while this row is the field (else 0): each one shakes it.
     var refusals = 0
+    /// Fork (tab-names): the title is a field for the tab's name (TabRenaming).
+    var renaming = false
     let tint: SpaceTint
     let pill: Namespace.ID
     let close: () -> Void
@@ -721,7 +723,7 @@ struct SideRow: View, Equatable { // Fork: was private; GroupedRows draws it
     static func == (a: SideRow, b: SideRow) -> Bool {
         a.tab === b.tab && a.live == b.live && a.editing == b.editing && a.hot == b.hot
             && a.inPair == b.inPair && a.hasHands == b.hasHands && a.benchHover == b.benchHover
-            && a.refusals == b.refusals
+            && a.refusals == b.refusals && a.renaming == b.renaming
             && a.pair.elementsEqual(b.pair, by: ===) && a.pairLive == b.pairLive
             && a.pill == b.pill && a.tint.theme == b.tint.theme && a.tint.dark == b.tint.dark && a.tint.night == b.tint.night
             && a.scale == b.scale // Fork (ardia layout)
@@ -753,9 +755,13 @@ struct SideRow: View, Equatable { // Fork: was private; GroupedRows draws it
                         .font(.system(size: 10.ui))
                         .foregroundStyle(colour.opacity(0.7))
                 }
-                FadingTitle(text: Text(tab.label) // Fork (motion): a long title fades out, no "…"
-                    .font(.system(size: SideBar.title, weight: own ? .semibold : .regular))
-                    .foregroundStyle(colour))
+                if renaming {
+                    TabNameField(tab: tab, size: SideBar.title, weight: own ? .semibold : .regular) // Fork (tab-names)
+                } else {
+                    FadingTitle(text: Text(tab.label) // Fork (motion): a long title fades out, no "…"
+                        .font(.system(size: SideBar.title, weight: own ? .semibold : .regular))
+                        .foregroundStyle(colour))
+                }
                 ForEach(pair) { half in
                     Rectangle().fill(tint.hairline).frame(width: 1, height: 16.ui)
                     SidePairHalf(browser: browser, tab: half, live: half.id == pairLive, tint: tint)
@@ -769,10 +775,10 @@ struct SideRow: View, Equatable { // Fork: was private; GroupedRows draws it
         // Fork (uitype): the cross and the ring take no room at rest — a slot
         // kept for them cut every title 22 pt short. They are drawn over the
         // title's end, which fades out under them.
-        .padding(.trailing, editing ? 10 : 8)
-        .modifier(RowEndFade(on: !editing && slotShown))
+        .padding(.trailing, editing || renaming ? 10 : 8)
+        .modifier(RowEndFade(on: !editing && !renaming && slotShown))
         .overlay(alignment: .trailing) {
-            if !editing { slot.padding(.trailing, 8) }
+            if !editing, !renaming { slot.padding(.trailing, 8) }
         }
         .padding(.leading, SideBar.rowInset)
         .frame(height: SideBar.row)
@@ -782,6 +788,8 @@ struct SideRow: View, Equatable { // Fork: was private; GroupedRows draws it
         .modifier(Shake(travel: shake))
         .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         .modifier(OneClick(double: false) {
+            guard !renaming else { return } // Fork (tab-names)
+            TabDoubleClick.clicked(tab, in: browser) // Fork (tab-names): a second click renames the tab
             if own { browser.beginTabEdit(tab) } else { browser.select(tab) }
         })
         .modifier(Pressable()) // Fork (motion): the shared pressed state, after the tap so the tap keeps the click

@@ -141,6 +141,9 @@ final class Tab: ObservableObject, Identifiable {
     private var veils = ""
 
     @Published private(set) var title = ""
+    /// Fork (tab-names): the name you gave the tab, over the page's title
+    /// (`label`); nil follows the page. Kept in the session (Fork/TabNames.swift).
+    @Published var customName: String?
     @Published private(set) var address: URL?
     @Published private(set) var loading = false
     @Published private(set) var canGoBack = false
@@ -377,6 +380,7 @@ final class Tab: ObservableObject, Identifiable {
     /// that says nothing at all for the first second of every load is a tab you
     /// can't find your way back to.
     var label: String {
+        if let customName, !customName.isEmpty { return customName } // Fork (tab-names): your own name first
         if !title.isEmpty { return title }
         if let address { return Address.pretty(address) }
         return "New Tab"

@@ -153,6 +153,16 @@ enum SideHand {
         return ["at": ["x": frame.midX, "y": frame.midY], "how": how]
     }
 
+    /// Fork (tab-names): a double-click on the row's middle, the way a hand's
+    /// arrives (TabDoubleClick.bench) — the row renames its tab.
+    static func double(_ tab: Tab, in browser: Browser) -> [String: Any] {
+        guard let window = window(of: browser) else { return ["error": "no window"] }
+        guard let frame = Self.frame(of: tab, in: browser) else { return ["error": "row \(Bench.short(tab)) is not laid out"] }
+        acceptFirstMouse()
+        TabDoubleClick.bench(at: base(CGPoint(x: frame.midX, y: frame.midY), in: window), in: window)
+        return ["at": ["x": frame.midX, "y": frame.midY], "double": true]
+    }
+
     /// The pointer resting on the row's middle (or, with nil, at the
     /// column's top-left corner, over no row), told to the view under it.
     static func hover(_ tab: Tab?, in browser: Browser) -> [String: Any] {

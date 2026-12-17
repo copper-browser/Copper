@@ -1044,6 +1044,7 @@ final class Spaces: ObservableObject {
             let tab = building(for: id) { Tab(configuration: CanvasHost.configuration(for: url)) } // Fork (canvas-hooks): a canvas tab is built from its own configuration
             browser.prepare(tab)
             tab.restore(url: url, title: CanvasTabs.rowTitle(for: url, kept: entry.title))
+            tab.customName = entry.name // Fork (tab-names)
             if let pin = entry.pin {
                 tab.pin = pin
                 pins.append(tab)
@@ -1264,6 +1265,7 @@ final class Spaces: ObservableObject {
             let made = home(entry.space, else: current)
             let tab = building(for: made) { Tab(configuration: CanvasHost.configuration(for: url)) } // Fork (canvas-hooks): a pinned canvas
             tab.restore(url: url, title: CanvasTabs.rowTitle(for: url, kept: entry.title))
+            tab.customName = entry.name // Fork (tab-names)
             browser.prepareLater(tab)
             tab.pin = entry.pin ?? (tab.monogram.isEmpty ? "•" : tab.monogram)
             sectionBatch.append((tab.id, true, entry.seen))
@@ -1289,6 +1291,7 @@ final class Spaces: ObservableObject {
             // it has to be there when the view is made, long before it wakes.
             let tab = building(for: id) { Tab(configuration: CanvasHost.configuration(for: url)) } // Fork (canvas-hooks)
             tab.restore(url: url, title: CanvasTabs.rowTitle(for: url, kept: entry.title), adoptIcon: id == current) // Fork (canvas-hooks): a canvas's name is the registry's, and it wears the mark
+            tab.customName = entry.name // Fork (tab-names)
             browser.prepareLater(tab)
             // No flag at all is an upstream-shaped file: everything in it is
             // something you kept, so the whole column comes back as Saved.
@@ -1355,6 +1358,7 @@ extension Session.Entry {
               url.scheme?.hasPrefix("http") == true || CanvasLinks.isCanvas(url)
         else { return nil }
         self.init(url: url.absoluteString, title: tab.title, pin: tab.pin)
+        name = tab.customName // Fork (tab-names)
     }
 }
 
