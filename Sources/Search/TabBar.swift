@@ -65,6 +65,7 @@ struct TabBar: View {
                                         tab: tab,
                                         live: live,
                                         editing: editing,
+                                        renaming: TabRenaming.shared.target(in: browser) == tab.id, // Fork (tab-names)
                                         editingPin: browser.editingPin == tab.id,
                                         refusals: editing ? browser.refusals : 0,
                                         width: live ? activeWidth : looseWidth, // Fork (uib)
@@ -369,6 +370,8 @@ private struct TabPill: View, Equatable {
     @ObservedObject var tab: Tab
     let live: Bool
     var editing = false
+    /// Fork (tab-names): the title is a field for the tab's name (TabRenaming).
+    var renaming = false
     var editingPin = false
     var refusals = 0
     let width: CGFloat
@@ -380,6 +383,7 @@ private struct TabPill: View, Equatable {
 
     static func == (a: TabPill, b: TabPill) -> Bool {
         a.tab === b.tab && a.live == b.live && a.editing == b.editing && a.editingPin == b.editingPin
+            && a.renaming == b.renaming // Fork (tab-names)
             && a.refusals == b.refusals && a.width == b.width && a.room == b.room
             && a.pill == b.pill && a.scale == b.scale
     }
@@ -392,12 +396,13 @@ private struct TabPill: View, Equatable {
     /// Too narrow for a title: the site's mark alone, the title in the
     /// tooltip, and ⌘W or the menu to close it — a cross on something this
     /// small would be what a click to pick the tab lands on.
-    private var compact: Bool { !editing && !pinned && width < Metrics.tabTitled }
+    private var compact: Bool { !editing && !renaming && !pinned && width < Metrics.tabTitled }
 
     /// A pinned tab is a square, an edited one is a field, everything else is
     /// its share of what is left.
     private var span: CGFloat {
         if editing { return min(340, room) }
+        if renaming { return max(width, min(260, room)) } // Fork (tab-names): room to type a name
         return pinned ? Metrics.pinWidth : width
     }
 
@@ -436,6 +441,8 @@ private struct TabPill: View, Equatable {
         // and edits its letter; everything else answers the first click at
         // once. Change Letter in the menu covers the rest.
         .modifier(OneClick(double: live && pinned) {
+            guard !renaming else { return } // Fork (tab-names)
+            if !pinned { TabDoubleClick.clicked(tab, in: browser) } // Fork (tab-names): a second click renames the tab
             if live && pinned {
                 browser.editLetter(tab)
             } else if live && !pinned {
@@ -500,15 +507,20 @@ private struct TabPill: View, Equatable {
                         .font(.system(size: 10.ui))
                         .foregroundStyle(colour.opacity(0.7))
                 }
-                FadingTitle(text: Text(shownTitle) // Fork (motion): a long title fades out, no "…"
-                    .font(.system(size: 12.5.ui, weight: live ? .semibold : .regular))
-                    .foregroundStyle(colour))
-                    .layoutPriority(1)
+                if renaming {
+                    TabNameField(tab: tab, size: 12.5.ui, weight: live ? .semibold : .regular) // Fork (tab-names)
+                        .layoutPriority(1)
+                } else {
+                    FadingTitle(text: Text(shownTitle) // Fork (motion): a long title fades out, no "…"
+                        .font(.system(size: 12.5.ui, weight: live ? .semibold : .regular))
+                        .foregroundStyle(colour))
+                        .layoutPriority(1)
+                }
                 // Fork (uib): the live tab says whose page it is, after its
                 // title. Fork (uichrome): the host yields first — it shows
                 // only while the title keeps its words (all of them, or 140 pt
                 // fading out 8 pt before the host); the address has it anyway.
-                if let host = liveHost, roomForHost(host) {
+                if !renaming, let host = liveHost, roomForHost(host) {
                     Text(host)
                         .font(.system(size: 12.ui))
                         .foregroundStyle(Palette.muted)
@@ -523,12 +535,12 @@ private struct TabPill: View, Equatable {
             if !editing, !compact { HandBadges(tab: tab.id, size: 13) } // Fork: agents' hands (Hands.swift)
         }
         .padding(.leading, 11)
-        .padding(.trailing, editing ? 11 : 7)
+        .padding(.trailing, editing || renaming ? 11 : 7)
         // Fork (uitype): the cross and the ring take no room at rest; they are
         // drawn over the title's end, which fades out under them (Side.swift).
-        .modifier(RowEndFade(on: !editing && slotShown, clear: 7 + 15 + 3))
+        .modifier(RowEndFade(on: !editing && !renaming && slotShown, clear: 7 + 15 + 3))
         .overlay(alignment: .trailing) {
-            if !editing { slot.padding(.trailing, 7) }
+            if !editing, !renaming { slot.padding(.trailing, 7) }
         }
         .padding(.vertical, 6)
         .frame(width: span, alignment: .leading)
@@ -772,6 +784,7 @@ struct TabMenu: View {
 
     var body: some View {
         CanvasTabMenu(browser: browser, tab: tab) // Fork (canvas): Rename Canvas… / Delete Canvas… first, on a canvas's row
+        RenameTabItem(browser: browser, tab: tab) // Fork (tab-names): Rename Tab…
         if tab.pin == nil {
             Button("Pin") { browser.pin(tab) }
                 .disabled(tab.isBlank)

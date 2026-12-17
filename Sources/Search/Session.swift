@@ -20,6 +20,7 @@ enum Session {
         var mb: Int? = nil // Fork (covers): a pin's page's last weight, MB — whether it may stay asleep next launch
         var dozed: Bool? = nil // Fork (covers): a pin asleep under "Let big pins sleep" when the session was written
         var home: String? = nil // Fork (sync): where a pin was pinned (Tab.home), so a copy is told from a second pin after a relaunch
+        var name: String? = nil // Fork (tab-names): the name you gave the tab (Tab.customName)
     }
 
     struct Shape: Codable {

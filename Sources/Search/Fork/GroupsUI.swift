@@ -79,6 +79,7 @@ struct GroupedRows: View {
         let anyHands = !drive.hands.isEmpty
         let activeID = browser.activeID
         let editingID = browser.editingTab
+        let renamingID = TabRenaming.shared.target(in: browser) // Fork (tab-names)
         let refusals = browser.refusals
         LazyVStack(spacing: GroupedRows.gap) {
             ForEach(rows) { row in
@@ -114,6 +115,7 @@ struct GroupedRows: View {
                             hasHands: anyHands && !drive.hands(on: tab.id).isEmpty,
                             benchHover: benchHover.forced == tab.id,
                             refusals: editing ? refusals : 0,
+                            renaming: renamingID == tab.id,
                             tint: tint,
                             pill: pill,
                             // Fork (saved-close): the cross (and Close Tab on the

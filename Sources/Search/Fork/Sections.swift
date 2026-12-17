@@ -359,7 +359,8 @@ final class Sections: ObservableObject {
             // click ID [cross]: a real click on the row, or on its cross.
             let words = arg.split(separator: " ").map(String.init)
             guard let tab = find(words.first ?? "") else { return ["error": "no tab \(arg)"] }
-            note = SideHand.click(tab, cross: words.contains("cross"), in: browser)
+            note = words.contains("double") ? SideHand.double(tab, in: browser) // Fork (tab-names)
+                : SideHand.click(tab, cross: words.contains("cross"), in: browser)
         case "hover":
             // hover ID | hover off: the pointer onto the row's middle, so its
             // cross shows, or away from every row.

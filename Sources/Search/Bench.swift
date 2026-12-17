@@ -584,6 +584,7 @@ final class Bench {
                 browser.tabs.first { $0.id == id }.map { Bench.short($0) }
             }
             out["walking"] = Recent.shared.walking
+            out["renaming"] = TabRenaming.shared.target(in: browser).flatMap { id in browser.tabs.first { $0.id == id }.map(Bench.short) } ?? "" // Fork (tab-names)
             out["stripShowing"] = Recent.shared.showing
             answer(out)
 
@@ -918,6 +919,7 @@ final class Bench {
             "id": Bench.short(tab),
             "url": tab.address?.absoluteString ?? "",
             "title": tab.title,
+            "name": tab.customName ?? "", // Fork (tab-names)
             "loading": tab.loading,
             "hollow": tab.hollow,
             "view": tab.built?.url?.absoluteString ?? "",
