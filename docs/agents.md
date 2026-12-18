@@ -420,11 +420,16 @@ name of its own (an icon button, a colour swatch), three or more with the
 same role and name (a table of *Approve* buttons), or a page the last move
 did not change. Then the picture is the numbered one (`marks`). TypeSafe's Jev also takes
 pictures (a preview behind their `TypeSafe-Danger-Zone-Images` header;
-docs.typesafe.ai/images), and Jev 1.14 has a Box question that answers with
+docs.typesafe.ai/images), and Jev 1.14 and newer have a Box question that answers with
 where something is in a picture. Settings › Agents › Jev mode › *What Jev
 sees* sets this Mac's default (`jevVision` in `intelligence.json`; `copper
 intelligence set --jev-vision …`), and a run can say otherwise with
-`jev_run` / `jev_step`'s `vision` and `model`:
+`jev_run` / `jev_step`'s `vision` and `model`.
+
+Turbo (including Fast mode) uses `jev-1.16.0` wherever the primary or backup
+model is `jev-latest`, which still serves 1.14. Other configured models, including
+MX, stay as set. Outside Turbo, `box` and `pixels` still default to 1.14.
+A run's `model` (`copper run --model`) overrides the primary.
 
 | `vision` | what rides beside the table |
 |---|---|
@@ -432,7 +437,7 @@ intelligence set --jev-vision …`), and a run can say otherwise with
 | `off` | nothing more |
 | `screenshot` | a JPEG of the viewport at 1× in the state (`page.screenshot`), so the choice heads can see layout and icons |
 | `marks` | the same picture with every element's index drawn in a tag at the element's top-left corner, the same numbering as the table (set-of-marks) |
-| `box` | the picture, and one Box question in place of the target heads: where is the control to act on. The box's centre is mapped onto the observed element under it (the smallest, when they nest; else the nearest within 24 px); when it lands on none, the text head is asked as a second request and the miss is counted. Needs `jev-1.14.0` (`model` defaults to it for a box) |
+| `box` | the picture, and one Box question in place of the target heads: where is the control to act on. The box's centre is mapped onto the observed element under it (the smallest, when they nest; else the nearest within 24 px); when it lands on none, the text head is asked as a second request and the miss is counted. Needs Jev 1.14 or newer |
 
 A picture costs a few thousand input tokens and 50–200 ms more per
 decision, and TypeSafe says their models are less accurate on pictures than

@@ -38,7 +38,7 @@ extension Tools.Ultrafast {
         let hidden = shown.actions.filter { ($0["sensitive"] as? Bool) == true }
             .flatMap { [$0["value"] as? String, $0["current_value"] as? String].compactMap { $0 } }
             .filter { !$0.isEmpty && $0 != AgentSecrets.placeholder }
-        let body = Jev.body(model: Intelligence.shared.effective.jevModel, state: r.state, questions: r.questions)
+        let body = Jev.body(model: strategy.decisionKeys(Intelligence.shared.effective).jevModel, state: r.state, questions: r.questions)
         let state = JevLog.redact(body["state"] ?? [String: Any](), hiding: hidden)
         let questions = JevLog.redact(body["questions"] ?? [String: Any](), hiding: hidden)
         // What questions.py needs to ask the same for another goal: the fields a named value can go in.

@@ -841,7 +841,7 @@ enum Jev {
     /// fails, retries once against the backup.
     /// `assets` attaches images (and turns on TypeSafe's images header, which
     /// Box questions need too); `model` overrides the configured one for this
-    /// call — `jev-1.14.0` for a Box, say, while the default stays `jev-latest`.
+    /// call only. A retry on the backup uses the backup's own model.
     static func ask(state: Any, questions: [String: Any], keys: Intelligence.Keys, timeout: TimeInterval = 4,
                     assets: [Asset] = [], model override: String? = nil) async throws -> Answer {
         do {

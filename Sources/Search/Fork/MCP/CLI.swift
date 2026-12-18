@@ -265,7 +265,7 @@ enum CLI {
                     guard let value = next(&args, &i), ["auto", "off", "screenshot", "marks", "box", "pixels"].contains(value.lowercased()) else { return bad("run --vision needs auto, off, screenshot, marks, box or pixels") }
                     arguments["vision"] = value.lowercased()
                 case "--model":
-                    guard let value = next(&args, &i), !value.isEmpty else { return bad("run --model needs a Jev model name (jev-latest, jev-preview, jev-1.14.0)") }
+                    guard let value = next(&args, &i), !value.isEmpty else { return bad("run --model needs a Jev model name (jev-latest, jev-preview, \(Tools.Ultrafast.Strategy.turboModel))") }
                     arguments["model"] = value
                 case "--json-run": arguments["json"] = true
                 case "--strategy":
@@ -1956,7 +1956,7 @@ enum CLI {
                                                 is kept (store, item), never the password
       observe [--no-text] [-n N]                fast Jev observation
       run "GOAL…" [--url URL] [--new-tab [--focus]] [--max N] [--no-elements]
-                 [--vision off|screenshot|marks|box|pixels] [--model jev-1.14.0]
+                 [--vision off|screenshot|marks|box|pixels] [--model \(Tools.Ultrafast.Strategy.turboModel)]
                  [--strategy fast,literal,burst,lean,paste,watch|turbo|llm=haiku] [--json-run]
       step "GOAL…"                              supervise one Jev decision
       extract "INSTRUCTION…" [--full] [--schema JSON]
