@@ -2,7 +2,7 @@
 """The Wikipedia game, played by Jev through a running Copper — one arm per
 way of seeing the page, so the arms can be compared on the same games.
 
-    perf/wikigame.py --arms off,screenshot,marks,box:jev-1.14.0 --rounds 2
+    perf/wikigame.py --arms off,screenshot,marks,box --rounds 2
     perf/wikigame.py --world "Copper (dev)" --port 4124 --games 1-5 --arms off,marks
     perf/wikigame.py --summary results/wikigame.jsonl        # re-read a run
 
@@ -10,7 +10,7 @@ Each game is a start article and a target article; the goal asks Jev to reach
 the target by clicking links in the article, never the search box. A run is a
 `jev_run` call with `json: true`, in a tab of the harness's own, which is
 closed afterwards. An arm is `vision[:model]`: `off`, `screenshot`, `marks` or
-`box`, and the Jev to ask (`jev-latest` unless said). Arms alternate within a
+`box`, and the Jev to ask (Copper's strategy default unless specified). Arms alternate within a
 game, so the site, the network and the API are shared as evenly as the clock
 allows (the shape of jev-ultrafast's own matched runs).
 
@@ -136,8 +136,6 @@ def parse_arm(spec):
     if vision not in ("auto", "off", "screenshot", "marks", "box", "pixels"):
         sys.exit(f"arm {spec!r}: vision must be auto, off, screenshot, marks, box or pixels")
     model = model.strip()
-    if vision == "box" and not model:
-        model = "jev-1.14.0"
     strategy = strategy.strip() or "classic"
     return {"name": spec.strip(), "vision": vision, "model": model, "strategy": None if strategy == "default" else strategy}
 
@@ -296,7 +294,7 @@ def main():
     ap.add_argument("--world", default="Copper", help='the Application Support folder whose agent.json to read ("Copper (dev)")')
     ap.add_argument("--port", type=int, help="override agent.json's port (SEARCH_MCP_PORT)")
     ap.add_argument("--token", help="override agent.json's token")
-    ap.add_argument("--arms", default="off,screenshot,marks,box:jev-1.14.0", help="comma list of vision[:model]")
+    ap.add_argument("--arms", default="off,screenshot,marks,box", help="comma list of vision[:model]")
     ap.add_argument("--games", help="which games, 1-based: 1-5 or 1,3,8 (default all)")
     ap.add_argument("--rounds", type=int, default=1, help="repeat every game × arm this many times")
     ap.add_argument("--max-steps", type=int, default=20)

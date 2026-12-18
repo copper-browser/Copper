@@ -16,6 +16,30 @@ private func click(_ node: Int, _ role: String, _ label: String, x: Double = 0, 
 @MainActor
 @Suite("Jev strategies, claims, waits, pictures and bursts")
 struct JevStrategyTests {
+    @Test("Turbo upgrades the default Jev on either route, not MX or pinned models")
+    func turboModel() {
+        var keys = Intelligence.Keys()
+        keys.jevFallbackKey = "backup"
+        for strategy in [U.Strategy.shipped, U.Strategy.parse("turbo,deep")!] {
+            let resolved = strategy.decisionKeys(keys)
+            #expect(resolved.jevModel == "jev-1.16.0")
+            #expect(resolved.fallbackJevKeys?.jevModel == "jev-1.16.0")
+        }
+        for vision in [U.Vision.box, .pixels] {
+            #expect(U.Strategy().runModel(nil, vision: vision) == "jev-1.14.0")
+            #expect(U.Strategy.shipped.runModel(nil, vision: vision) == nil)
+            #expect(U.Strategy.shipped.runModel(" jev-latest ", vision: vision) == "jev-latest")
+        }
+        #expect(U.Strategy().decisionKeys(keys) == keys)
+        keys.jevModel = "mx-latest"
+        let mx = U.Strategy.shipped.decisionKeys(keys)
+        #expect(mx.jevModel == "mx-latest")
+        #expect(mx.fallbackJevKeys?.jevModel == "jev-1.16.0")
+        keys.jevModel = "jev-1.14.0"
+        keys.jevFallbackModel = "jev-preview"
+        #expect(U.Strategy.shipped.decisionKeys(keys) == keys)
+    }
+
     @Test("Strategy and vision words parse; the shipped strategy glides only when watched, submits, and verify is opt-in")
     func strategyAndVisionWords() {
         #expect(U.Strategy.parse(nil) == U.Strategy())

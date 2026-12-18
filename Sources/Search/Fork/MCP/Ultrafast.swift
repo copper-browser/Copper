@@ -2361,13 +2361,11 @@ enum Ultrafast {
             self.browser = browser
             let seeing = vision ?? Vision.parse(Intelligence.shared.keys.jevVision) ?? .off
             self.vision = seeing
-            let chosen = (model ?? "").trimmingCharacters(in: .whitespaces)
-            // A Box needs Jev 1.14; say so for the run unless it named one.
-            self.model = chosen.isEmpty ? (seeing.needsBox ? "jev-1.14.0" : nil) : chosen
             // Unsaid: this Mac's choice — fast (Strategy.shipped) unless
             // Settings › Agents › Jev mode › Fast mode is off.
             let chosenStrategy = strategy ?? (Intelligence.shared.keys.jevFast ? .shipped : Strategy())
             self.strategy = chosenStrategy
+            self.model = chosenStrategy.runModel(model, vision: seeing)
             self.terms = chosenStrategy.reach ? Ultrafast.goalTerms(goal) : nil
             self.asks = Ultrafast.asksAnswer(goal)
         }
@@ -2464,7 +2462,7 @@ enum Ultrafast {
         private func advance() async throws -> Step? {
             guard !finished else { return nil }
             if stopped() { return nil }
-            let keys = Intelligence.shared.effective
+            let keys = strategy.decisionKeys(Intelligence.shared.effective)
             guard Intelligence.shared.jevReady else { throw Failure(text: "No Jev key — make a TypeSafe account at \(Jev.keyPage), then paste its ts-… key in Settings › Agents › Jev mode") }
             // Awake, and painting backstage if nobody is looking at it — the
             // user may have chosen it, or left it, since the last tick.
@@ -3100,7 +3098,7 @@ enum Ultrafast {
         }
 
         func recordTelemetry(statusOverride: String? = nil, noteOverride: String? = nil) {
-            let keys = Intelligence.shared.effective
+            let keys = strategy.decisionKeys(Intelligence.shared.effective)
             let stepDurations: [Double] = history.map { step in
                 let total = step.observeMs + step.decideMs + step.actMs + step.settleMs
                 return total > 0 ? total : step.latencyMs

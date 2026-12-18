@@ -68,6 +68,26 @@ import WebKit
 
 extension Tools.Ultrafast {
     struct Strategy: Equatable {
+        // TypeSafe's jev-latest still serves 1.14. Pin only Turbo's default,
+        // including the backup when it's Jev, without changing MX or custom pins.
+        static let turboModel = "jev-1.16.0"
+        private var turbo = false
+
+        func runModel(_ model: String?, vision: Vision) -> String? {
+            let chosen = (model ?? "").trimmingCharacters(in: .whitespaces)
+            if !chosen.isEmpty { return chosen }
+            // Keep the original Box-capable pin for non-Turbo runs.
+            return !turbo && vision.needsBox ? "jev-1.14.0" : nil
+        }
+
+        func decisionKeys(_ keys: Intelligence.Keys) -> Intelligence.Keys {
+            guard turbo else { return keys }
+            var out = keys
+            if out.jevModel == "jev-latest" { out.jevModel = Self.turboModel }
+            if out.jevFallbackModel == "jev-latest" { out.jevFallbackModel = Self.turboModel }
+            return out
+        }
+
         var glide = true
         /// Glide only when the tab is on the user's screen (glide off).
         var glideWatched = false
@@ -116,7 +136,7 @@ extension Tools.Ultrafast {
                 case "deep": s.deep = true
                 case "verify": s.verify = true
                 case "submit": s.submit = true
-                case "turbo": s.glide = false; s.literals = true; s.burst = true; s.lean = true; s.paste = true; s.watch = true
+                case "turbo": s.turbo = true; s.glide = false; s.literals = true; s.burst = true; s.lean = true; s.paste = true; s.watch = true
                     s.near = true; s.reach = true
                 case "llm": s.llm = true
                 default:
@@ -538,7 +558,7 @@ extension Tools.Ultrafast {
             "page": ["url": obs.url, "title": obs.title, "screenshot": shot.reference],
             "recent_actions": history.suffix(strategy.lean ? 5 : 10).map(\.recent),
         ]
-        let answer = try await askJev(state: state, questions: questions, keys: keys, timeout: 40, assets: [shot.asset], model: model ?? "jev-1.14.0")
+        let answer = try await askJev(state: state, questions: questions, keys: keys, timeout: 40, assets: [shot.asset], model: model)
         guard let op = answer.choices["operation"], valid(op, Set(operations.keys)) else {
             throw Tools.Failure(text: "Invalid TypeSafe answer for the operation; nothing executed.")
         }
