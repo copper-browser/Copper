@@ -544,8 +544,10 @@ final class MCP: ObservableObject {
             }
             do {
                 let content = try await DriveCaller.$who.withValue(caller) {
-                    try await Tools.$summary.withValue(summary) {
-                        try await Tools.call(name, arguments, in: browser)
+                    try await DriveCaller.$driver.withValue(who) {
+                        try await Tools.$summary.withValue(summary) {
+                            try await Tools.call(name, arguments, in: browser)
+                        }
                     }
                 }
                 if let ticket { Drive.shared.ended(ticket, error: nil, summary: summary.line, tab: AgentTabs.peek(arguments, in: browser, caller: caller.key)) }

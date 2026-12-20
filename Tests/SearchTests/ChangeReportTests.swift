@@ -87,5 +87,7 @@ struct ChangeReportTests {
         #expect(loaded == Tools.core)
         #expect(Tools.core.isSubset(of: Set(listed.compactMap { $0["name"] as? String })))
         #expect(Tools.instructions(jev: false).contains("browser_batch"))
+        // A batch draws no row of its own in the pane: each call in it does (Tools.batch).
+        #expect(Drive.shared.began(call: "browser_batch", args: [:], by: .agent("Claude Code"), tab: nil) == nil)
     }
 }

@@ -207,3 +207,34 @@ private func labels(_ obs: [String: Any]?) -> [String] {
     }
     #expect(lone == [true, false])
 }
+
+/// Fork (jev-password): a password box is a control Jev can type into — a
+/// textbox by its label, its value only ever SECRET — while file and hidden
+/// inputs stay out; and the goal's password is found, and only a real one.
+@MainActor @Test func passwordBoxesAreTypeableAndTheirValueNeverRead() async throws {
+    let web = await page("""
+    <form><label>Username <input id="u" name="username"></label>
+    <label>Password <input id="p" type="password" name="password"></label>
+    <input type="hidden" name="csrf" value="tok"><label>Avatar <input type="file"></label>
+    <button type="submit">Login</button></form>
+    """)
+    var obs = try await U.js(web, "window.__jevFast.observe(undefined, {deep: false})") as? [String: Any]
+    var actions = (obs?["actions"] as? [[String: Any]]) ?? []
+    let box = try #require(actions.first { $0["label"] as? String == "Password" })
+    #expect(box["role"] as? String == "textbox" && box["password"] as? Bool == true && box["sensitive"] as? Bool == true)
+    #expect(!labels(obs).contains("Avatar") && !actions.contains { ($0["label"] as? String)?.contains("csrf") == true })
+    let node = try #require((box["node"] as? NSNumber)?.intValue)
+    let held = try await U.js(web, "window.__jevFast.insert(\(node), 'Hunter2!pw')") as? String
+    #expect(try await web.evaluateJavaScript("document.getElementById('p').value") as? String == "Hunter2!pw")
+    #expect(held?.hasPrefix(AgentSecrets.placeholder) == true) // the read back says SECRET, not the password
+    obs = try await U.js(web, "window.__jevFast.observe(undefined, {deep: false})") as? [String: Any]
+    actions = (obs?["actions"] as? [[String: Any]]) ?? []
+    let json = String(decoding: try JSONSerialization.data(withJSONObject: obs ?? [:]), as: UTF8.self)
+    #expect(!json.contains("Hunter2!pw"))
+
+    #expect(U.secretFromGoal("Log in with username tomsmith and password SuperSecretPassword!") == "SuperSecretPassword!")
+    #expect(U.secretFromGoal("sign in, password: hunter22.") == "hunter22")
+    #expect(U.secretFromGoal("use the password 'correct horse battery' to unlock") == "correct horse battery")
+    #expect(U.secretFromGoal("reset the password for my account") == nil)
+    #expect(U.secretFromGoal("change the password settings") == nil)
+}

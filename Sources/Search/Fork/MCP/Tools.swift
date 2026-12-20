@@ -354,7 +354,8 @@ enum Tools {
                     siteHost: tab?.address?.host,
                     siteArea: tab?.address?.path,
                     durationMs: Date().timeIntervalSince(started) * 1000,
-                    succeeded: true
+                    succeeded: true,
+                    client: DriveCaller.who?.agent ?? ""
                 )
             }
             // Fork (bitwarden-passkeys): the page got a bare NotAllowedError;
@@ -379,7 +380,8 @@ enum Tools {
                     siteArea: tab?.address?.path,
                     durationMs: Date().timeIntervalSince(started) * 1000,
                     succeeded: false,
-                    errorNote: (error as? Tools.Failure)?.text ?? error.localizedDescription
+                    errorNote: (error as? Tools.Failure)?.text ?? error.localizedDescription,
+                    client: DriveCaller.who?.agent ?? ""
                 )
             }
             throw AgentSecrets.scrub(error: error)
@@ -858,7 +860,16 @@ enum Tools {
                 // The user pressed Stop: nothing more runs.
                 if let key = AgentTabs.callerKey, let refusal = Drive.shared.refusal(for: key) { throw Failure(text: refusal) }
                 out.append(.text(head))
-                out += try await call(name, step["args"] as? [String: Any] ?? [:], in: browser)
+                let args = step["args"] as? [String: Any] ?? [:]
+                // Fork (change-report): each call its own row in the pane beside the page.
+                let ticket = DriveCaller.driver.flatMap { Drive.shared.began(call: name, args: args, by: $0, who: DriveCaller.who, tab: AgentTabs.peek(args, in: browser, caller: AgentTabs.callerKey)) }
+                do {
+                    out += try await call(name, args, in: browser)
+                    if let ticket { Drive.shared.ended(ticket, error: nil, tab: AgentTabs.peek(args, in: browser, caller: AgentTabs.callerKey)) }
+                } catch {
+                    if let ticket { Drive.shared.ended(ticket, error: (error as? Failure)?.text ?? error.localizedDescription, tab: AgentTabs.peek(args, in: browser, caller: AgentTabs.callerKey)) }
+                    throw error
+                }
             } catch {
                 let said = out.compactMap { if case .text(let t) = $0 { return t } else { return nil } }.joined(separator: "\n")
                 let why = Remedies.tagged((error as? Failure)?.text ?? error.localizedDescription)

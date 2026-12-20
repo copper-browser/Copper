@@ -477,7 +477,8 @@ enum Ultrafast {
     static func extract(_ tab: Tab, instruction: String, schema: Any?, full: Bool, keys: Intelligence.Keys, timeout: TimeInterval = 40) async throws -> (reply: Router.Reply, text: String) {
         let obs = try await observe(tab)
         var text = obs.text
-        if full, let whole = try? await Page.js(tab.web, "window.__copper.text('')") as? String, !whole.isEmpty {
+        // The whole page: its body, not only its <main> (a sign-in's flash sits above it).
+        if full, let whole = try? await Page.js(tab.web, "window.__copper.text('css:body')") as? String, !whole.isEmpty {
             text = String(whole.prefix(24000))
         }
         var user: [String: Any] = [
@@ -692,7 +693,9 @@ enum Ultrafast {
         if (!cache.ids.has(e)) cache.ids.set(e,cache.next++);
         const id=cache.ids.get(e); cache.nodes.set(id,e); return id;
       };
-      const safe = e => !['password','file','hidden'].includes(e.type);
+      // Fork (jev-password): a password box is a control Jev may type into (its
+      // value is always read as SECRET, below); a file or hidden input never is.
+      const safe = e => !['file','hidden'].includes(e.type);
       // Fork (secret-redact): a box whose value is a secret — one that was a
       // password box, one whose autocomplete promises a password, a code or a
       // card's number or code, or one Copper filled with a secret (Forms.script's
@@ -782,7 +785,7 @@ enum Ultrafast {
           if (['button','submit','reset','image'].includes(e.type)) return 'button';
           if (e.type==='search') return 'searchbox';
           if (e.type==='number') return 'spinbutton';
-          if (['text','email','url','tel'].includes(e.type)) return 'textbox';
+          if (['text','email','url','tel','password'].includes(e.type)) return 'textbox';
         }
         return null;
       };
@@ -893,6 +896,7 @@ enum Ultrafast {
           if (rname==='link' && e.href) base.href=e.href.split('#')[0];
           if (submitter(e)) base.submits=true;
           if (sensitive(e)) base.sensitive=true;
+          if (e.type==='password') base.password=true;
           if (query(e)) base.query=true;
           else if (e.form || e.closest('form')) base.inForm=true;
           for (const key of ['checked','selected','expanded']) {
@@ -1088,8 +1092,8 @@ enum Ultrafast {
       // made-up event did not always get. The text goes where the click
       // left the caret: a page may answer the click by opening its real
       // field over the one observed (Google Flights' "Where from?") and
-      // moving focus there, and that is the field keys would reach. Never a
-      // password field. A field that refuses the command has its value set
+      // moving focus there, and that is the field keys would reach. A password
+      // field gets only the goal's own password (Session.goalSecret). A field that refuses the command has its value set
       // the old way. Returns what the field holds now (the read back), or
       // null when there is no field left to type in.
       cache.insert=(node,text)=>{
@@ -1112,7 +1116,7 @@ enum Ultrafast {
           e.dispatchEvent(new Event('input',{bubbles:true}));
           e.dispatchEvent(new Event('change',{bubbles:true}));
         }
-        return read();
+        return valueOf(e) ?? read();
       };
       // A search box that is its form's only field, holding what was just
       // typed, with no list of suggestions under it: the next thing a
@@ -1830,6 +1834,23 @@ enum Ultrafast {
         return (Int(parts.first ?? "") ?? 0, parts.count > 1 ? Int(parts[1]) ?? 0 : 0)
     }
 
+    /// Fork (jev-password): the password a goal gives ("password hunter2", "password: 'a b c'"),
+    /// or nil. Unquoted, it must look like one (a digit, a symbol or a capital inside), so
+    /// "reset the password for me" names none.
+    static func secretFromGoal(_ goal: String) -> String? {
+        let pattern = #"(?i)\b(?:password|passcode|passphrase)\b(?:\s+(?:is|of))?\s*[:=]?\s*(?:["'“‘]([^"'”’\n]{4,128})["'”’]|(\S{6,128}))"#
+        guard let re = try? NSRegularExpression(pattern: pattern),
+              let m = re.firstMatch(in: goal, range: NSRange(goal.startIndex..., in: goal)) else { return nil }
+        if let r = Range(m.range(at: 1), in: goal) { return String(goal[r]) }
+        guard let r = Range(m.range(at: 2), in: goal) else { return nil }
+        var word = String(goal[r])
+        while let last = word.last, ".,;)".contains(last) { word.removeLast() }
+        let inner = word.dropFirst()
+        let looks = word.contains(where: \.isNumber) || word.contains(where: { !$0.isLetter && !$0.isNumber })
+            || inner.contains(where: \.isUppercase)
+        return word.count >= 6 && looks ? word : nil
+    }
+
     /// What the act phase is called in the pane, in the page's own words.
     static func actTitle(_ action: [String: Any], label: String) -> String {
         func short(_ s: String) -> String { String(s.replacingOccurrences(of: "\n", with: " ").prefix(40)) }
@@ -2200,7 +2221,7 @@ enum Ultrafast {
                     Input.type(web, text)
                 }
                 // cosmetic only: a small label with the value beside the field.
-                Trail.typed(web, x: px, y: py, text: text)
+                Trail.typed(web, x: px, y: py, text: (action["sensitive"] as? Bool) == true ? "•••" : text)
                 if submit, (try? await js(web, in: doc, "window.__jevFast.loneSearch(\(node))")) as? Bool == true {
                     _ = try? await js(web, in: doc, "window.__jevFast.arm(\(node))")
                     if !Tools.still(web, gen) { throw moved }
@@ -2368,7 +2389,18 @@ enum Ultrafast {
             self.model = chosenStrategy.runModel(model, vision: seeing)
             self.terms = chosenStrategy.reach ? Ultrafast.goalTerms(goal) : nil
             self.asks = Ultrafast.asksAnswer(goal)
+            // Fork (jev-password): a password the goal gives is known as a secret
+            // before the first request, so no model, log or answer ever carries it
+            // (AgentSecrets scrubs every one); only a password box gets it typed.
+            self.goalSecret = Ultrafast.secretFromGoal(goal)
+            if let secret = goalSecret {
+                AgentSecrets.remember(secret, tab: tab.id)
+                typedSensitive.append(secret)
+            }
         }
+
+        /// Fork (jev-password): the password the goal gives, for a password box.
+        private let goalSecret: String?
 
         /// The goal's answer, read off this page once per page read: true when
         /// it is found on the page. Its model call is the run's (time, tokens).
@@ -2811,6 +2843,19 @@ enum Ultrafast {
             }
 
             var text: String? = kind == "fill" ? decision.text : nil
+            // Fork (jev-password): a password box gets the goal's password, never
+            // a model's words (it saw only the placeholder) — and none is made up.
+            let password = kind == "fill" && (action["password"] as? Bool) == true
+            if password {
+                guard let goalSecret else {
+                    status = "blocked"
+                    note = "\(label.prefix(40)) wants a password and the goal gives none: put it in the goal (password …) or share a saved login for browser_sign_in"
+                    return nil
+                }
+                text = goalSecret
+            }
+            // What the run says it typed: the password never.
+            let saidText = password ? AgentSecrets.placeholder : text
             var textLatency = 0.0
             var writing: UUID?
             var acting: UUID?
@@ -2886,8 +2931,12 @@ enum Ultrafast {
                 if strategy.burst, kind == "fill", let target = decision.target, !Ultrafast.suggests(action) {
                     // The rest of the form, in the same breath: every other
                     // field Jev matched a quoted value to, surely.
-                    for (other, value) in Ultrafast.burstFills(decision.assignments, except: target, fills: Ultrafast.actionSpace(obs.actions).targets["TYPE_TEXT"] ?? [:]) {
+                    for (other, said) in Ultrafast.burstFills(decision.assignments, except: target, fills: Ultrafast.actionSpace(obs.actions).targets["TYPE_TEXT"] ?? [:]) {
                         if stopped() { break }
+                        // Fork (jev-password): a password box in the burst gets the goal's password, or is left alone.
+                        let secretBox = (other["password"] as? Bool) == true
+                        guard !secretBox || goalSecret != nil else { continue }
+                        let value = secretBox ? goalSecret ?? "" : said
                         let otherLabel = other["label"] as? String ?? ""
                         let started = Date()
                         do {
@@ -2895,7 +2944,7 @@ enum Ultrafast {
                             if (other["sensitive"] as? Bool) == true { typedSensitive.append(value) }
                             try await Ultrafast.act(tab, other, obs, text: value, browser: browser, glide: glide, checked: false, paste: strategy.paste)
                         } catch is Stale { break }
-                        var extra = Step(number: history.count + 2 + burstSteps.count, operation: "TYPE_TEXT", kind: "fill", label: otherLabel, text: value,
+                        var extra = Step(number: history.count + 2 + burstSteps.count, operation: "TYPE_TEXT", kind: "fill", label: otherLabel, text: secretBox ? AgentSecrets.placeholder : value,
                                          confidence: decision.confidence, probability: decision.assignments.first { $0.literal == value }?.probability ?? 0,
                                          latencyMs: 0, textLatencyMs: 0, pageChanged: true, url: obs.url)
                         extra.requests = 0
@@ -2928,7 +2977,7 @@ enum Ultrafast {
                     self.stale += 1
                     staleStreak += 1
                     staleOps.append("\(operation) \(label.prefix(30)) (covered for a moment)")
-                    trace.outcome(Drive.Outcome(operation: operation, label: label, text: text,
+                    trace.outcome(Drive.Outcome(operation: operation, label: label, text: saidText,
                                                    probability: decision.probability, confidence: decision.confidence,
                                                    pageChanged: nil, stale: true, candidates: decision.candidates))
                     if staleStreak > 6 { status = "blocked"; note = "The page kept changing under the agent: \(label.prefix(40)) was covered" }
@@ -2954,7 +3003,7 @@ enum Ultrafast {
                 shot = nil
                 if let writing { trace.close(phase: writing) }
                 if let acting { trace.close(phase: acting) }
-                trace.outcome(Drive.Outcome(operation: operation, label: label, text: text,
+                trace.outcome(Drive.Outcome(operation: operation, label: label, text: saidText,
                                                probability: decision.probability, confidence: decision.confidence,
                                                pageChanged: nil, stale: true, candidates: decision.candidates))
                 if staleStreak > 6 { status = "blocked"; note = "The page kept changing under the agent: \(stale.text)" }
@@ -2965,7 +3014,7 @@ enum Ultrafast {
                 browser.announce("Jev · \(operation) \(label.prefix(40))")
             }
             // Said in the step, so Jev reads that the search went in, not just the text.
-            var step = Step(number: history.count + 1, operation: operation, kind: kind, label: submitted ? label + ", then Return" : label, text: text,
+            var step = Step(number: history.count + 1, operation: operation, kind: kind, label: submitted ? label + ", then Return" : label, text: saidText,
                             confidence: decision.confidence, probability: decision.probability, latencyMs: decision.latencyMs,
                             textLatencyMs: textLatency, pageChanged: nil, url: obs.url)
             step.inputTokens = decision.inputTokens
@@ -3075,7 +3124,7 @@ enum Ultrafast {
             history[history.count - 1 - burstSteps.count] = step
             trace.close(phase: settling, detail: step.pageChanged == true ? "changed" : "no change")
             trace.page(url: next.url, title: next.title)
-            trace.outcome(Drive.Outcome(operation: operation, label: label, text: text,
+            trace.outcome(Drive.Outcome(operation: operation, label: label, text: saidText,
                                            probability: decision.probability, confidence: decision.confidence,
                                            pageChanged: step.pageChanged, stale: false, candidates: decision.candidates))
             // An action whose answer was still out isn't one that changed nothing.

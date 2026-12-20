@@ -261,6 +261,8 @@ extension Drive {
 /// thread's name.
 enum DriveCaller {
     @TaskLocal static var who: Drive.Who?
+    /// Fork (change-report): the driver the call's rows are drawn for, so browser_batch can draw one per step.
+    @TaskLocal static var driver: Drive.Driver?
 }
 
 // MARK: - identity from a request

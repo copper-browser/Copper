@@ -45,6 +45,8 @@ enum AgentTelemetry {
         let failureKind: FailureKind
         /// Decisions a backup endpoint or the LLM fallback answered, not the configured System One.
         let fallbacks: Int
+        /// Steps that failed: a direct episode whose last step went through is `ok` with these counted.
+        let errorCount: Int
 
         init(
             ts: String, mode: Mode, clientModel: String, serverModel: String,
@@ -52,7 +54,7 @@ enum AgentTelemetry {
             siteArea: String = "", lastOp: String = "",
             durationMs: Double, stepCount: Int, meanStepMs: Double, p95StepMs: Double,
             outcome: Outcome, parentTakeover: Bool, blocked: Bool,
-            blockedReason: BlockedReason, failureKind: FailureKind = .none, fallbacks: Int = 0
+            blockedReason: BlockedReason, failureKind: FailureKind = .none, fallbacks: Int = 0, errorCount: Int = 0
         ) {
             self.ts = ts; self.mode = mode; self.clientModel = clientModel; self.serverModel = serverModel
             self.copperVersion = copperVersion; self.deviceClass = deviceClass; self.siteHost = siteHost
@@ -60,12 +62,13 @@ enum AgentTelemetry {
             self.durationMs = durationMs; self.stepCount = stepCount; self.meanStepMs = meanStepMs; self.p95StepMs = p95StepMs
             self.outcome = outcome; self.parentTakeover = parentTakeover; self.blocked = blocked
             self.blockedReason = blockedReason; self.failureKind = failureKind; self.fallbacks = fallbacks
+            self.errorCount = errorCount
         }
 
         private enum CodingKeys: String, CodingKey {
             case ts, mode, clientModel, serverModel, copperVersion, deviceClass, siteHost
             case siteArea, lastOp, durationMs, stepCount, meanStepMs, p95StepMs
-            case outcome, parentTakeover, blocked, blockedReason, failureKind, fallbacks
+            case outcome, parentTakeover, blocked, blockedReason, failureKind, fallbacks, errorCount
         }
 
         init(from decoder: Decoder) throws {
@@ -89,6 +92,24 @@ enum AgentTelemetry {
             blockedReason = try c.decode(BlockedReason.self, forKey: .blockedReason)
             failureKind = try c.decodeIfPresent(FailureKind.self, forKey: .failureKind) ?? .none
             fallbacks = try c.decodeIfPresent(Int.self, forKey: .fallbacks) ?? 0
+            errorCount = try c.decodeIfPresent(Int.self, forKey: .errorCount) ?? 0
+        }
+
+        /// The fields a collector has always had, then `fallbacks` and
+        /// `errorCount` only when not 0: most events read exactly as before.
+        func encode(to encoder: Encoder) throws {
+            var c = encoder.container(keyedBy: CodingKeys.self)
+            try c.encode(ts, forKey: .ts); try c.encode(mode, forKey: .mode)
+            try c.encode(clientModel, forKey: .clientModel); try c.encode(serverModel, forKey: .serverModel)
+            try c.encode(copperVersion, forKey: .copperVersion); try c.encode(deviceClass, forKey: .deviceClass)
+            try c.encode(siteHost, forKey: .siteHost); try c.encode(siteArea, forKey: .siteArea); try c.encode(lastOp, forKey: .lastOp)
+            try c.encode(durationMs, forKey: .durationMs); try c.encode(stepCount, forKey: .stepCount)
+            try c.encode(meanStepMs, forKey: .meanStepMs); try c.encode(p95StepMs, forKey: .p95StepMs)
+            try c.encode(outcome, forKey: .outcome); try c.encode(parentTakeover, forKey: .parentTakeover)
+            try c.encode(blocked, forKey: .blocked); try c.encode(blockedReason, forKey: .blockedReason)
+            try c.encode(failureKind, forKey: .failureKind)
+            if fallbacks != 0 { try c.encode(fallbacks, forKey: .fallbacks) }
+            if errorCount != 0 { try c.encode(errorCount, forKey: .errorCount) }
         }
     }
 
@@ -96,6 +117,8 @@ enum AgentTelemetry {
         let runs: Int
         let medianDurationMs, p95DurationMs, medianStepMs, p95StepMs, meanSteps: Double
         let completionRate, blockedRate, parentTakeoverRate: Double
+        /// Decisions answered by a backup endpoint or the LLM fallback, over the bucket's runs.
+        var fallbacks = 0
     }
 
     struct SiteAreaBucket: Codable, Equatable, Sendable {
@@ -265,6 +288,14 @@ enum AgentTelemetry {
         return "/" + scrubbed.joined(separator: "/")
     }
 
+    /// An MCP client's name as one short token: "Claude Code" → "claude-code"; "direct" when there is none.
+    static func clientToken(_ raw: String) -> String {
+        let dashed = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            .split(whereSeparator: { $0.isWhitespace }).joined(separator: "-")
+        let clean = sanitizeShortToken(dashed, maxLength: 40)
+        return clean.isEmpty ? "direct" : clean
+    }
+
     static func sanitizeOp(_ raw: String?) -> String {
         guard let raw else { return "" }
         let allowed = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_")
@@ -323,7 +354,7 @@ enum AgentTelemetry {
         lastOp: String? = nil, durationMs: Double,
         stepDurationsMs: [Double], stepCountOverride: Int? = nil, outcome: Outcome,
         parentTakeover: Bool = false, blockedReason: BlockedReason = .none,
-        failureKind: FailureKind? = nil, fallbacks: Int = 0
+        failureKind: FailureKind? = nil, fallbacks: Int = 0, errorCount: Int = 0
     ) -> Event {
         let clean = stepDurationsMs.filter { $0.isFinite && $0 >= 0 }
         let count = max(0, min(stepCountOverride ?? clean.count, 10_000))
@@ -351,7 +382,8 @@ enum AgentTelemetry {
             outcome: outcome, parentTakeover: parentTakeover, blocked: isBlocked,
             blockedReason: resolvedBlockedReason,
             failureKind: resolvedFailureKind,
-            fallbacks: max(0, min(fallbacks, 10_000))
+            fallbacks: max(0, min(fallbacks, 10_000)),
+            errorCount: max(0, min(errorCount, 10_000))
         )
     }
 
@@ -389,6 +421,7 @@ enum AgentTelemetry {
     static func aggregateBucket(_ events: [Event]) -> Bucket {
         let n = events.count
         guard n > 0 else { return Bucket(runs: 0, medianDurationMs: 0, p95DurationMs: 0, medianStepMs: 0, p95StepMs: 0, meanSteps: 0, completionRate: 0, blockedRate: 0, parentTakeoverRate: 0) }
+        let fallbacks = events.reduce(0) { $0 + $1.fallbacks }
         let withSteps = events.filter { $0.stepCount > 0 }
         let rate: (Int) -> Double = { ((Double($0) / Double(n)) * 10_000).rounded() / 10_000 }
         return Bucket(
@@ -400,7 +433,8 @@ enum AgentTelemetry {
             meanSteps: ((Double(events.map(\.stepCount).reduce(0, +)) / Double(n)) * 100).rounded() / 100,
             completionRate: rate(events.filter { ($0.outcome == .done || $0.outcome == .ok) && !$0.blocked }.count),
             blockedRate: rate(events.filter { $0.blocked || $0.outcome == .blocked }.count),
-            parentTakeoverRate: rate(events.filter(\.parentTakeover).count)
+            parentTakeoverRate: rate(events.filter(\.parentTakeover).count),
+            fallbacks: fallbacks
         )
     }
 
@@ -466,13 +500,13 @@ enum AgentTelemetry {
             return ([title, render(headers), widths.map { String(repeating: "-", count: $0) }.joined(separator: "  ")]
                     + rows.map(render)).joined(separator: "\n")
         }
-        let modeHeaders = ["Mode", "Runs", "Med ms/step", "Med dur", "Done %", "Blocked %", "Takeover %"]
+        let modeHeaders = ["Mode", "Runs", "Med ms/step", "Med dur", "Done %", "Blocked %", "Takeover %", "Fallbacks"]
         let modeRows: [[String]] = Mode.allCases.compactMap { mode in
             guard let b = summary.byMode[mode.rawValue], b.runs > 0 else { return nil }
             let dur = b.medianDurationMs < 1000 ? String(format: "%.0f ms", b.medianDurationMs) : String(format: "%.2f s", b.medianDurationMs / 1000)
             return [mode.rawValue, "\(b.runs)", String(format: "%.0f ms", b.medianStepMs), dur,
                     String(format: "%.1f%%", b.completionRate * 100), String(format: "%.1f%%", b.blockedRate * 100),
-                    String(format: "%.1f%%", b.parentTakeoverRate * 100)]
+                    String(format: "%.1f%%", b.parentTakeoverRate * 100), "\(b.fallbacks)"]
         }
         var sections = [formatGrid(
             title: "Copper Agent Telemetry (\(summary.total) run\(summary.total == 1 ? "" : "s"))",
@@ -482,12 +516,12 @@ enum AgentTelemetry {
             let dur = b.medianDurationMs < 1000 ? String(format: "%.0f ms", b.medianDurationMs) : String(format: "%.2f s", b.medianDurationMs / 1000)
             return [key, "\(b.runs)", String(format: "%.0f ms", b.medianStepMs), dur,
                     String(format: "%.1f%%", b.completionRate * 100), String(format: "%.1f%%", b.blockedRate * 100),
-                    String(format: "%.1f%%", b.parentTakeoverRate * 100)]
+                    String(format: "%.1f%%", b.parentTakeoverRate * 100), "\(b.fallbacks)"]
         }
         if !modelRows.isEmpty {
             sections.append(formatGrid(
                 title: "By Model",
-                headers: ["Model", "Runs", "Med ms/step", "Med dur", "Done %", "Blocked %", "Takeover %"],
+                headers: ["Model", "Runs", "Med ms/step", "Med dur", "Done %", "Blocked %", "Takeover %", "Fallbacks"],
                 rows: modelRows, leftCols: [0]
             ))
         }
@@ -506,6 +540,16 @@ enum AgentTelemetry {
         return sections.joined(separator: "\n\n")
     }
 
+    /// The fields added since collectors were written (Fork: telemetry-mode).
+    static let newerFields = ["fallbacks", "errorCount"]
+
+    /// The event as a collector of the first schema reads it: without `newerFields`.
+    static func legacyBody(_ body: Data) -> Data? {
+        guard var json = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any] else { return nil }
+        for key in newerFields { json[key] = nil }
+        return try? JSONSerialization.data(withJSONObject: json, options: [.sortedKeys])
+    }
+
     static func postAsync(event: Event, endpoint: URL, bearerKey: String) {
         let key = bearerKey.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !key.isEmpty else { return }
@@ -517,7 +561,15 @@ enum AgentTelemetry {
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.setValue("copper/\(Fork.version)", forHTTPHeaderField: "User-Agent")
         req.httpBody = body
-        Task.detached(priority: .utility) { _ = try? await URLSession.shared.data(for: req) }
+        Task.detached(priority: .utility) {
+            // A collector that refuses a field it doesn't know (400/422) gets the event once more without the newer ones.
+            guard let (_, reply) = try? await URLSession.shared.data(for: req),
+                  let code = (reply as? HTTPURLResponse)?.statusCode, code == 400 || code == 422,
+                  let legacy = legacyBody(body), legacy != body else { return }
+            var again = req
+            again.httpBody = legacy
+            _ = try? await URLSession.shared.data(for: again)
+        }
     }
 
     // MARK: - live tracker
@@ -536,6 +588,10 @@ enum AgentTelemetry {
             var stepDurationsMs: [Double]
             var hadError, parentTakeover: Bool
             var lastErrorNote: String
+            /// The MCP client driving (clientInfo.name, as `claude-code`); "direct" when unknown.
+            var client = "direct"
+            var errors = 0
+            var lastFailed = false
         }
 
         private var activeDirect: DirectEpisode?
@@ -567,14 +623,16 @@ enum AgentTelemetry {
             }
         }
 
-        func recordDirectTool(name: String, tabID: UUID?, siteHost: String?, siteArea: String? = nil, durationMs: Double, succeeded: Bool, errorNote: String = "", at now: Date = Date()) {
+        func recordDirectTool(name: String, tabID: UUID?, siteHost: String?, siteArea: String? = nil, durationMs: Double, succeeded: Bool, errorNote: String = "",
+                              client: String = "", at now: Date = Date()) {
             guard isEnabledProvider() else { dropState(); return }
             guard AgentTelemetry.directTools.contains(name), let tabID else { return }
             let cleanHost = AgentTelemetry.sanitizeHost(siteHost)
             let cleanArea = AgentTelemetry.sanitizeSiteArea(siteArea ?? siteHost)
             let cleanOp = AgentTelemetry.sanitizeOp(name)
+            let cleanClient = AgentTelemetry.clientToken(client)
             if let ep = activeDirect,
-               ep.tabID != tabID || now.timeIntervalSince(ep.lastStepAt) > AgentTelemetry.idleGapSeconds || ep.stepDurationsMs.count >= AgentTelemetry.maxEpisodeSteps {
+               ep.tabID != tabID || ep.client != cleanClient || now.timeIntervalSince(ep.lastStepAt) > AgentTelemetry.idleGapSeconds || ep.stepDurationsMs.count >= AgentTelemetry.maxEpisodeSteps {
                 emitDirect(ep); activeDirect = nil
             }
             var takeover = false
@@ -590,8 +648,10 @@ enum AgentTelemetry {
                 if !cleanOp.isEmpty { current.lastOp = cleanOp }
                 if !succeeded {
                     current.hadError = true
+                    current.errors += 1
                     if !errorNote.isEmpty { current.lastErrorNote = errorNote }
                 }
+                current.lastFailed = !succeeded
                 if takeover { current.parentTakeover = true }
                 activeDirect = current
             } else {
@@ -601,6 +661,9 @@ enum AgentTelemetry {
                     stepDurationsMs: [max(0, durationMs)], hadError: !succeeded, parentTakeover: takeover,
                     lastErrorNote: succeeded ? "" : errorNote
                 )
+                activeDirect?.client = cleanClient
+                activeDirect?.errors = succeeded ? 0 : 1
+                activeDirect?.lastFailed = !succeeded
             }
             if scheduleIdleFlush {
                 idleTask?.cancel()
@@ -658,13 +721,15 @@ enum AgentTelemetry {
 
         private func emitDirect(_ ep: DirectEpisode) {
             let wallMs = max(ep.lastStepAt.timeIntervalSince(ep.startedAt) * 1000.0, ep.stepDurationsMs.reduce(0, +))
-            let outcome: Outcome = ep.hadError ? .error : .ok
+            // An agent that got past a failed step (its last one went through) did not fail: ok, with the errors counted.
+            let outcome: Outcome = ep.lastFailed ? .error : .ok
             let fk = AgentTelemetry.categorizeFailureKind(outcome: outcome, note: ep.lastErrorNote, blockedReason: .none)
             emit(AgentTelemetry.makeEvent(
-                at: ep.lastStepAt, mode: .direct, clientModel: "direct", serverModel: "direct",
+                at: ep.lastStepAt, mode: .direct, clientModel: ep.client, serverModel: "direct",
                 siteHost: ep.siteHost, siteArea: ep.siteArea, lastOp: ep.lastOp,
                 durationMs: wallMs, stepDurationsMs: ep.stepDurationsMs,
-                outcome: outcome, parentTakeover: ep.parentTakeover, blockedReason: .none, failureKind: fk
+                outcome: outcome, parentTakeover: ep.parentTakeover, blockedReason: .none, failureKind: fk,
+                errorCount: ep.errors
             ))
         }
 

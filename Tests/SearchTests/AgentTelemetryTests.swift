@@ -297,6 +297,42 @@ struct AgentTelemetryTests {
         #expect(try JSONDecoder().decode(AgentTelemetry.Event.self, from: Data(legacy.utf8)).fallbacks == 0)
     }
 
+    @Test func directEpisodesNameTheirClientRecoverAndNewFieldsNeverBreakAnOldCollector() throws {
+        let file = tempFile()
+        defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
+        let tracker = AgentTelemetry.Tracker(isEnabled: { true }, keys: { Intelligence.Keys() }, fileURL: file, sender: nil, scheduleIdleFlush: false)
+        let tab = UUID(), t0 = Date(timeIntervalSince1970: 1_760_000_000)
+        // A stale ref, then the agent goes on and gets there: ok, one error counted, named by its client.
+        tracker.recordDirectTool(name: "browser_click", tabID: tab, siteHost: "a.com", durationMs: 5, succeeded: false, errorNote: "no element for ref:e9", client: "Claude Code", at: t0)
+        tracker.recordDirectTool(name: "browser_snapshot", tabID: tab, siteHost: "a.com", durationMs: 9, succeeded: true, client: "Claude Code", at: t0.addingTimeInterval(1))
+        tracker.recordDirectTool(name: "browser_click", tabID: tab, siteHost: "a.com", durationMs: 9, succeeded: true, client: "Claude Code", at: t0.addingTimeInterval(2))
+        // Another client on the same tab is another episode; one that ends on a failure is an error.
+        tracker.recordDirectTool(name: "browser_click", tabID: tab, siteHost: "a.com", durationMs: 9, succeeded: false, errorNote: "Timed out", client: "", at: t0.addingTimeInterval(3))
+        tracker.flush(at: t0.addingTimeInterval(4))
+        let events = AgentTelemetry.loadEvents(from: file)
+        #expect(events.count == 2)
+        #expect(events[0].clientModel == "claude-code" && events[0].outcome == .ok && events[0].errorCount == 1 && events[0].failureKind == .none)
+        #expect(events[1].clientModel == "direct" && events[1].outcome == .error && events[1].errorCount == 1 && events[1].failureKind == .timeout)
+
+        // An event with nothing new encodes exactly the old fields; one with them drops them for an old collector.
+        let enc = JSONEncoder(); enc.outputFormatting = [.sortedKeys]
+        let plain = String(decoding: try enc.encode(AgentTelemetry.makeEvent(mode: .direct, clientModel: "claude-code", serverModel: "direct", siteHost: "a.com", durationMs: 1, stepDurationsMs: [1], outcome: .ok)), as: UTF8.self)
+        #expect(!plain.contains("fallbacks") && !plain.contains("errorCount"))
+        let rich = try enc.encode(events[1])
+        #expect(String(decoding: rich, as: UTF8.self).contains("\"errorCount\":1"))
+        let legacy = try #require(AgentTelemetry.legacyBody(rich))
+        let back = try JSONDecoder().decode(AgentTelemetry.Event.self, from: legacy)
+        #expect(back.errorCount == 0 && back.outcome == .error && !String(decoding: legacy, as: UTF8.self).contains("errorCount"))
+
+        // The summary says how many decisions fell back.
+        let mx = AgentTelemetry.makeEvent(mode: .mx, clientModel: "mx-latest", serverModel: "haiku", siteHost: "a.com", durationMs: 900,
+                                          stepDurationsMs: [300, 600], outcome: .error, fallbacks: 3)
+        let summary = AgentTelemetry.summarize([mx, mx])
+        #expect(summary.byMode["mx"]?.fallbacks == 6)
+        let table = AgentTelemetry.formatTable(summary)
+        #expect(table.contains("Fallbacks") && table.contains(" 6"))
+    }
+
     @Test func blockedReasonsAreCategorizedAndDirectEpisodesGroupedWithTakeovers() {
         // Blocked reason categorization.
         #expect(AgentTelemetry.categorizeBlockedReason(note: "Cloudflare Turnstile captcha challenge", blocked: true) == .captcha)
