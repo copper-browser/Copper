@@ -45,6 +45,9 @@ enum AgentDialogs {
     private static var armed: [UUID: Plan] = [:]
     /// The question each tab's page is stopped in, waiting for an answer.
     private static var open: [UUID: Open] = [:]
+
+    /// A question is open on this tab, waiting for browser_handle_dialog (Changes.reporting stops at it).
+    static func isOpen(_ tab: UUID) -> Bool { open[tab] != nil }
     /// What pages asked and what they were told, until a tool answer for
     /// the tab carries it.
     private static var asked: [UUID: [String]] = [:]

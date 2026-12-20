@@ -33,12 +33,18 @@ import Testing
     // (~0.9k, its schema shared word for word with Copper for Linux and Windows).
     // 25.5k since browser_read (~0.5k), which saves a planner ~1.7 turns a page;
     // 26.1k since its search (~0.3k), one search round in one call.
+    // 26.8k since browser_batch and the alwaysLoad marks (~1k, descriptions trimmed
+    // ~0.5k to pay for part): Claude Code then loads only the core tools (≤ 8.2k,
+    // below) and needs no ToolSearch turn; the rest stay names until asked for.
+    // 26.9k since jev_run/jev_step's `password` (~0.1k): a password never in the goal.
     let extra = [CloudHistoryTool.schema] + VoiceTools.catalogue
     let bare = Tools.listed(Tools.offered(jev: true, canvas: false) + extra)
     let all = Tools.listed(Tools.offered(jev: true, canvas: true) + extra)
     let bareBytes = try JSONSerialization.data(withJSONObject: bare).count
     let bytes = try JSONSerialization.data(withJSONObject: all).count
-    #expect(bareBytes < 26_100, "tools/list with no canvas is \(bareBytes) bytes")
+    #expect(bareBytes < 26_900, "tools/list with no canvas is \(bareBytes) bytes")
+    let core = try JSONSerialization.data(withJSONObject: bare.filter { Tools.core.contains($0["name"] as? String ?? "") }).count
+    #expect(core <= 8_200, "the always-loaded core is \(core) bytes")
     #expect(bytes <= 32_000, "tools/list is \(bytes) bytes")
     #expect(!all.contains { ($0["inputSchema"] as? [String: Any])?["required"].map { ($0 as? [Any])?.isEmpty == true } == true })
     for name in ["browser_mouse_click_xy", "browser_handoff", "browser_permissions", "canvas_apply"] {

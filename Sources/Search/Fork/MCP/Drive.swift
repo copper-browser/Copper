@@ -369,7 +369,8 @@ final class Drive: ObservableObject {
     /// and get nothing here; a live Jev run is never interrupted by a stray
     /// call either — it is the story being told.
     func began(call tool: String, args: [String: Any], by driver: Driver, who: Who? = nil, tab: Tab?) -> Ticket? {
-        if tool == "jev_run" || tool == "jev_step" { return nil }
+        // A batch draws one row per call in it (Tools.batch), not one for itself.
+        if tool == "jev_run" || tool == "jev_step" || tool == "browser_batch" { return nil }
         let who = who ?? .plain(driver)
         let beside = live && run?.driver == .jev
         touch(who, driver: driver, tab: tab?.id, doing: Drive.words(for: tool, args).0, busy: true)

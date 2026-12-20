@@ -1173,6 +1173,8 @@ final class Bitwarden: ObservableObject {
     /// the ones held; any state but unlocked drops them).
     func adoptExtension(state fresh: State, items: [Item]?, folders: [Folder]?) {
         stopTimer()
+        // Set outright: a `bw status` already on its way is stale now (refreshStatus' `seen`).
+        changes += 1
         if case .unlocked = fresh {
             if let items { cachedItems = items; cachedFolders = folders ?? []; cacheVersion += 1 }
         } else if !cachedItems.isEmpty || !secrets.isEmpty || !cachedCards.isEmpty || !cachedIdentities.isEmpty {

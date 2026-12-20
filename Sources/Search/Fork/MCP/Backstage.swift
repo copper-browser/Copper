@@ -114,7 +114,7 @@ enum AgentTabs {
         switch reading(raw, row: browser.tabs.count, ids: tabs.map { $0.id.uuidString.lowercased() }) {
         case .index(let i): return try at(i, in: browser)
         case .id(let k): return tabs[k]
-        case .nothing: throw Tools.Failure(text: "no tab \(raw) — \(Tools.tabList(browser))")
+        case .nothing: throw Tools.Failure(text: "no tab \(raw) — \(Tools.tabList(browser))", code: "no_tab")
         case .several: throw Tools.Failure(text: "\(raw) names more than one tab; give more of its id")
         }
     }

@@ -87,6 +87,16 @@ final class MCP: ObservableObject {
     }
 
     /// What the line at the bottom says for a tool call.
+    /// "Agent · tool" over the page, as `announce` says, when the call lands on the tab the user sees.
+    func say(_ name: String, _ announce: Announce, landing: Tab?, behind: Bool, in browser: Browser) {
+        guard AgentTabs.onScreen(landing), !behind else { return }
+        switch announce {
+        case .agent: if config.announces { browser.announce("Agent · \(name)") }
+        case .prefix(let who): browser.announce("\(who) · \(name)")
+        case .quiet: break
+        }
+    }
+
     enum Announce {
         /// "Agent · tool", when Settings says so.
         case agent
@@ -519,13 +529,8 @@ final class MCP: ObservableObject {
             // is not announced over the one you are.
             let landing = AgentTabs.peek(arguments, in: browser, caller: caller.key)
             let behind = AgentTabs.opensBehind(name, arguments)
-            if AgentTabs.onScreen(landing), !behind {
-                switch announce {
-                case .agent: if config.announces { browser.announce("Agent · \(name)") }
-                case .prefix(let who): browser.announce("\(who) · \(name)")
-                case .quiet: break
-                }
-            }
+            // A batch announces each of its calls (Tools.batch), not itself.
+            if name != "browser_batch" { say(name, announce, landing: landing, behind: behind, in: browser) }
             // The user pressed Stop on this driver: the call is refused with
             // words the agent can act on, and nothing touches the page.
             if let refusal = Drive.shared.refusal(for: caller.key) {
@@ -544,14 +549,23 @@ final class MCP: ObservableObject {
             }
             do {
                 let content = try await DriveCaller.$who.withValue(caller) {
-                    try await Tools.$summary.withValue(summary) {
-                        try await Tools.call(name, arguments, in: browser)
+                    try await DriveCaller.$driver.withValue(who) {
+                        try await DriveCaller.$announce.withValue(announce) {
+                            try await Tools.$summary.withValue(summary) {
+                                try await Tools.call(name, arguments, in: browser)
+                            }
+                        }
                     }
                 }
                 if let ticket { Drive.shared.ended(ticket, error: nil, summary: summary.line, tab: AgentTabs.peek(arguments, in: browser, caller: caller.key)) }
                 return reply(result(content.map(\.json), isError: false))
+            } catch let stopped as Tools.BatchFailure {
+                // What the batch's calls that ran answered (pictures too), then where it stopped.
+                if let ticket { Drive.shared.ended(ticket, error: stopped.text, tab: AgentTabs.peek(arguments, in: browser, caller: caller.key)) }
+                return reply(result((stopped.content + [.text(stopped.text)]).map(\.json), isError: true))
             } catch {
-                let text = (error as? Tools.Failure)?.text ?? error.localizedDescription
+                // Fork (change-report): a common failure says its code and a one-line remedy.
+                let text = Tools.Remedies.tagged(error)
                 if let ticket { Drive.shared.ended(ticket, error: text, tab: AgentTabs.peek(arguments, in: browser, caller: caller.key)) }
                 return reply(result([["type": "text", "text": text]], isError: true))
             }

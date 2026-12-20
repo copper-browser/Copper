@@ -261,6 +261,94 @@ struct AgentTelemetryTests {
         #expect(decoded.failureKind == .none)
     }
 
+    @Test func llmFallbackRunsKeepTheirRouteCountFallbacksAndNoJevKeyLeavesForAnotherHost() throws {
+        // The bench (2026-12-20): Jev on the MX endpoint, every decision answered by the
+        // haiku fallback, was logged "jev-turbo". The endpoint names the route; a
+        // fallback is counted instead.
+        #expect(AgentTelemetry.classifyMode(endpoint: "https://llm.dev.exowatt.com/memex/v1/systemone", clientModel: "mx-latest", serverModel: "haiku") == .mx)
+        #expect(AgentTelemetry.classifyMode(endpoint: "https://api.typesafe.ai/v1/systemone", clientModel: "jev-latest", serverModel: "claude-haiku-4-5") == .jevTurbo)
+        #expect(AgentTelemetry.categorizeFailureKind(outcome: .error, note: "The model answered an operation not on offer (); nothing executed.", blockedReason: .none) == .badOp)
+
+        let file = tempFile()
+        defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
+        var keys = Intelligence.Keys()
+        keys.jevKey = "ts-vendor-key"
+        keys.jevEndpoint = "https://api.typesafe.ai/v1/systemone"
+        keys.telemetryEndpoint = "https://collector.example.com/v1/telemetry"
+        // A collector on another host never gets the System One key.
+        #expect(AgentTelemetry.resolvedBearerKey(keys: keys) == "")
+        keys.jevEndpoint = "https://collector.example.com/memex/v1/systemone"
+        #expect(AgentTelemetry.resolvedBearerKey(keys: keys) == "ts-vendor-key")
+        // Exowatt's MX, on VPN and off it, is one service; http, another port or user info is not.
+        keys.jevEndpoint = "https://llm.dev.exowatt.com/memex/v1/systemone"
+        keys.telemetryEndpoint = "https://memex.dev.exowatt.com/v1/telemetry"
+        #expect(AgentTelemetry.resolvedBearerKey(keys: keys) == "ts-vendor-key")
+        keys.telemetryEndpoint = "https://memex.dev.exowatt.com.evil.example/v1/telemetry"
+        #expect(AgentTelemetry.resolvedBearerKey(keys: keys) == "")
+        keys.telemetryEndpoint = "http://llm.dev.exowatt.com/memex/v1/telemetry"
+        #expect(AgentTelemetry.resolvedBearerKey(keys: keys) == "")
+        keys.telemetryEndpoint = "https://llm.dev.exowatt.com:8443/memex/v1/telemetry"
+        #expect(AgentTelemetry.resolvedBearerKey(keys: keys) == "")
+        keys.telemetryEndpoint = "https://x@llm.dev.exowatt.com/memex/v1/telemetry"
+        #expect(AgentTelemetry.resolvedBearerKey(keys: keys) == "")
+        keys.telemetryEndpoint = "https://collector.example.com/v1/telemetry"
+        keys.telemetryKey = "collector-key"
+        #expect(AgentTelemetry.resolvedBearerKey(keys: keys) == "collector-key")
+
+        let tracker = AgentTelemetry.Tracker(isEnabled: { true }, keys: { keys }, fileURL: file, sender: nil, scheduleIdleFlush: false)
+        tracker.recordHandoff(
+            tabID: UUID(), siteHost: "news.ycombinator.com", endpoint: "https://llm.dev.exowatt.com/memex/v1/systemone",
+            clientModel: "mx-latest", serverModel: "haiku", durationMs: 900, stepDurationsMs: [300, 600], stepCount: 2,
+            status: "error", note: "The model answered an operation not on offer (); nothing executed.", fallbacks: 2
+        )
+        let event = try #require(AgentTelemetry.loadEvents(from: file).first)
+        #expect(event.mode == .mx)
+        #expect(event.serverModel == "haiku")
+        #expect(event.fallbacks == 2)
+        #expect(event.failureKind == .badOp)
+        let legacy = #"{"blocked":false,"blockedReason":"none","clientModel":"mx-latest","copperVersion":"1","deviceClass":"macOS","durationMs":1,"meanStepMs":1,"mode":"mx","outcome":"done","p95StepMs":1,"parentTakeover":false,"serverModel":"mx-v6","siteHost":"a.com","stepCount":1,"ts":"2026-12-07T20:00:00Z"}"#
+        #expect(try JSONDecoder().decode(AgentTelemetry.Event.self, from: Data(legacy.utf8)).fallbacks == 0)
+    }
+
+    @Test func directEpisodesNameTheirClientRecoverAndNewFieldsNeverBreakAnOldCollector() throws {
+        let file = tempFile()
+        defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
+        let tracker = AgentTelemetry.Tracker(isEnabled: { true }, keys: { Intelligence.Keys() }, fileURL: file, sender: nil, scheduleIdleFlush: false)
+        let tab = UUID(), t0 = Date(timeIntervalSince1970: 1_760_000_000)
+        // A stale ref, then the agent goes on and gets there: ok, one error counted, named by its client.
+        tracker.recordDirectTool(name: "browser_click", tabID: tab, siteHost: "a.com", durationMs: 5, succeeded: false, errorNote: "no element for ref:e9", client: "Claude Code", at: t0)
+        tracker.recordDirectTool(name: "browser_snapshot", tabID: tab, siteHost: "a.com", durationMs: 9, succeeded: true, client: "Claude Code", at: t0.addingTimeInterval(1))
+        tracker.recordDirectTool(name: "browser_click", tabID: tab, siteHost: "a.com", durationMs: 9, succeeded: true, client: "Claude Code", at: t0.addingTimeInterval(2))
+        // Another client on the same tab is another episode; one that ends on a failure is an error.
+        tracker.recordDirectTool(name: "browser_click", tabID: tab, siteHost: "a.com", durationMs: 9, succeeded: false, errorNote: "Timed out", client: "", at: t0.addingTimeInterval(3))
+        tracker.flush(at: t0.addingTimeInterval(4))
+        let events = AgentTelemetry.loadEvents(from: file)
+        #expect(events.count == 2)
+        #expect(events[0].clientModel == "claude-code" && events[0].outcome == .ok && events[0].errorCount == 1 && events[0].failureKind == .none)
+        #expect(events[1].clientModel == "direct" && events[1].outcome == .error && events[1].errorCount == 1 && events[1].failureKind == .timeout)
+
+        // An event with nothing new encodes exactly the old fields; one with them drops them for an old collector.
+        let enc = JSONEncoder(); enc.outputFormatting = [.sortedKeys]
+        let plain = String(decoding: try enc.encode(AgentTelemetry.makeEvent(mode: .direct, clientModel: "claude-code", serverModel: "direct", siteHost: "a.com", durationMs: 1, stepDurationsMs: [1], outcome: .ok)), as: UTF8.self)
+        #expect(!plain.contains("fallbacks") && !plain.contains("errorCount"))
+        // Every field round-trips: encode(to:) can't drift from CodingKeys.
+        let full = AgentTelemetry.makeEvent(mode: .mx, clientModel: "mx-latest", serverModel: "haiku", siteHost: "a.com", siteArea: "/login",
+                                            lastOp: "CLICK", durationMs: 10, stepDurationsMs: [5, 5], outcome: .error,
+                                            failureKind: .badOp, fallbacks: 2, errorCount: 1)
+        let rich = try enc.encode(full)
+        let keys = Set(((try JSONSerialization.jsonObject(with: rich)) as? [String: Any] ?? [:]).keys)
+        #expect(keys == Set(AgentTelemetry.Event.CodingKeys.allCases.map(\.rawValue)))
+        #expect(try JSONDecoder().decode(AgentTelemetry.Event.self, from: rich) == full)
+
+        // The summary says how many decisions fell back.
+        let mx = AgentTelemetry.makeEvent(mode: .mx, clientModel: "mx-latest", serverModel: "haiku", siteHost: "a.com", durationMs: 900,
+                                          stepDurationsMs: [300, 600], outcome: .error, fallbacks: 3)
+        let summary = AgentTelemetry.summarize([mx, mx])
+        #expect(summary.byMode["mx"]?.fallbacks == 6)
+        let table = AgentTelemetry.formatTable(summary)
+        #expect(table.contains("Fallbacks") && table.contains(" 6"))
+    }
+
     @Test func blockedReasonsAreCategorizedAndDirectEpisodesGroupedWithTakeovers() {
         // Blocked reason categorization.
         #expect(AgentTelemetry.categorizeBlockedReason(note: "Cloudflare Turnstile captcha challenge", blocked: true) == .captcha)

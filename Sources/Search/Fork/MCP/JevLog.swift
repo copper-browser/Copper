@@ -100,7 +100,9 @@ enum JevLog {
                      run: String?, step: Int?, strategy: String?, world: String?, hidden: [String]) -> [String: Any] {
         let state: Any = body["state"] ?? NSNull()
         let url = ((state as? [String: Any])?["page"] as? [String: Any])?["url"] as? String
-        let host: Any = url.flatMap { URL(string: $0)?.host } ?? NSNull()
+        // host(), not .host: an SDK where URL also has host(percentEncoded:) resolved
+        // `.host` to that function, and JSONSerialization raised an NSException on it.
+        let host: Any = url.flatMap { URL(string: $0)?.host() } ?? NSNull()
         let request: [String: Any] = ["state": state, "questions": body["questions"] ?? [String: Any]()]
         let response: [String: Any] = ["answers": payload["answers"] ?? [String: Any](),
                                        "usage": payload["usage"] ?? NSNull(), "model": payload["model"] ?? NSNull()]
@@ -184,7 +186,9 @@ enum JevLog {
         let work = {
             do {
                 var data = Data()
-                for line in lines {
+                // A line JSON can't hold is left out: JSONSerialization raises an
+                // Objective-C exception for it, which no catch here would stop.
+                for line in lines where JSONSerialization.isValidJSONObject(line) {
                     data.append(try JSONSerialization.data(withJSONObject: line, options: [.sortedKeys, .withoutEscapingSlashes]))
                     data.append(0x0A)
                 }

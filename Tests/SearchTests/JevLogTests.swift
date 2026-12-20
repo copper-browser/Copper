@@ -100,7 +100,7 @@ struct JevLogTests {
         tick.add(JevLog.line(body: ["model": "jev-latest", "state": ["page": ["url": "https://en.wikipedia.org/wiki/Cat"]], "questions": [String: Any]()],
                              assets: [], payload: ["answers": [String: Any]()], latencyMs: 50, date: Date(), run: "r-9", step: 1, strategy: "turbo", world: "test", hidden: []))
         tick.chosen = ["operation": "CLICK", "target": "7"]
-        let calls = tick.take().map { var c = $0; c["chosen"] = tick.chosen; c["executed"] = true; return c }
+        let calls = JevLog.flush(tick, executed: true) // as a run does it: an unset field is NSNull, never a Swift Optional
         JevLog.write(calls, to: folder, sync: true)
         JevLog.write([JevLog.runLine(run: "r-9", goal: "Reach Dog", status: "done", steps: 4, wallMs: 9000, answer: nil)], to: folder, sync: true)
         #expect(tick.take().isEmpty)

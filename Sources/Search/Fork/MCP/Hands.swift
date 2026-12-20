@@ -261,6 +261,10 @@ extension Drive {
 /// thread's name.
 enum DriveCaller {
     @TaskLocal static var who: Drive.Who?
+    /// Fork (change-report): the driver the call's rows are drawn for, so browser_batch can draw one per step.
+    @TaskLocal static var driver: Drive.Driver?
+    /// How the call's tool is announced over the page (MCP.say), for browser_batch's calls.
+    @TaskLocal static var announce: MCP.Announce?
 }
 
 // MARK: - identity from a request

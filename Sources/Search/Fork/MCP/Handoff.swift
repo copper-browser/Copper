@@ -96,7 +96,7 @@ final class Handoff: ObservableObject {
 
     static func call(_ args: [String: Any], in browser: Browser) async throws -> [Tools.Content] {
         // Not Tools.current: the tab is not staged or touched, only named in the bar.
-        guard let tab = AgentTabs.target(in: browser) else { throw Tools.Failure(text: AgentTabs.missing()) }
+        guard let tab = AgentTabs.target(in: browser) else { throw Tools.Failure(text: AgentTabs.missing(), code: "no_tab") }
         let said = [args["message"], args["reason"]].lazy.compactMap { ($0 as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) }.first { !$0.isEmpty }
         let seconds = (args["timeout"] as? NSNumber)?.doubleValue ?? 15
         guard seconds.isFinite, seconds > 0 else { throw Tools.Failure(text: "timeout must be a number of seconds, more than 0 (at most 600)") }

@@ -268,6 +268,11 @@ enum CLI {
                     guard let value = next(&args, &i), !value.isEmpty else { return bad("run --model needs a Jev model name (jev-latest, jev-preview, \(Tools.Ultrafast.Strategy.turboModel))") }
                     arguments["model"] = value
                 case "--json-run": arguments["json"] = true
+                case "--password":
+                    // Fork (jev-password): from stdin only, so it never sits in `ps` or shell history.
+                    guard next(&args, &i) == "-" else { return bad("run --password takes - and reads the password from stdin") }
+                    guard let line = readLine(strippingNewline: true), !line.isEmpty else { return bad("run --password -: nothing on stdin") }
+                    arguments["password"] = line
                 case "--strategy":
                     guard let value = next(&args, &i), Tools.Ultrafast.Strategy.parse(value) != nil else { return bad("run --strategy takes classic, fast, literal, burst, lean, paste, watch, near, reach, calm, deep, turbo, llm or llm=<model>, comma-separated") }
                     arguments["strategy"] = value
@@ -1955,9 +1960,10 @@ enum CLI {
                                                 form, save it, read it back, then fill it; prints where it
                                                 is kept (store, item), never the password
       observe [--no-text] [-n N]                fast Jev observation
-      run "GOAL…" [--url URL] [--new-tab [--focus]] [--max N] [--no-elements]
+      run "GOAL…" [--url URL] [--new-tab [--focus]] [--max N] [--no-elements] [--password -]
                  [--vision off|screenshot|marks|box|pixels] [--model \(Tools.Ultrafast.Strategy.turboModel)]
                  [--strategy fast,literal,burst,lean,paste,watch|turbo|llm=haiku] [--json-run]
+                 --password - reads one line from stdin: typed only into a password box on --url's site
       step "GOAL…"                              supervise one Jev decision
       extract "INSTRUCTION…" [--full] [--schema JSON]
       snapshot [--interactive] [-n N] [--selector CSS]
