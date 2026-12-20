@@ -25,7 +25,10 @@ enum AgentTelemetry {
     enum FailureKind: String, Codable, CaseIterable, Sendable {
         case none, scrollLoop = "scroll_loop", repeatNoop = "repeat_noop", stepCap = "step_cap"
         case targetCovered = "target_covered", captcha, sms2FA = "sms_2fa", passkey
-        case safetyWall = "safety_wall", unsure, timeout, httpError = "http_error", other
+        case safetyWall = "safety_wall", unsure, timeout, httpError = "http_error"
+        /// The decider answered nothing on offer (an empty or cut-short reply).
+        case badOp = "bad_op"
+        case other
     }
 
     struct Event: Codable, Equatable, Sendable {
@@ -40,6 +43,8 @@ enum AgentTelemetry {
         let parentTakeover, blocked: Bool
         let blockedReason: BlockedReason
         let failureKind: FailureKind
+        /// Decisions a backup endpoint or the LLM fallback answered, not the configured System One.
+        let fallbacks: Int
 
         init(
             ts: String, mode: Mode, clientModel: String, serverModel: String,
@@ -47,20 +52,20 @@ enum AgentTelemetry {
             siteArea: String = "", lastOp: String = "",
             durationMs: Double, stepCount: Int, meanStepMs: Double, p95StepMs: Double,
             outcome: Outcome, parentTakeover: Bool, blocked: Bool,
-            blockedReason: BlockedReason, failureKind: FailureKind = .none
+            blockedReason: BlockedReason, failureKind: FailureKind = .none, fallbacks: Int = 0
         ) {
             self.ts = ts; self.mode = mode; self.clientModel = clientModel; self.serverModel = serverModel
             self.copperVersion = copperVersion; self.deviceClass = deviceClass; self.siteHost = siteHost
             self.siteArea = siteArea; self.lastOp = lastOp
             self.durationMs = durationMs; self.stepCount = stepCount; self.meanStepMs = meanStepMs; self.p95StepMs = p95StepMs
             self.outcome = outcome; self.parentTakeover = parentTakeover; self.blocked = blocked
-            self.blockedReason = blockedReason; self.failureKind = failureKind
+            self.blockedReason = blockedReason; self.failureKind = failureKind; self.fallbacks = fallbacks
         }
 
         private enum CodingKeys: String, CodingKey {
             case ts, mode, clientModel, serverModel, copperVersion, deviceClass, siteHost
             case siteArea, lastOp, durationMs, stepCount, meanStepMs, p95StepMs
-            case outcome, parentTakeover, blocked, blockedReason, failureKind
+            case outcome, parentTakeover, blocked, blockedReason, failureKind, fallbacks
         }
 
         init(from decoder: Decoder) throws {
@@ -83,6 +88,7 @@ enum AgentTelemetry {
             blocked = try c.decode(Bool.self, forKey: .blocked)
             blockedReason = try c.decode(BlockedReason.self, forKey: .blockedReason)
             failureKind = try c.decodeIfPresent(FailureKind.self, forKey: .failureKind) ?? .none
+            fallbacks = try c.decodeIfPresent(Int.self, forKey: .fallbacks) ?? 0
         }
     }
 
@@ -124,10 +130,10 @@ enum AgentTelemetry {
 
     static func classifyMode(endpoint: String, clientModel: String, serverModel: String) -> Mode {
         let srv = serverModel.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        if !srv.isEmpty {
-            if srv == "mx" || srv.hasPrefix("mx-") || srv == "memex" || srv.hasPrefix("memex-") { return .mx }
-            return .jevTurbo
-        }
+        if srv == "mx" || srv.hasPrefix("mx-") || srv == "memex" || srv.hasPrefix("memex-") { return .mx }
+        // A System One model that answered (a backup endpoint's) names the mode. Any other
+        // (the LLM fallback: haiku) says nothing about the route: the endpoint does (Fork: telemetry-mode).
+        if srv.hasPrefix("jev") || srv.hasPrefix("typesafe") { return .jevTurbo }
         let cli = clientModel.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         if cli == "mx" || cli.hasPrefix("mx-") || cli == "memex" || cli.hasPrefix("memex-") { return .mx }
         let ep = endpoint.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -150,10 +156,16 @@ enum AgentTelemetry {
         return validWebURL(explicit)
     }
 
+    /// The collector's bearer: its own key, else the Jev key only when the
+    /// collector is on the Jev endpoint's own host — never a System One key
+    /// (TypeSafe's) sent to another host. Empty: nothing is posted.
     static func resolvedBearerKey(keys: Intelligence.Keys) -> String {
         if let explicit = keys.telemetryKey?.trimmingCharacters(in: .whitespacesAndNewlines), !explicit.isEmpty {
             return explicit
         }
+        guard let collector = resolvedEndpoint(keys: keys)?.host?.lowercased(),
+              let jev = URL(string: keys.jevEndpoint.trimmingCharacters(in: .whitespacesAndNewlines))?.host?.lowercased(),
+              collector == jev else { return "" }
         return keys.jevKey.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
@@ -269,6 +281,7 @@ enum AgentTelemetry {
         if blockedReason == .sms2FA || any(["sms", "2fa", "mfa", "otp", "two-factor", "authenticator", "verification code"]) { return .sms2FA }
         if blockedReason == .passkey || any(["passkey", "webauthn", "touch id", "face id", "security key", "fido", "biometric"]) { return .passkey }
         if blockedReason == .safetyWall || any(["safety", "wire", "transfer", "phishing", "cross-origin", "prohibited", "untrusted", "payment", "policy"]) { return .safetyWall }
+        if any(["not on offer"]) { return .badOp }
         if any(["covered", "drawn over", "obscured"]) { return .targetCovered }
         if any(["scroll", "barren"]) { return .scrollLoop }
         if any(["three actions", "changed nothing", "no progress", "no change", "clicked", "not clicked again", "not sent again", "repeat", "stale", "kept changing", "stuck"]) { return .repeatNoop }
@@ -310,7 +323,7 @@ enum AgentTelemetry {
         lastOp: String? = nil, durationMs: Double,
         stepDurationsMs: [Double], stepCountOverride: Int? = nil, outcome: Outcome,
         parentTakeover: Bool = false, blockedReason: BlockedReason = .none,
-        failureKind: FailureKind? = nil
+        failureKind: FailureKind? = nil, fallbacks: Int = 0
     ) -> Event {
         let clean = stepDurationsMs.filter { $0.isFinite && $0 >= 0 }
         let count = max(0, min(stepCountOverride ?? clean.count, 10_000))
@@ -337,7 +350,8 @@ enum AgentTelemetry {
             durationMs: round2(durationMs), stepCount: count, meanStepMs: meanMs, p95StepMs: p95Ms,
             outcome: outcome, parentTakeover: parentTakeover, blocked: isBlocked,
             blockedReason: resolvedBlockedReason,
-            failureKind: resolvedFailureKind
+            failureKind: resolvedFailureKind,
+            fallbacks: max(0, min(fallbacks, 10_000))
         )
     }
 
@@ -601,7 +615,8 @@ enum AgentTelemetry {
         func recordHandoff(
             tabID: UUID, siteHost: String?, siteArea: String? = nil, lastOp: String? = nil,
             endpoint: String, clientModel: String, serverModel: String,
-            durationMs: Double, stepDurationsMs: [Double], stepCount: Int, status: String, note: String, at now: Date = Date()
+            durationMs: Double, stepDurationsMs: [Double], stepCount: Int, status: String, note: String,
+            fallbacks: Int = 0, at now: Date = Date()
         ) {
             guard isEnabledProvider() else { dropState(); return }
             if let ep = activeDirect, ep.tabID == tabID { emitDirect(ep); activeDirect = nil }
@@ -621,7 +636,7 @@ enum AgentTelemetry {
                 siteHost: siteHost, siteArea: siteArea, lastOp: lastOp,
                 durationMs: durationMs, stepDurationsMs: stepDurationsMs,
                 stepCountOverride: stepCount, outcome: outcome, parentTakeover: false,
-                blockedReason: blockedReason, failureKind: failureKind
+                blockedReason: blockedReason, failureKind: failureKind, fallbacks: fallbacks
             )
             emit(event)
             if outcome == .blocked || outcome == .done || outcome == .budget {

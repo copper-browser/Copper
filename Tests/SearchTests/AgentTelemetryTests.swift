@@ -261,6 +261,42 @@ struct AgentTelemetryTests {
         #expect(decoded.failureKind == .none)
     }
 
+    @Test func llmFallbackRunsKeepTheirRouteCountFallbacksAndNoJevKeyLeavesForAnotherHost() throws {
+        // The bench (2026-12-20): Jev on the MX endpoint, every decision answered by the
+        // haiku fallback, was logged "jev-turbo". The endpoint names the route; a
+        // fallback is counted instead.
+        #expect(AgentTelemetry.classifyMode(endpoint: "https://llm.dev.exowatt.com/memex/v1/systemone", clientModel: "mx-latest", serverModel: "haiku") == .mx)
+        #expect(AgentTelemetry.classifyMode(endpoint: "https://api.typesafe.ai/v1/systemone", clientModel: "jev-latest", serverModel: "claude-haiku-4-5") == .jevTurbo)
+        #expect(AgentTelemetry.categorizeFailureKind(outcome: .error, note: "The model answered an operation not on offer (); nothing executed.", blockedReason: .none) == .badOp)
+
+        let file = tempFile()
+        defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
+        var keys = Intelligence.Keys()
+        keys.jevKey = "ts-vendor-key"
+        keys.jevEndpoint = "https://api.typesafe.ai/v1/systemone"
+        keys.telemetryEndpoint = "https://collector.example.com/v1/telemetry"
+        // A collector on another host never gets the System One key.
+        #expect(AgentTelemetry.resolvedBearerKey(keys: keys) == "")
+        keys.jevEndpoint = "https://collector.example.com/memex/v1/systemone"
+        #expect(AgentTelemetry.resolvedBearerKey(keys: keys) == "ts-vendor-key")
+        keys.telemetryKey = "collector-key"
+        #expect(AgentTelemetry.resolvedBearerKey(keys: keys) == "collector-key")
+
+        let tracker = AgentTelemetry.Tracker(isEnabled: { true }, keys: { keys }, fileURL: file, sender: nil, scheduleIdleFlush: false)
+        tracker.recordHandoff(
+            tabID: UUID(), siteHost: "news.ycombinator.com", endpoint: "https://llm.dev.exowatt.com/memex/v1/systemone",
+            clientModel: "mx-latest", serverModel: "haiku", durationMs: 900, stepDurationsMs: [300, 600], stepCount: 2,
+            status: "error", note: "The model answered an operation not on offer (); nothing executed.", fallbacks: 2
+        )
+        let event = try #require(AgentTelemetry.loadEvents(from: file).first)
+        #expect(event.mode == .mx)
+        #expect(event.serverModel == "haiku")
+        #expect(event.fallbacks == 2)
+        #expect(event.failureKind == .badOp)
+        let legacy = #"{"blocked":false,"blockedReason":"none","clientModel":"mx-latest","copperVersion":"1","deviceClass":"macOS","durationMs":1,"meanStepMs":1,"mode":"mx","outcome":"done","p95StepMs":1,"parentTakeover":false,"serverModel":"mx-v6","siteHost":"a.com","stepCount":1,"ts":"2026-12-07T20:00:00Z"}"#
+        #expect(try JSONDecoder().decode(AgentTelemetry.Event.self, from: Data(legacy.utf8)).fallbacks == 0)
+    }
+
     @Test func blockedReasonsAreCategorizedAndDirectEpisodesGroupedWithTakeovers() {
         // Blocked reason categorization.
         #expect(AgentTelemetry.categorizeBlockedReason(note: "Cloudflare Turnstile captcha challenge", blocked: true) == .captcha)

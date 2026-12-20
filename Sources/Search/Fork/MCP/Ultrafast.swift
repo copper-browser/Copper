@@ -3124,7 +3124,8 @@ enum Ultrafast {
                 stepDurationsMs: stepDurations,
                 stepCount: history.count,
                 status: effectiveStatus,
-                note: noteOverride ?? note
+                note: noteOverride ?? note,
+                fallbacks: spent.fallbacks
             )
         }
 

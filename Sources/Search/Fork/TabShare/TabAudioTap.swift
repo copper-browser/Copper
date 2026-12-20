@@ -194,7 +194,7 @@ final class TabAudioTap: @unchecked Sendable {
     }
 
     var report: [String: Any] {
-        let (state, listeners, since) = lock.withLock { (state, sinks.count, lastIO) }
+        let (state, listeners, since): (String, Int, Double) = lock.withLock { (self.state, self.sinks.count, self.lastIO) }
         return ["state": state, "listeners": listeners, "sinceSoundMs": since > 0 ? Int((CFAbsoluteTimeGetCurrent() - since) * 1000) : NSNull(),
                 "mock": TabAudioTap.mock]
     }

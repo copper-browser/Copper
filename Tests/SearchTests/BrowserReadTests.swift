@@ -138,8 +138,8 @@ func errorsRefusalsAndToolListing() throws {
     // hg/route (80813ef) listed 25,492 bytes with no canvas (as PageToolsTests counts them).
     let extra = [CloudHistoryTool.schema] + VoiceTools.catalogue
     let bytes = try JSONSerialization.data(withJSONObject: Tools.listed(Tools.offered(jev: true, canvas: false) + extra)).count
-    // hg3/search: + 600 for browser_read's search.
-    #expect(bytes <= 25_492 + 600, "tools/list with no canvas is \(bytes) bytes")
+    // hg3/search: + 600 for browser_read's search; ardia-steals: + 700 for browser_batch and the alwaysLoad marks.
+    #expect(bytes <= 25_492 + 600 + 700, "tools/list with no canvas is \(bytes) bytes")
     print("TOOLSIZE total \(bytes)")
 }
 

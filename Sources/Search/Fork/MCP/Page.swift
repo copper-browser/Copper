@@ -152,24 +152,32 @@ enum Page {
 
     // MARK: - what the tools ask
 
+    /// The snapshot's text, and which document it is of (`doc`: a frame's own
+    /// snapshot says the page's, so a repeat is diffed only on the same page).
     @MainActor
     static func snapshot(_ web: WKWebView, selector: String?, interactive: Bool, limit: Int, frame: Int? = nil) async throws -> String {
+        try await snapshotOf(web, selector: selector, interactive: interactive, limit: limit, frame: frame).text
+    }
+
+    @MainActor
+    static func snapshotOf(_ web: WKWebView, selector: String?, interactive: Bool, limit: Int, frame: Int? = nil) async throws -> (text: String, doc: String) {
         if let frame {
             // One frame alone, in full: for a frame too big for its share of the page's snapshot.
             let result = try await js(web, "window.__copper.snapshot(\(quote(selector ?? "")), \(interactive), \(limit), 'f\(frame):')", in: Frames.frame(frame, in: web).info) as? [String: Any]
             guard let text = result?["text"] as? String else { throw Failure(text: "snapshot gave nothing") }
-            return text
+            return (text, "")
         }
         // Snapshot the main document first; only snapshot embedded frames when the
         // main snapshot actually emitted visible iframe lines (skips 1x1 trackers and
         // pages with no visible iframes).
         let result = try await js(web, "window.__copper.snapshot(\(quote(selector ?? "")), \(interactive), \(limit), '')") as? [String: Any]
         guard let text = result?["text"] as? String else { throw Failure(text: "snapshot gave nothing") }
+        let doc = result?["doc"] as? String ?? ""
         let marks = result?["frames"] as? [[String: Any]] ?? []
-        guard !marks.isEmpty else { return text }
+        guard !marks.isEmpty else { return (text, doc) }
         let wantedTop = Set(marks.compactMap { ($0["at"] as? NSNumber)?.intValue })
         let frames = await Frames.parts(web, interactive: interactive, limit: min(limit, 200), topIndices: wantedTop)
-        return Frames.stitch(text, marks, frames)
+        return (Frames.stitch(text, marks, frames), doc)
     }
 
     /// Scroll the target into view and answer its rectangle in viewport
@@ -613,6 +621,8 @@ enum Page {
     (function () {
       if (window.__copper) return true;
       var refs = new Map(), byRef = new Map(), next = 1;
+      // Fork (change-report): this document's id, so a diff never compares refs across documents.
+      var docId = Math.random().toString(36).slice(2, 10);
 
       function ref(el) {
         var r = refs.get(el);
@@ -804,7 +814,7 @@ enum Page {
         walk(root, 0);
         if (interactiveOnly) rowNames(lines, named);
         if (count >= limit) lines.push('… (truncated at ' + limit + ' nodes; pass a selector or interactive: true for less)');
-        return { text: lines.join('\n'), frames: frames };
+        return { text: lines.join('\n'), frames: frames, doc: docId };
       }
       // interactive: true leaves the rows' text out, so a table of "Approve"
       // buttons read as eight alike. Controls by one name that go to

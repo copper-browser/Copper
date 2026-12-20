@@ -551,7 +551,8 @@ final class MCP: ObservableObject {
                 if let ticket { Drive.shared.ended(ticket, error: nil, summary: summary.line, tab: AgentTabs.peek(arguments, in: browser, caller: caller.key)) }
                 return reply(result(content.map(\.json), isError: false))
             } catch {
-                let text = (error as? Tools.Failure)?.text ?? error.localizedDescription
+                // Fork (change-report): a common failure says its code and a one-line remedy.
+                let text = Tools.Remedies.tagged((error as? Tools.Failure)?.text ?? error.localizedDescription)
                 if let ticket { Drive.shared.ended(ticket, error: text, tab: AgentTabs.peek(arguments, in: browser, caller: caller.key)) }
                 return reply(result([["type": "text", "text": text]], isError: true))
             }
