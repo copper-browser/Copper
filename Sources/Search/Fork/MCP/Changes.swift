@@ -13,12 +13,12 @@ import WebKit
 
 extension Tools {
 enum Changes {
-    /// The page at one moment: its address, title, document and snapshot.
+    /// The page at one moment: its document and snapshot.
     struct Shot {
-        let url: String
-        let title: String
         let doc: String
         let text: String
+        /// The snapshot stopped at its node limit: what is past it was not checked.
+        var cut: Bool { text.contains("… (truncated at ") }
     }
 
     /// A line of a snapshot: as printed, its ref, and its words without the indent.
@@ -26,15 +26,33 @@ enum Changes {
         let text: String
         let ref: String?
         var key: String { text.trimmingCharacters(in: .whitespaces) }
-        var depth: Int { text.prefix { $0 == " " }.count }
 
         init(_ text: String) {
             self.text = text
-            if let open = text.range(of: "[ref=") {
-                ref = String(text[open.upperBound...].prefix { $0 != "]" })
-            } else {
-                ref = nil
+            ref = Line.ref(in: text)
+        }
+
+        /// The ref Copper printed: `- role "name" [ref=e3]`, right after the role
+        /// and its quoted name — never one inside the name, which the page wrote.
+        static func ref(in text: String) -> String? {
+            var rest = Substring(text).drop { $0 == " " }
+            guard rest.hasPrefix("- ") else { return nil }
+            rest = rest.dropFirst(2)
+            let role = rest.prefix { $0.isLetter || $0 == "-" }
+            guard !role.isEmpty else { return nil }
+            rest = rest.dropFirst(role.count)
+            if rest.hasPrefix(" \"") {
+                // Past the JSON string the snapshot quoted the name in (\" and \\ escaped).
+                rest = rest.dropFirst(2)
+                var escaped = false
+                while let c = rest.first {
+                    rest = rest.dropFirst()
+                    if escaped { escaped = false } else if c == "\\" { escaped = true } else if c == "\"" { break }
+                }
             }
+            guard rest.hasPrefix(" [ref=") else { return nil }
+            let ref = rest.dropFirst(6).prefix { $0 != "]" }
+            return ref.isEmpty ? nil : String(ref)
         }
     }
 
@@ -109,10 +127,12 @@ enum Changes {
     /// same one its changes, at most `cap` lines.
     static func report(_ before: Shot?, _ after: Shot, cap: Int = 40, pageBudget: Int = 6000, pageLines: Int = 150, share: Double = 0.6) -> String {
         if let before, !before.doc.isEmpty, before.doc == after.doc {
+            // The snapshot is the page's main document, to its node limit: frames and what is past it are not seen.
+            let unseen = before.cut || after.cut ? "; beyond the first 600 nodes, not checked" : ""
             let d = diff(before.text, after.text)
-            guard d.count > 0 else { return "### Changes\nNothing on the page changed." }
+            guard d.count > 0 else { return "### Changes\nNo change seen in the page's snapshot (its main document\(unseen))." }
             if Double(d.count) <= share * Double(max(d.total, 1)) {
-                let head = "### Changes (\(d.added.count) added, \(d.changed.count) changed, \(d.removed.count) removed; other refs still valid)"
+                let head = "### Changes (\(d.added.count) added, \(d.changed.count) changed, \(d.removed.count) removed; other refs still valid\(unseen))"
                 return head + "\n" + Tools.fence(render(d, cap: cap).joined(separator: "\n"))
             }
         }
@@ -123,25 +143,35 @@ enum Changes {
 
     // MARK: - the page
 
-    /// The main document's snapshot (600 nodes, no frames), or nil when the page can't answer.
+    /// The main document's snapshot (600 nodes, no frames), or nil when the page can't answer
+    /// within a second. Not counted (Page.waiting): an alert the action raised stays open
+    /// for the agent instead of being answered for it, and a page stopped in one just times out.
     @MainActor
     static func capture(_ tab: Tab) async -> Shot? {
-        let web = tab.web
-        guard let result = try? await Page.js(web, "window.__copper.snapshot('', false, 600, '')") as? [String: Any],
+        let body = "if (typeof window.__copper !== 'object') { \(Page.helper); } return window.__copper.snapshot('', false, 600, '');"
+        guard let result = try? await Page.call(tab.web, body, timeout: 1, late: "", counted: false) as? [String: Any],
               let text = result["text"] as? String else { return nil }
-        return Shot(url: web.url?.absoluteString ?? "", title: tab.title, doc: result["doc"] as? String ?? "", text: text)
+        return Shot(doc: result["doc"] as? String ?? "", text: text)
     }
 
     /// Until the page has been quiet a moment: 50 ms with no change, 120 ms
-    /// after the last one, `cap` at most (Ardia's observe.ts).
+    /// after the last one, `cap` at most (Ardia's observe.ts). Elements coming
+    /// and going and their state count; Copper's own trail layer (the pointer
+    /// and its click rings) and text ticking over (a clock) do not.
     @MainActor
     static func quiet(_ web: WKWebView, cap: TimeInterval = 1.5) async {
         let body = """
         return await new Promise(done => {
           let timer, over = false;
           const end = () => { if (over) return; over = true; clearTimeout(timer); watcher.disconnect(); done(true); };
-          const watcher = new MutationObserver(() => { clearTimeout(timer); timer = setTimeout(end, 120); });
-          watcher.observe(document, { subtree: true, childList: true, characterData: true, attributes: true,
+          const ours = n => { const e = n && (n.nodeType === 1 ? n : n.parentElement); return !!(e && (e.id === '\(Trail.layerID)' || e.closest?.('#\(Trail.layerID)'))); };
+          const watcher = new MutationObserver(records => {
+            // Text swapped for text (a clock's textContent) is a ticker, not the page answering.
+            const ticking = r => r.type === 'childList' && [...r.addedNodes, ...r.removedNodes].every(n => n.nodeType === 3);
+            if (records.every(r => ours(r.target) || ticking(r) || (r.type === 'childList' && [...r.addedNodes, ...r.removedNodes].every(ours)))) return;
+            clearTimeout(timer); timer = setTimeout(end, 120);
+          });
+          watcher.observe(document, { subtree: true, childList: true, attributes: true,
             attributeFilter: ['hidden', 'disabled', 'open', 'aria-hidden', 'aria-expanded', 'aria-selected', 'aria-checked'] });
           timer = setTimeout(end, 50);
           setTimeout(end, ms);
@@ -154,21 +184,38 @@ enum Changes {
 
     /// Run an action, then answer with what it said and what it changed.
     /// `fresh`: the action loads a page (navigate), so there is no before.
+    /// `framed`: it acts in a frame, which the page's snapshot doesn't see — no report.
+    /// A question the page asked (alert, confirm, prompt) ends it there: it stays
+    /// open for browser_handle_dialog, and the answer says so (AgentDialogs.report).
     @MainActor
-    static func reporting(_ tab: Tab, fresh: Bool = false, _ act: () async throws -> String) async throws -> [Content] {
+    static func reporting(_ tab: Tab, fresh: Bool = false, framed: Bool = false, asking: (UUID) -> Bool = AgentDialogs.isOpen,
+                          _ act: () async throws -> String) async throws -> [Content] {
+        if framed { return [.text(try await act())] }
         let before = fresh ? nil : await capture(tab)
         let said = try await act()
-        guard fresh || before != nil else { return [.text(said)] }
+        guard fresh || before != nil, !asking(tab.id) else { return [.text(said)] }
         if let web = tab.built, Tools.pending(web) { return [.text(said)] }
         await quiet(tab.web)
-        guard let after = await capture(tab) else { return [.text(said)] }
+        guard !asking(tab.id), let after = await capture(tab), !asking(tab.id) else { return [.text(said)] }
         return [.text(said + "\n\n" + report(before, after))]
     }
 
     // MARK: - repeat snapshots
 
-    /// The last full snapshot each tab was shown, for a repeat to be a diff.
-    @MainActor static var shown: [UUID: (doc: String, scope: String, text: String)] = [:]
+    /// The last full snapshot each caller was shown of each tab, for a repeat
+    /// to be a diff: another session never gets a diff against one it never saw,
+    /// and two minutes on it gets the whole snapshot again.
+    @MainActor static var shown: [String: (doc: String, scope: String, text: String, at: Date)] = [:]
+    static let shownFor: TimeInterval = 120
+
+    static func shownKey(_ tab: UUID, caller: String?) -> String { (caller ?? "-") + "|" + tab.uuidString }
+
+    /// The last snapshot this caller was shown of this tab, while it is fresh.
+    @MainActor
+    static func lastShown(_ tab: UUID, caller: String?, now: Date = Date()) -> (doc: String, scope: String, text: String)? {
+        shown = shown.filter { now.timeIntervalSince($0.value.at) < shownFor }
+        return shown[shownKey(tab, caller: caller)].map { ($0.doc, $0.scope, $0.text) }
+    }
 
     /// A repeat snapshot of the same document and scope as only its changes,
     /// when under `share` of it changed; nil when the whole snapshot should go.
@@ -200,7 +247,7 @@ enum Budget {
     /// 1: a control (or Copper's own note); 2: a heading or landmark; 3: text.
     static func tier(_ line: String) -> Int {
         let t = line.trimmingCharacters(in: .whitespaces)
-        if t.contains("[ref=") || t.hasPrefix("…") { return 1 }
+        if Tools.Changes.Line.ref(in: line) != nil || t.hasPrefix("…") { return 1 }
         let role = t.hasPrefix("- ") ? String(t.dropFirst(2).prefix { $0 != " " }) : ""
         return context.contains(role) ? 2 : 3
     }
@@ -242,29 +289,28 @@ enum Budget {
 
 // MARK: - error codes
 
-/// Common failures with a stable code and a one-line remedy, matched on
-/// their words so every tool's errors get them.
+/// Common failures with a stable code, set where they are thrown
+/// (`Failure.code`), and a one-line remedy said under the error.
 enum Remedies {
-    static let table: [(code: String, says: [String], remedy: String)] = [
-        ("stale_ref", ["no element for ref:", "is not on the page any more", "not on the page any more"], "take a fresh browser_snapshot and use a ref from it"),
-        ("covered", ["covered by ", "Something else is on top"], "close or scroll away what covers it (its button is in browser_snapshot), then retry"),
-        ("not_visible", ["not visible (", "outside the visible page", "outside the page's viewport"], "open or scroll to what reveals it, or use another ref from browser_snapshot"),
-        ("no_tab", ["no tab ", "your tab was closed", "the tab you named was closed", "no active tab", "no tab of your own"], "browser_tabs list, then pass tab (or browser_tabs select)"),
-        ("timeout", ["Timed out", "timed out", "No answer after"], "browser_snapshot to see where the page is, then retry or browser_wait_for"),
-        ("unknown_key", ["Unknown key"], "use a key name such as Enter, Tab, Escape, ArrowDown, or browser_type for text"),
-        ("unknown_tool", ["Unknown tool"], "use a tool from tools/list"),
-        ("js_error", ["JavaScript:", "did not parse"], "fix the function: one arrow function such as () => document.title"),
-        ("not_filled", ["fields not filled"], "take a fresh browser_snapshot and retry those fields with its refs"),
+    static let remedy: [String: String] = [
+        "stale_ref": "take a fresh browser_snapshot and use a ref from it",
+        "covered": "close or scroll away what covers it (its button is in browser_snapshot), then retry",
+        "not_visible": "open or scroll to what reveals it, or use another ref from browser_snapshot",
+        "no_tab": "browser_tabs list, then pass tab (or browser_tabs select)",
+        "timeout": "browser_snapshot to see where the page is, then retry or browser_wait_for",
+        "unknown_key": "use a key name such as Enter, Tab, Escape, ArrowDown, or browser_type for text",
+        "unknown_tool": "use a tool from tools/list",
+        "js_error": "fix the function: one arrow function such as () => document.title",
+        "not_filled": "take a fresh browser_snapshot and retry those fields with its refs",
     ]
 
-    static func code(for text: String) -> (code: String, remedy: String)? {
-        table.first { row in row.says.contains { text.contains($0) } }.map { ($0.code, $0.remedy) }
-    }
+    static func code(of error: Error) -> String? { (error as? Failure)?.code ?? (error as? Page.Failure)?.code }
 
-    /// The failure's words with its code and remedy, once.
-    static func tagged(_ text: String) -> String {
-        guard let hit = code(for: text), !text.contains("(\(hit.code))") else { return text }
-        return "\(text) (\(hit.code))\nremedy: \(hit.remedy)"
+    /// The failure's words, and its code and remedy when it has one — once.
+    static func tagged(_ error: Error) -> String {
+        let text = (error as? Failure)?.text ?? error.localizedDescription
+        guard let code = code(of: error), let fix = remedy[code], !text.contains("\nremedy:") else { return text }
+        return "\(text) (\(code))\nremedy: \(fix)"
     }
 }
 }

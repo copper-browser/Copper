@@ -184,7 +184,8 @@ enum AgentSecrets {
         guard !needles.isEmpty else { return error }
         let text = (error as? Tools.Failure)?.text ?? error.localizedDescription
         let clean = scrub(text, with: needles)
-        return clean == text ? error : Tools.Failure(text: clean)
+        let code = (error as? Tools.Failure)?.code ?? (error as? Tools.Page.Failure)?.code
+        return clean == text ? error : Tools.Failure(text: clean, code: code)
     }
 
     // MARK: - inside

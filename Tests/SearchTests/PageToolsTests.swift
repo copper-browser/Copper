@@ -36,12 +36,13 @@ import Testing
     // 26.8k since browser_batch and the alwaysLoad marks (~1k, descriptions trimmed
     // ~0.5k to pay for part): Claude Code then loads only the core tools (≤ 8.2k,
     // below) and needs no ToolSearch turn; the rest stay names until asked for.
+    // 26.9k since jev_run/jev_step's `password` (~0.1k): a password never in the goal.
     let extra = [CloudHistoryTool.schema] + VoiceTools.catalogue
     let bare = Tools.listed(Tools.offered(jev: true, canvas: false) + extra)
     let all = Tools.listed(Tools.offered(jev: true, canvas: true) + extra)
     let bareBytes = try JSONSerialization.data(withJSONObject: bare).count
     let bytes = try JSONSerialization.data(withJSONObject: all).count
-    #expect(bareBytes < 26_800, "tools/list with no canvas is \(bareBytes) bytes")
+    #expect(bareBytes < 26_900, "tools/list with no canvas is \(bareBytes) bytes")
     let core = try JSONSerialization.data(withJSONObject: bare.filter { Tools.core.contains($0["name"] as? String ?? "") }).count
     #expect(core <= 8_200, "the always-loaded core is \(core) bytes")
     #expect(bytes <= 32_000, "tools/list is \(bytes) bytes")

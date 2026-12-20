@@ -279,6 +279,19 @@ struct AgentTelemetryTests {
         #expect(AgentTelemetry.resolvedBearerKey(keys: keys) == "")
         keys.jevEndpoint = "https://collector.example.com/memex/v1/systemone"
         #expect(AgentTelemetry.resolvedBearerKey(keys: keys) == "ts-vendor-key")
+        // Exowatt's MX, on VPN and off it, is one service; http, another port or user info is not.
+        keys.jevEndpoint = "https://llm.dev.exowatt.com/memex/v1/systemone"
+        keys.telemetryEndpoint = "https://memex.dev.exowatt.com/v1/telemetry"
+        #expect(AgentTelemetry.resolvedBearerKey(keys: keys) == "ts-vendor-key")
+        keys.telemetryEndpoint = "https://memex.dev.exowatt.com.evil.example/v1/telemetry"
+        #expect(AgentTelemetry.resolvedBearerKey(keys: keys) == "")
+        keys.telemetryEndpoint = "http://llm.dev.exowatt.com/memex/v1/telemetry"
+        #expect(AgentTelemetry.resolvedBearerKey(keys: keys) == "")
+        keys.telemetryEndpoint = "https://llm.dev.exowatt.com:8443/memex/v1/telemetry"
+        #expect(AgentTelemetry.resolvedBearerKey(keys: keys) == "")
+        keys.telemetryEndpoint = "https://x@llm.dev.exowatt.com/memex/v1/telemetry"
+        #expect(AgentTelemetry.resolvedBearerKey(keys: keys) == "")
+        keys.telemetryEndpoint = "https://collector.example.com/v1/telemetry"
         keys.telemetryKey = "collector-key"
         #expect(AgentTelemetry.resolvedBearerKey(keys: keys) == "collector-key")
 
@@ -318,11 +331,14 @@ struct AgentTelemetryTests {
         let enc = JSONEncoder(); enc.outputFormatting = [.sortedKeys]
         let plain = String(decoding: try enc.encode(AgentTelemetry.makeEvent(mode: .direct, clientModel: "claude-code", serverModel: "direct", siteHost: "a.com", durationMs: 1, stepDurationsMs: [1], outcome: .ok)), as: UTF8.self)
         #expect(!plain.contains("fallbacks") && !plain.contains("errorCount"))
-        let rich = try enc.encode(events[1])
-        #expect(String(decoding: rich, as: UTF8.self).contains("\"errorCount\":1"))
-        let legacy = try #require(AgentTelemetry.legacyBody(rich))
-        let back = try JSONDecoder().decode(AgentTelemetry.Event.self, from: legacy)
-        #expect(back.errorCount == 0 && back.outcome == .error && !String(decoding: legacy, as: UTF8.self).contains("errorCount"))
+        // Every field round-trips: encode(to:) can't drift from CodingKeys.
+        let full = AgentTelemetry.makeEvent(mode: .mx, clientModel: "mx-latest", serverModel: "haiku", siteHost: "a.com", siteArea: "/login",
+                                            lastOp: "CLICK", durationMs: 10, stepDurationsMs: [5, 5], outcome: .error,
+                                            failureKind: .badOp, fallbacks: 2, errorCount: 1)
+        let rich = try enc.encode(full)
+        let keys = Set(((try JSONSerialization.jsonObject(with: rich)) as? [String: Any] ?? [:]).keys)
+        #expect(keys == Set(AgentTelemetry.Event.CodingKeys.allCases.map(\.rawValue)))
+        #expect(try JSONDecoder().decode(AgentTelemetry.Event.self, from: rich) == full)
 
         // The summary says how many decisions fell back.
         let mx = AgentTelemetry.makeEvent(mode: .mx, clientModel: "mx-latest", serverModel: "haiku", siteHost: "a.com", durationMs: 900,

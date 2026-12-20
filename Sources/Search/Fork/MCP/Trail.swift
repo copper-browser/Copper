@@ -108,9 +108,12 @@ enum Trail {
 
     // MARK: - the layer
 
+    /// The layer's element id: what the change report's settle (Changes.quiet) leaves out.
+    static let layerID = "__jev-trail"
+
     static let script = #"""
     (function () {
-      var ID = '__jev-trail';
+      var ID = '\#(layerID)';
       var NS = 'http://www.w3.org/2000/svg';
       var ACCENT = '#c8743c';
       var HALO = 'rgba(255,255,255,0.62)';   // so a line reads on black and on white

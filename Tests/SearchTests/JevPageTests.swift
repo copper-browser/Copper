@@ -208,33 +208,57 @@ private func labels(_ obs: [String: Any]?) -> [String] {
     #expect(lone == [true, false])
 }
 
-/// Fork (jev-password): a password box is a control Jev can type into — a
-/// textbox by its label, its value only ever SECRET — while file and hidden
-/// inputs stay out; and the goal's password is found, and only a real one.
-@MainActor @Test func passwordBoxesAreTypeableAndTheirValueNeverRead() async throws {
+/// Fork (jev-password): password boxes are Jev's only in a run given a
+/// `password` (else hidden, as before); what is typed goes into that one box,
+/// reads back as SECRET with no length, and only on the origin it was given for;
+/// no other field ever takes it, and it is never a literal to type.
+@MainActor @Test func passwordBoxesOnlyForARunGivenOneAndOnlyOnItsOrigin() async throws {
     let web = await page("""
     <form><label>Username <input id="u" name="username"></label>
     <label>Password <input id="p" type="password" name="password"></label>
+    <label>Password hint <input id="decoy" type="text"></label>
     <input type="hidden" name="csrf" value="tok"><label>Avatar <input type="file"></label>
     <button type="submit">Login</button></form>
     """)
-    var obs = try await U.js(web, "window.__jevFast.observe(undefined, {deep: false})") as? [String: Any]
-    var actions = (obs?["actions"] as? [[String: Any]]) ?? []
+    func read(_ secrets: Bool) async throws -> [[String: Any]] {
+        let obs = try await U.js(web, "window.__jevFast.observe(undefined, {deep: false, secrets: \(secrets)})") as? [String: Any]
+        return (obs?["actions"] as? [[String: Any]]) ?? []
+    }
+    // No password given: the box is not offered, as on base.
+    #expect(try await read(false).contains { $0["password"] as? Bool == true } == false)
+    let actions = try await read(true)
     let box = try #require(actions.first { $0["label"] as? String == "Password" })
     #expect(box["role"] as? String == "textbox" && box["password"] as? Bool == true && box["sensitive"] as? Bool == true)
-    #expect(!labels(obs).contains("Avatar") && !actions.contains { ($0["label"] as? String)?.contains("csrf") == true })
+    #expect(!actions.contains { ["Avatar", "csrf"].contains($0["label"] as? String ?? "") })
     let node = try #require((box["node"] as? NSNumber)?.intValue)
-    let held = try await U.js(web, "window.__jevFast.insert(\(node), 'Hunter2!pw')") as? String
-    #expect(try await web.evaluateJavaScript("document.getElementById('p').value") as? String == "Hunter2!pw")
-    #expect(held?.hasPrefix(AgentSecrets.placeholder) == true) // the read back says SECRET, not the password
-    obs = try await U.js(web, "window.__jevFast.observe(undefined, {deep: false})") as? [String: Any]
-    actions = (obs?["actions"] as? [[String: Any]]) ?? []
-    let json = String(decoding: try JSONSerialization.data(withJSONObject: obs ?? [:]), as: UTF8.self)
-    #expect(!json.contains("Hunter2!pw"))
+    let decoy = try #require((actions.first { $0["label"] as? String == "Password hint" }?["node"] as? NSNumber)?.intValue)
 
-    #expect(U.secretFromGoal("Log in with username tomsmith and password SuperSecretPassword!") == "SuperSecretPassword!")
-    #expect(U.secretFromGoal("sign in, password: hunter22.") == "hunter22")
-    #expect(U.secretFromGoal("use the password 'correct horse battery' to unlock") == "correct horse battery")
-    #expect(U.secretFromGoal("reset the password for my account") == nil)
-    #expect(U.secretFromGoal("change the password settings") == nil)
+    // Only into a password box: the decoy text field refuses typeSecret.
+    #expect(try await U.js(web, "window.__jevFast.typeSecret(\(decoy), 'Hunter2!pw')") as? Bool == false)
+    #expect(try await U.js(web, "window.__jevFast.typeSecret(\(node), 'Hunter2!pw')") as? Bool == true)
+    #expect(try await web.evaluateJavaScript("document.getElementById('p').value") as? String == "Hunter2!pw")
+    #expect(try await web.evaluateJavaScript("document.getElementById('decoy').value") as? String == "")
+    // Read back: SECRET, no length; still SECRET after a show-password toggle turns it to text.
+    let again = try await read(true)
+    #expect(again.first { $0["node"] as? NSNumber == NSNumber(value: node) }?["value"] as? String == AgentSecrets.placeholder)
+    _ = try await web.evaluateJavaScript("document.getElementById('p').type = 'text'")
+    let shown = String(decoding: try JSONSerialization.data(withJSONObject: try await read(true)), as: UTF8.self)
+    #expect(!shown.contains("Hunter2!pw"))
+
+    // Where it may go: the origin it was given for, over https (or this Mac); never another field.
+    let given = "https://the-internet.herokuapp.com"
+    #expect(U.typingRefusal("pw!", password: "pw!", passwordBox: true, origin: given, page: "https://the-internet.herokuapp.com/login", label: "Password") == nil)
+    #expect(U.typingRefusal("pw!", password: "pw!", passwordBox: true, origin: given, page: "https://evil.example/login", label: "Password")?.contains("evil.example") == true)
+    #expect(U.typingRefusal("pw!", password: "pw!", passwordBox: true, origin: "http://site.test", page: "http://site.test/login", label: "Password")?.contains("not https") == true)
+    #expect(U.typingRefusal("pw!", password: "pw!", passwordBox: true, origin: "http://127.0.0.1:8080", page: "http://127.0.0.1:8080/x", label: "Password") == nil)
+    #expect(U.typingRefusal(nil, password: nil, passwordBox: true, origin: nil, page: "https://a.test/", label: "Password") != nil)
+    #expect(U.typingRefusal("my pw! here", password: "pw!", passwordBox: false, origin: given, page: given, label: "Password hint")?.contains("not a password box") == true)
+    #expect(U.typingRefusal("tomsmith", password: "pw!", passwordBox: false, origin: given, page: given, label: "Username") == nil)
+
+    // A run's password is never a literal to type, even quoted in a goal.
+    let tabID = UUID()
+    AgentSecrets.remember("Quoted#Pw9", tab: tabID)
+    defer { AgentSecrets.forget(tab: tabID) }
+    #expect(!U.literals(in: #"Log in as "tomsmith" with "Quoted#Pw9""#).contains("Quoted#Pw9"))
+    #expect(U.literals(in: #"Log in as "tomsmith" with "Quoted#Pw9""#).contains("tomsmith"))
 }

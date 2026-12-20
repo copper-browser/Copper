@@ -65,7 +65,7 @@ enum AgentTelemetry {
             self.errorCount = errorCount
         }
 
-        private enum CodingKeys: String, CodingKey {
+        enum CodingKeys: String, CodingKey, CaseIterable {
             case ts, mode, clientModel, serverModel, copperVersion, deviceClass, siteHost
             case siteArea, lastOp, durationMs, stepCount, meanStepMs, p95StepMs
             case outcome, parentTakeover, blocked, blockedReason, failureKind, fallbacks, errorCount
@@ -179,17 +179,32 @@ enum AgentTelemetry {
         return validWebURL(explicit)
     }
 
+    /// Exowatt's MX routes, on and off VPN: one service, so its Jev key may go to its collector on either.
+    static let mxHosts: Set<String> = ["llm.dev.exowatt.com", "memex.dev.exowatt.com"]
+
     /// The collector's bearer: its own key, else the Jev key only when the
-    /// collector is on the Jev endpoint's own host — never a System One key
-    /// (TypeSafe's) sent to another host. Empty: nothing is posted.
+    /// collector is the Jev endpoint's own origin (or both are Exowatt's MX),
+    /// over https — never a System One key (TypeSafe's) sent anywhere else.
+    /// Empty: nothing is posted.
     static func resolvedBearerKey(keys: Intelligence.Keys) -> String {
         if let explicit = keys.telemetryKey?.trimmingCharacters(in: .whitespacesAndNewlines), !explicit.isEmpty {
             return explicit
         }
-        guard let collector = resolvedEndpoint(keys: keys)?.host?.lowercased(),
-              let jev = URL(string: keys.jevEndpoint.trimmingCharacters(in: .whitespacesAndNewlines))?.host?.lowercased(),
-              collector == jev else { return "" }
+        guard let collector = resolvedEndpoint(keys: keys),
+              let jev = URL(string: keys.jevEndpoint.trimmingCharacters(in: .whitespacesAndNewlines)),
+              sameService(collector, jev) else { return "" }
         return keys.jevKey.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// Both https, no user info, and the same host and port — or both on Exowatt's MX hosts, default port.
+    static func sameService(_ a: URL, _ b: URL) -> Bool {
+        func parts(_ u: URL) -> (host: String, port: Int)? {
+            guard u.scheme?.lowercased() == "https", u.user == nil, u.password == nil, let host = u.host?.lowercased(), !host.isEmpty else { return nil }
+            return (host, u.port ?? 443)
+        }
+        guard let x = parts(a), let y = parts(b) else { return false }
+        if x.host == y.host, x.port == y.port { return true }
+        return mxHosts.contains(x.host) && mxHosts.contains(y.host) && x.port == 443 && y.port == 443
     }
 
     private static func validWebURL(_ raw: String) -> URL? {
@@ -540,16 +555,6 @@ enum AgentTelemetry {
         return sections.joined(separator: "\n\n")
     }
 
-    /// The fields added since collectors were written (Fork: telemetry-mode).
-    static let newerFields = ["fallbacks", "errorCount"]
-
-    /// The event as a collector of the first schema reads it: without `newerFields`.
-    static func legacyBody(_ body: Data) -> Data? {
-        guard var json = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any] else { return nil }
-        for key in newerFields { json[key] = nil }
-        return try? JSONSerialization.data(withJSONObject: json, options: [.sortedKeys])
-    }
-
     static func postAsync(event: Event, endpoint: URL, bearerKey: String) {
         let key = bearerKey.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !key.isEmpty else { return }
@@ -561,15 +566,7 @@ enum AgentTelemetry {
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.setValue("copper/\(Fork.version)", forHTTPHeaderField: "User-Agent")
         req.httpBody = body
-        Task.detached(priority: .utility) {
-            // A collector that refuses a field it doesn't know (400/422) gets the event once more without the newer ones.
-            guard let (_, reply) = try? await URLSession.shared.data(for: req),
-                  let code = (reply as? HTTPURLResponse)?.statusCode, code == 400 || code == 422,
-                  let legacy = legacyBody(body), legacy != body else { return }
-            var again = req
-            again.httpBody = legacy
-            _ = try? await URLSession.shared.data(for: again)
-        }
+        Task.detached(priority: .utility) { _ = try? await URLSession.shared.data(for: req) }
     }
 
     // MARK: - live tracker
@@ -595,6 +592,7 @@ enum AgentTelemetry {
         }
 
         private var activeDirect: DirectEpisode?
+        private var warnedNoKey = false
         private var recentHandoffs: [UUID: Date] = [:]
         private var idleTask: Task<Void, Never>?
 
@@ -745,7 +743,13 @@ enum AgentTelemetry {
             }
             let keys = keysProvider()
             if let endpoint = AgentTelemetry.resolvedEndpoint(keys: keys), let sender {
-                sender(event, endpoint, AgentTelemetry.resolvedBearerKey(keys: keys))
+                let key = AgentTelemetry.resolvedBearerKey(keys: keys)
+                if key.isEmpty, !warnedNoKey {
+                    // Said once: a collector is set, but no key may go to it (telemetryKey, or a Jev endpoint of its own service).
+                    warnedNoKey = true
+                    Headless.log("agent telemetry: not posted to \(endpoint.host ?? "the collector"): no key for it (set telemetryKey); kept in the local log")
+                }
+                sender(event, endpoint, key)
             }
         }
     }

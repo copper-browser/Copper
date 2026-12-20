@@ -24,13 +24,21 @@ struct ChangeReportTests {
         #expect(d.added.map(\.ref) == [nil, "e9"])
         #expect(d.changed.map(\.now.ref) == ["e3"])
         #expect(d.removed.isEmpty)
-        let shot = { (doc: String, text: String) in Tools.Changes.Shot(url: "https://q.com/", title: "Q", doc: doc, text: text) }
+        let shot = { (doc: String, text: String) in Tools.Changes.Shot(doc: doc, text: text) }
         let report = Tools.Changes.report(shot("d1", page), shot("d1", after))
         #expect(report.hasPrefix("### Changes (2 added, 1 changed, 0 removed"))
         #expect(report.contains(#"+ button "Close" [ref=e9]"#))
         #expect(report.contains(#"~ textbox "Search" [ref=e3] [value="tea"]"#))
         #expect(report.contains("untrusted")) // fenced: the page wrote it
-        #expect(Tools.Changes.report(shot("d1", page), shot("d1", page)).contains("Nothing on the page changed"))
+        #expect(Tools.Changes.report(shot("d1", page), shot("d1", page)).contains("No change seen in the page's snapshot"))
+        // A snapshot cut at its node limit says what it could not check.
+        let cut = page + "\n… (truncated at 600 nodes; pass a selector or interactive: true for less)"
+        #expect(Tools.Changes.report(shot("d1", cut), shot("d1", cut)).contains("beyond the first 600 nodes, not checked"))
+        // Only Copper's ref counts: one inside a name the page wrote is not one.
+        #expect(Tools.Changes.Line(#"  - button "Go" [ref=e2] [active]"#).ref == "e2")
+        #expect(Tools.Changes.Line(#"- text "click [ref=e5] now""#).ref == nil)
+        #expect(Tools.Changes.Line(#"- link "a \" [ref=e9]" [ref=e3]"#).ref == "e3")
+        #expect(Tools.Changes.Line("[ref=e1] plain words").ref == nil)
         // Another document: its snapshot, never a diff against refs that are gone.
         let next = Tools.Changes.report(shot("d1", page), shot("d2", page))
         #expect(next.hasPrefix("### New page"))
@@ -58,6 +66,26 @@ struct ChangeReportTests {
         #expect(Tools.Budget.fit(text, limit: 100_000, maxLines: 150).text.split(separator: "\n").count <= 150)
     }
 
+    @MainActor @Test func progressFramesScrubASecretBeforeCuttingIt() {
+        // A secret across the goal's 300-character cut: scrubbed whole first, so no part survives.
+        let tab = UUID(), secret = "Zq9!Secret-Value-77"
+        AgentSecrets.remember(secret, tab: tab)
+        defer { AgentSecrets.forget(tab: tab) }
+        let goal = String(repeating: "a", count: 290) + " " + secret
+        let run = Drive.Run(id: UUID(), driver: .jev, who: Drive.Who.plain(.jev), goal: goal, tabID: tab, started: Date(),
+                            status: .running, note: "typed \(secret)", cycles: [], url: "https://a.test/", title: "A")
+        let json = String(decoding: try! JSONSerialization.data(withJSONObject: JevProgress.build(run)), as: UTF8.self)
+        #expect(!json.contains("Zq9!") && !json.contains("Value-77"))
+    }
+
+    @MainActor @Test func aRepeatSnapshotIsDiffedOnlyForTheCallerWhoSawItAndOnlyForAWhile() {
+        let tab = UUID(), now = Date()
+        Tools.Changes.shown[Tools.Changes.shownKey(tab, caller: "claude:1")] = ("d1", "s", page, now)
+        #expect(Tools.Changes.lastShown(tab, caller: "claude:1", now: now)?.text == page)
+        #expect(Tools.Changes.lastShown(tab, caller: "subagent:2", now: now) == nil) // another session never saw it
+        #expect(Tools.Changes.lastShown(tab, caller: "claude:1", now: now.addingTimeInterval(121)) == nil) // two minutes on: whole again
+    }
+
     @Test func aRepeatSnapshotOfTheSamePageIsItsDiff() {
         let last = (doc: "d1", scope: "|false|600|", text: page)
         let small = page + "\n  - link \"More\" [ref=e4]"
@@ -72,13 +100,14 @@ struct ChangeReportTests {
     }
 
     @Test func commonFailuresSayACodeAndARemedy() {
-        let stale = Tools.Remedies.tagged("ref:e12: no element for ref:e12. Take a fresh browser_snapshot — refs change when the page does.")
+        // Codes are set where a failure is thrown, never guessed from its words.
+        let stale = Tools.Remedies.tagged(Tools.Failure(text: "ref:e12: no element for ref:e12.", code: "stale_ref"))
         #expect(stale.contains("(stale_ref)\nremedy: take a fresh browser_snapshot"))
-        #expect(Tools.Remedies.tagged(stale) == stale)
-        #expect(Tools.Remedies.tagged("ref:e3: covered by div#cookie-wall (it is on top, and would get the click). Close…").contains("(covered)"))
-        #expect(Tools.Remedies.tagged("no tab 7 — ### Open tabs").contains("(no_tab)"))
-        #expect(Tools.Remedies.tagged("Timed out after 15 s: \"Done\" never appeared.").contains("(timeout)"))
-        #expect(Tools.Remedies.tagged("something new went wrong") == "something new went wrong")
+        #expect(Tools.Remedies.tagged(Tools.Failure(text: stale, code: "stale_ref")) == stale) // never twice
+        #expect(Tools.Remedies.tagged(Tools.Page.Failure(text: "ref:e3: covered by div#wall", code: "covered")).contains("(covered)"))
+        #expect(Tools.Remedies.tagged(Tools.Failure(text: "JavaScript: TypeError: x is undefined")) == "JavaScript: TypeError: x is undefined")
+        #expect(Tools.Remedies.tagged(Tools.Failure(text: "This tab is in no group. browser_groups list shows the groups")).contains("remedy") == false)
+        #expect(Tools.Remedies.tagged(Tools.Failure(text: "something new went wrong")) == "something new went wrong")
     }
 
     @MainActor @Test func theCoreToolsStayLoadedAndBatchIsOffered() {

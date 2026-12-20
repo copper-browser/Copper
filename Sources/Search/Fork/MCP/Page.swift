@@ -24,6 +24,8 @@ enum Page {
     /// shows the text, not "Page.Failure error 1".
     struct Failure: LocalizedError {
         let text: String
+        /// Fork (change-report): a stable code for a common failure (Remedies).
+        var code: String? = nil
         var errorDescription: String? { text }
     }
 
@@ -134,7 +136,7 @@ enum Page {
     static func act(_ web: WKWebView, at target: Tools.Locator? = nil, _ script: String) async throws -> String {
         let said = render(try await js(web, script, in: target?.info(web)))
         if said.hasPrefix("no ") || said.hasPrefix("not ") {
-            throw Failure(text: "\(said). Take a fresh browser_snapshot and use a ref from it.")
+            throw Failure(text: "\(said). Take a fresh browser_snapshot and use a ref from it.", code: said.hasPrefix("no element for") ? "stale_ref" : nil)
         }
         return said
     }
@@ -205,7 +207,8 @@ enum Page {
                 : dict?["blocked"] as? Bool == true
                 ? "Open or scroll to whatever reveals it first, or pick another ref from a fresh browser_snapshot."
                 : "Take a fresh browser_snapshot — refs change when the page does."
-            throw Tools.Failure(text: "\(target.label): \(why). \(next)")
+            let code = dict?["cover"] != nil ? "covered" : dict?["blocked"] as? Bool == true ? "not_visible" : "stale_ref"
+            throw Tools.Failure(text: "\(target.label): \(why). \(next)", code: code)
         }
         // In a frame: the box is in the frame's own viewport, and the frame is somewhere on the page.
         if frame != nil, let path = (dict["at"] as? [NSNumber])?.map(\.intValue), !path.isEmpty {

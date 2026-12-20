@@ -205,7 +205,8 @@ extension Tools.Ultrafast {
         var out: [String] = []
         func add(_ s: String) {
             let t = s.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !t.isEmpty, t.count <= 200, !out.contains(t) { out.append(t) }
+            // Fork (jev-password): a run's password is never a value to type (AgentSecrets knows it).
+            if !t.isEmpty, t.count <= 200, !out.contains(t), AgentSecrets.scrub(t) == t { out.append(t) }
         }
         let month = "(?:" + monthNames.sorted { $0.count > $1.count }.joined(separator: "|") + ")"
         let name = #"\p{Lu}[\p{L}\p{N}'’-]*"#

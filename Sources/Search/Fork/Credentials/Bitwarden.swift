@@ -115,8 +115,6 @@ final class Bitwarden: ObservableObject {
     /// `copper bitwarden login` unlocked, came back "locked" after the unlock
     /// and threw its new session away (c1.vault_unlock failed one run in two).
     private var changes = 0
-    /// The state was set outright (`adoptExtension`): a `bw status` read never overrides it until `dropExtension`.
-    private var adopted = false
     private struct Secret {
         var password: String?
         var totp: String?
@@ -595,7 +593,7 @@ final class Bitwarden: ObservableObject {
     }
 
     func refreshStatus() async {
-        if viaExtension || adopted { return } // Fork (bundled-bitwarden): the extension says
+        if viaExtension { return } // Fork (bundled-bitwarden): the extension says
         guard Self.installed else {
             state = .missing
             return
@@ -1175,9 +1173,8 @@ final class Bitwarden: ObservableObject {
     /// the ones held; any state but unlocked drops them).
     func adoptExtension(state fresh: State, items: [Item]?, folders: [Folder]?) {
         stopTimer()
-        // A `bw status` already on its way is stale now, and none later overrides this.
+        // Set outright: a `bw status` already on its way is stale now (refreshStatus' `seen`).
         changes += 1
-        adopted = true
         if case .unlocked = fresh {
             if let items { cachedItems = items; cachedFolders = folders ?? []; cacheVersion += 1 }
         } else if !cachedItems.isEmpty || !secrets.isEmpty || !cachedCards.isEmpty || !cachedIdentities.isEmpty {
@@ -1189,7 +1186,6 @@ final class Bitwarden: ObservableObject {
 
     /// Back to the CLI: what the extension said is dropped, `bw` asked.
     func dropExtension() {
-        adopted = false
         clearCache()
         state = Self.installed ? .unauthenticated : .missing
         Task {

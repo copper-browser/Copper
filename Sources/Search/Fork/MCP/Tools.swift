@@ -21,6 +21,8 @@ import WebKit
 enum Tools {
     struct Failure: LocalizedError {
         let text: String
+        /// Fork (change-report): a stable code for a common failure, set where it is thrown (Remedies).
+        var code: String? = nil
         var errorDescription: String? { text }
     }
 
@@ -384,6 +386,9 @@ enum Tools {
                     client: DriveCaller.who?.agent ?? ""
                 )
             }
+            if let stopped = error as? BatchFailure {
+                throw BatchFailure(content: AgentSecrets.outgoing(stopped.content), text: AgentSecrets.scrub(stopped.text))
+            }
             throw AgentSecrets.scrub(error: error)
         }
     }
@@ -481,7 +486,7 @@ enum Tools {
                 let began = Date()
                 tab.go(to: url)
                 let arrived = await arrive(tab, since: began)
-                _ = try arrivedAnswer(tab, arrived, asked: url)
+                if let failure = tab.failure { throw Failure(text: Arrival.unloaded(failure, asked: url.absoluteString)) }
                 return arrivedLine(tab, arrived)
             }
         case "browser_navigate_back":
@@ -489,7 +494,7 @@ enum Tools {
                 let began = Date()
                 guard web.goBack() != nil else { throw Failure(text: "No page to go back to: this tab's history starts here. Use browser_navigate with the address you want. \(pageLine(tab))") }
                 let arrived = await arrive(tab, since: began)
-                _ = try arrivedAnswer(tab, arrived)
+                if let failure = tab.failure { throw Failure(text: Arrival.unloaded(failure, asked: nil)) }
                 return arrivedLine(tab, arrived)
             }
         case "browser_navigate_forward":
@@ -497,7 +502,7 @@ enum Tools {
                 let began = Date()
                 guard web.goForward() != nil else { throw Failure(text: "No page to go forward to: this is the newest page in the tab's history. Use browser_navigate with the address you want. \(pageLine(tab))") }
                 let arrived = await arrive(tab, since: began)
-                _ = try arrivedAnswer(tab, arrived)
+                if let failure = tab.failure { throw Failure(text: Arrival.unloaded(failure, asked: nil)) }
                 return arrivedLine(tab, arrived)
             }
         case "browser_snapshot":
@@ -509,10 +514,9 @@ enum Tools {
             // Fork (change-report): a repeat is its changes; a big page is fitted to its budget, controls first.
             let full = (args["full"] as? Bool) ?? false
             let scope = "\(selector ?? "")|\(interactive)|\(limit)|\(frame.map(String.init) ?? "")"
-            let last = Changes.shown[tab.id]
-            if Changes.shown.count > 64 { Changes.shown.removeAll() }
+            let last = Changes.lastShown(tab.id, caller: AgentTabs.callerKey)
             let fitted = full ? (text: text, notice: nil) : Budget.fit(text, limit: Budget.snapshotLimit)
-            Changes.shown[tab.id] = fitted.notice == nil ? (doc, scope, text) : nil
+            Changes.shown[Changes.shownKey(tab.id, caller: AgentTabs.callerKey)] = fitted.notice == nil ? (doc, scope, text, Date()) : nil
             if !full, let changes = Changes.since(last, doc: doc, scope: scope, text: text) {
                 return [.text("\(pageLine(tab))\n\n\(changes)")]
             }
@@ -528,7 +532,7 @@ enum Tools {
             trail(web, rect, label: args["element"] as? String, operation: "CLICK")
             if AgentTabs.onScreen(tab) { Trail.glide(web, x: rect.midX / web.pageZoom, y: rect.midY / web.pageZoom) }
             Trail.click(web, x: rect.midX / web.pageZoom, y: rect.midY / web.pageZoom)
-            return try await Changes.reporting(tab) {
+            return try await Changes.reporting(tab, framed: target.frame != nil) {
                 let asked = before(web)
                 if Input.canPost(to: web) {
                     Input.click(web, at: rect.center, button: button, count: double ? 2 : 1, modifiers: mods)
@@ -574,7 +578,7 @@ enum Tools {
             guard let text = args["text"] as? String else { throw Failure(text: "text required") }
             let submit = (args["submit"] as? Bool) ?? false
             let slowly = (args["slowly"] as? Bool) ?? false
-            return try await Changes.reporting(tab) {
+            return try await Changes.reporting(tab, framed: target.frame != nil) {
                 let rect = try await Page.prepare(web, target)
                 trail(web, rect, label: args["element"] as? String, operation: "TYPE_TEXT")
                 if AgentTabs.onScreen(tab) { Trail.glide(web, x: rect.midX / web.pageZoom, y: rect.midY / web.pageZoom) }
@@ -607,7 +611,8 @@ enum Tools {
             }
         case "browser_fill_form":
             guard let fields = args["fields"] as? [[String: Any]] else { throw Failure(text: "fields required") }
-            return try await Changes.reporting(tab) {
+            let framed = fields.contains { ($0["ref"] as? String).flatMap(Frames.split) != nil }
+            return try await Changes.reporting(tab, framed: framed) {
                 var lines: [String] = []
                 var failed = 0
                 for field in fields {
@@ -626,14 +631,14 @@ enum Tools {
                 }
                 // Every field is tried; any that wasn't filled makes the call an error.
                 if failed > 0 {
-                    throw Failure(text: "\(failed) of \(fields.count) fields not filled. Take a fresh browser_snapshot and retry those.\n" + lines.joined(separator: "\n"))
+                    throw Failure(text: "\(failed) of \(fields.count) fields not filled. Take a fresh browser_snapshot and retry those.\n" + lines.joined(separator: "\n"), code: "not_filled")
                 }
                 return lines.joined(separator: "\n")
             }
         case "browser_press_key":
             guard let key = args["key"] as? String, !key.isEmpty else { throw Failure(text: "key required: a key name such as Enter, Tab, Escape, ArrowDown, or one character") }
             guard Input.known(key) else {
-                throw Failure(text: "Unknown key \"\(key)\". Use a key name (\(Input.keyNames)), one character, or a combination such as Shift+Tab or Meta+a. To type text, use browser_type.")
+                throw Failure(text: "Unknown key \"\(key)\". Use a key name (\(Input.keyNames)), one character, or a combination such as Shift+Tab or Meta+a. To type text, use browser_type.", code: "unknown_key")
             }
             let mods = Input.modifiers(from: args["modifiers"] as? [String] ?? [])
             return try await Changes.reporting(tab) {
@@ -653,7 +658,7 @@ enum Tools {
         case "browser_select_option":
             let target = try locator(args)
             let values = (args["values"] as? [String]) ?? []
-            return try await Changes.reporting(tab) {
+            return try await Changes.reporting(tab, framed: target.frame != nil) {
                 try await Page.act(web, at: target, "window.__copper.select(\(Page.quote(target.script)), \(Page.quote(values)))")
             }
         case "browser_drag":
@@ -761,7 +766,7 @@ enum Tools {
                     guard Date() < deadline else {
                         throw Failure(text: wanted
                             ? "Timed out after 15 s: \"\(needle)\" never appeared. Take a browser_snapshot to see what the page shows instead, or call browser_wait_for again if it is still working. \(pageLine(tab))"
-                            : "Timed out after 15 s: \"\(needle)\" is still on the page. Take a browser_snapshot to see why, or call browser_wait_for again. \(pageLine(tab))")
+                            : "Timed out after 15 s: \"\(needle)\" is still on the page. Take a browser_snapshot to see why, or call browser_wait_for again. \(pageLine(tab))", code: "timeout")
                     }
                     try await Task.sleep(nanoseconds: 150_000_000)
                 }
@@ -794,7 +799,7 @@ enum Tools {
             let result = try await Page.js(web, "window.__copper.findText(\(Page.quote(text)))")
             return [.text(fence(Page.render(result)))]
         default:
-            throw Failure(text: "Unknown tool \(name). Call tools/list for the tools there are.")
+            throw Failure(text: "Unknown tool \(name). Call tools/list for the tools there are.", code: "unknown_tool")
         }
     }
 
@@ -809,7 +814,7 @@ enum Tools {
         if let target {
             token = UUID().uuidString
             guard try await Page.js(web, at: target, "window.__copper.mark(\(Page.quote(target.script)), \(Page.quote(token)))") as? Bool == true else {
-                throw Failure(text: "\(ref) is not on the page any more; take a fresh browser_snapshot")
+                throw Failure(text: "\(ref) is not on the page any more; take a fresh browser_snapshot", code: "stale_ref")
             }
         }
         // A function is called (with the element when there is a ref); a bare
@@ -840,16 +845,53 @@ enum Tools {
                                              in: frame, world: .page)
             return Page.render(result)
         } catch let failure as Page.Failure where failure.text.contains("SyntaxError") {
-            throw Failure(text: "\(failure.text). The function did not parse: pass one arrow function such as () => document.title, or a plain expression.")
+            throw Failure(text: "\(failure.text). The function did not parse: pass one arrow function such as () => document.title, or a plain expression.", code: "js_error")
+        } catch let failure as Page.Failure {
+            // Fork (change-report): browser_evaluate's own failures, by kind: its ref gone, its time up, or the function's throw.
+            let code = failure.text.contains("is not on the page any more") ? "stale_ref" : failure.text.hasPrefix("No answer after") ? "timeout" : "js_error"
+            throw Failure(text: failure.text, code: code)
         }
     }
 
-    /// browser_batch: each call as if made on its own (Tools.call), in order,
-    /// up to the first that fails; one answer for them all. A `tab` given to
-    /// the batch is every call's (pinnedCall pins it for the whole batch).
+    /// A browser_batch that stopped: what its calls that ran answered (pictures
+    /// included), and the words saying which ran, which failed, which did not.
+    struct BatchFailure: LocalizedError {
+        let content: [Content]
+        let text: String
+        var errorDescription: String? { text }
+    }
+
+    /// browser_batch: each call as if made on its own (Tools.call) — announced,
+    /// its own row in the pane, Stop honoured — in order, up to the first that
+    /// fails; one answer for them all. A `tab` given to the batch is every
+    /// call's (pinnedCall pins it for the whole batch). No Jev inside: a run is
+    /// long and has its own budget.
     @MainActor
     static func batch(_ args: [String: Any], in browser: Browser) async throws -> [Content] {
         guard let calls = args["calls"] as? [[String: Any]], !calls.isEmpty else { throw Failure(text: "calls required: a list of {tool, args}") }
+        return try await runBatch(calls, stopped: { AgentTabs.callerKey.flatMap { Drive.shared.refusal(for: $0) } }) { name, stepArgs in
+            let landing = AgentTabs.peek(stepArgs, in: browser, caller: AgentTabs.callerKey)
+            let behind = AgentTabs.opensBehind(name, stepArgs)
+            if let announce = DriveCaller.announce { MCP.shared.say(name, announce, landing: landing, behind: behind, in: browser) }
+            let ticket = DriveCaller.driver.flatMap { driver in
+                AgentTabs.$behind.withValue(behind) { Drive.shared.began(call: name, args: stepArgs, by: driver, who: DriveCaller.who, tab: landing) }
+            }
+            do {
+                let answer = try await call(name, stepArgs, in: browser)
+                if let ticket { Drive.shared.ended(ticket, error: nil, tab: AgentTabs.peek(stepArgs, in: browser, caller: AgentTabs.callerKey)) }
+                return answer
+            } catch {
+                if let ticket { Drive.shared.ended(ticket, error: (error as? Failure)?.text ?? error.localizedDescription, tab: AgentTabs.peek(stepArgs, in: browser, caller: AgentTabs.callerKey)) }
+                throw error
+            }
+        }
+    }
+
+    /// The batch's order and its stops, apart from the browser: `perform` runs
+    /// one call; `stopped` is the user's Stop (its words), checked before each.
+    @MainActor
+    static func runBatch(_ calls: [[String: Any]], stopped: () -> String?,
+                         perform: (String, [String: Any]) async throws -> [Content]) async throws -> [Content] {
         guard calls.count <= 20 else { throw Failure(text: "at most 20 calls in one batch; got \(calls.count)") }
         var out: [Content] = []
         for (i, step) in calls.enumerated() {
@@ -857,24 +899,15 @@ enum Tools {
             let head = "## \(i + 1). \(name)"
             do {
                 guard name != "browser_batch" else { throw Failure(text: "browser_batch can't run inside browser_batch") }
-                // The user pressed Stop: nothing more runs.
-                if let key = AgentTabs.callerKey, let refusal = Drive.shared.refusal(for: key) { throw Failure(text: refusal) }
+                guard !name.hasPrefix("jev_") else { throw Failure(text: "\(name) can't run inside browser_batch: call it on its own") }
+                if let refusal = stopped() { throw Failure(text: refusal) }
+                let answer = try await perform(name, step["args"] as? [String: Any] ?? [:])
                 out.append(.text(head))
-                let args = step["args"] as? [String: Any] ?? [:]
-                // Fork (change-report): each call its own row in the pane beside the page.
-                let ticket = DriveCaller.driver.flatMap { Drive.shared.began(call: name, args: args, by: $0, who: DriveCaller.who, tab: AgentTabs.peek(args, in: browser, caller: AgentTabs.callerKey)) }
-                do {
-                    out += try await call(name, args, in: browser)
-                    if let ticket { Drive.shared.ended(ticket, error: nil, tab: AgentTabs.peek(args, in: browser, caller: AgentTabs.callerKey)) }
-                } catch {
-                    if let ticket { Drive.shared.ended(ticket, error: (error as? Failure)?.text ?? error.localizedDescription, tab: AgentTabs.peek(args, in: browser, caller: AgentTabs.callerKey)) }
-                    throw error
-                }
+                out += answer
             } catch {
-                let said = out.compactMap { if case .text(let t) = $0 { return t } else { return nil } }.joined(separator: "\n")
-                let why = Remedies.tagged((error as? Failure)?.text ?? error.localizedDescription)
+                let ran = i == 0 ? "No call ran before it." : "Calls 1–\(i) already ran (their answers are above): don't repeat them."
                 let rest = i + 1 < calls.count ? " Calls \(i + 2)–\(calls.count) were not run." : ""
-                throw Failure(text: (said.isEmpty ? "" : said + "\n") + "\(head) failed: \(why)\nStopped at call \(i + 1) of \(calls.count).\(rest)")
+                throw BatchFailure(content: out, text: "\(head) failed: \(Remedies.tagged(error))\nStopped at call \(i + 1) of \(calls.count). \(ran)\(rest)")
             }
         }
         return out
@@ -886,7 +919,7 @@ enum Tools {
     /// and painting backstage when nobody is looking at it.
     @MainActor
     static func current(_ browser: Browser) throws -> Tab {
-        guard let tab = AgentTabs.target(in: browser) else { throw Failure(text: AgentTabs.missing()) }
+        guard let tab = AgentTabs.target(in: browser) else { throw Failure(text: AgentTabs.missing(), code: "no_tab") }
         AgentTabs.prepare(tab)
         return tab
     }
@@ -898,12 +931,12 @@ enum Tools {
     static func closable(_ browser: Browser) throws -> Tab {
         // A named tab, or nothing: one closed meanwhile is never swapped for your own.
         if let pinned = AgentTabs.pinned {
-            guard let tab = AgentTabs.find(pinned) else { throw Failure(text: AgentTabs.missing()) }
+            guard let tab = AgentTabs.find(pinned) else { throw Failure(text: AgentTabs.missing(), code: "no_tab") }
             return tab
         }
         if let tab = AgentTabs.own() { return tab }
         if AgentTabs.callerKey == "pane", let tab = browser.active { return tab }
-        if let caller = AgentTabs.callerKey, AgentTabs.lost.contains(caller) { throw Failure(text: AgentTabs.missing()) }
+        if let caller = AgentTabs.callerKey, AgentTabs.lost.contains(caller) { throw Failure(text: AgentTabs.missing(), code: "no_tab") }
         throw Failure(text: "you have no tab of your own to close — name one with tab (from browser_tabs list); the user's tab was not touched")
     }
 
@@ -955,7 +988,7 @@ enum Tools {
             if let named = try AgentTabs.resolve(args["tab"] ?? index, in: browser) { return named }
             // select with nothing named: the tab the user is looking at.
             if orScreen, let active = browser.active { return active }
-            guard let tab = AgentTabs.target(in: browser) else { throw Failure(text: AgentTabs.missing()) }
+            guard let tab = AgentTabs.target(in: browser) else { throw Failure(text: AgentTabs.missing(), code: "no_tab") }
             return tab
         }
         // The pane beside the page works on what the user is looking at: a
@@ -1000,11 +1033,11 @@ enum Tools {
         switch action {
         case "assign":
             guard let name = args["group"] as? String, !name.isEmpty else { throw Failure(text: "group (a name) is required for assign; browser_groups list shows the ones there are") }
-            guard let tab = AgentTabs.target(in: browser) else { throw Failure(text: AgentTabs.missing()) }
+            guard let tab = AgentTabs.target(in: browser) else { throw Failure(text: AgentTabs.missing(), code: "no_tab") }
             groups.assign(tab, to: groups.create(named: name), in: browser)
             return [.text("Grouped into \(name)")]
         case "remove":
-            guard let tab = AgentTabs.target(in: browser) else { throw Failure(text: AgentTabs.missing()) }
+            guard let tab = AgentTabs.target(in: browser) else { throw Failure(text: AgentTabs.missing(), code: "no_tab") }
             guard groups.group(of: tab) != nil else { throw Failure(text: "This tab is in no group. browser_groups list shows the groups") }
             groups.remove(tab)
             return [.text("Removed from its group")]

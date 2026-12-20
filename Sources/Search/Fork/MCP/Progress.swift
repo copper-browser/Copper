@@ -26,18 +26,20 @@ enum JevProgress {
     static let recentLimit = 12
 
     static func build(_ run: Drive.Run) -> [String: Any] {
+        // Fork (secret-redact): every text scrubbed before it is cut, so a cut never leaves part of a secret.
+        let clean: (String) -> String = { AgentSecrets.scrub($0) }
         var out: [String: Any] = [
             "v": 1,
             "kind": "jev",
-            "goal": cap(run.goal, 300),
+            "goal": cap(clean(run.goal), 300),
             "status": run.status.rawValue,
             "startedAt": iso(run.started),
-            "page": ["url": cap(run.url, 500), "title": cap(run.title, 200)],
+            "page": ["url": cap(clean(run.url), 500), "title": cap(clean(run.title), 200)],
             "cycles": run.cycles.count,
             "recent": run.cycles.suffix(recentLimit).map(cycle),
         ]
         let note = run.note.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !note.isEmpty { out["note"] = cap(note, 300) }
+        if !note.isEmpty { out["note"] = cap(clean(note), 300) }
         if let ended = run.ended { out["endedAt"] = iso(ended) }
         // Fork (secret-redact): what a linked app is told never holds a secret Copper filled.
         return AgentSecrets.scrub(json: out) as? [String: Any] ?? out
@@ -55,8 +57,8 @@ enum JevProgress {
     }
 
     static func phase(_ p: Drive.Phase) -> [String: Any] {
-        var out: [String: Any] = ["kind": p.kind.rawValue, "title": cap(p.title, 120)]
-        if let detail = p.detail, !detail.isEmpty { out["detail"] = cap(detail, 160) }
+        var out: [String: Any] = ["kind": p.kind.rawValue, "title": cap(AgentSecrets.scrub(p.title), 120)]
+        if let detail = p.detail, !detail.isEmpty { out["detail"] = cap(AgentSecrets.scrub(detail), 160) }
         if let ms = p.ms { out["ms"] = max(0, ms) }
         return out
     }
@@ -65,15 +67,15 @@ enum JevProgress {
         let probability = o.probability.isFinite ? min(1, max(0, o.probability)) : 0
         var out: [String: Any] = [
             "operation": cap(o.operation, 40),
-            "label": cap(o.label, 120),
+            "label": cap(AgentSecrets.scrub(o.label), 120),
             "probability": (probability * 1000).rounded() / 1000,
             "stale": o.stale,
         ]
         if let text = o.text, !text.isEmpty {
-            out["text"] = looksSecret(o.label) ? "•••" : cap(text, 120)
+            out["text"] = looksSecret(o.label) ? "•••" : cap(AgentSecrets.scrub(text), 120)
         }
         if let changed = o.pageChanged { out["pageChanged"] = changed }
-        if let result = o.result { out["result"] = result }
+        if let result = o.result { out["result"] = AgentSecrets.scrub(result) }
         return out
     }
 
