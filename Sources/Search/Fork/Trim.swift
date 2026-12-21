@@ -34,14 +34,19 @@ enum Trim {
     /// The idle sweep's, once a minute (Browser.watchForSleep).
     static func sweep() {
         guard on else { return }
-        var seen = Set<pid_t>()
+        // By process, not by tab: a page and the one it opened may share one,
+        // and a trim is the whole process's.
+        var pages: [pid_t: [Tab]] = [:]
         for tab in AgentTabs.all where !tab.asleep {
-            guard let (pid, bytes) = Heat.shared.weight(of: tab), seen.insert(pid).inserted,
-                  TrimRule.due(bytes: bytes, left: last[pid]?.left, since: last[pid].map { Date().timeIntervalSince($0.at) }, heavy: Browser.heavy),
-                  !busy(tab) else { continue }
-            now(tab)
+            if let web = tab.built, let pid = Heat.shared.webProcessID(web) { pages[pid, default: []].append(tab) }
         }
-        last = last.filter { seen.contains($0.key) }
+        for (pid, tabs) in pages {
+            guard let bytes = Breadcrumbs.footprint(of: pid),
+                  TrimRule.due(bytes: bytes, left: last[pid]?.left, since: last[pid].map { Date().timeIntervalSince($0.at) }, heavy: Browser.heavy),
+                  !tabs.contains(where: busy) else { continue }
+            now(tabs[0])
+        }
+        last = last.filter { pages[$0.key] != nil }
     }
 
     /// Trims one page, and five seconds later notes what is left. `done`
