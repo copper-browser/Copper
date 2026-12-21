@@ -1,0 +1,14 @@
+<!doctype html><title>page</title>
+<!-- trim-e2e.sh: a page holding little that has gone through ?mb megabytes of
+     decoded pictures and garbage, as a feed scrolled for an hour has. -->
+<body><p id=typed contenteditable>typed</p><div style="height:9000px"></div><script>
+const mb = +new URLSearchParams(location.search).get('mb') || 0;
+window.kept = Math.random();
+(async () => {
+  let junk = [];
+  for (let i = 0; i < mb * 1024; i++) junk.push({ i, text: 'x' + i, more: new Array(110).fill(i) });
+  junk = null;
+  scrollTo(0, 4000);
+  document.title = 'ready';
+})();
+</script>

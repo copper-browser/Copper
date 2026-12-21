@@ -50,4 +50,14 @@ struct SleepPlanTests {
         #expect(!BackForward.mayDrop(onScreen: false, left: 60))
         #expect(BackForward.mayDrop(onScreen: false, left: 120))
     }
+
+    // Fork (trim): a heavy page is asked once, then again only as it grows.
+    @Test func trimIsForHeavyPagesThatGrew() {
+        let heavy = 512 * mb
+        #expect(!TrimRule.due(bytes: 511 * mb, left: nil, since: nil, heavy: heavy))
+        #expect(TrimRule.due(bytes: 600 * mb, left: nil, since: nil, heavy: heavy))
+        #expect(!TrimRule.due(bytes: 1100 * mb, left: 900 * mb, since: 3600, heavy: heavy))
+        #expect(TrimRule.due(bytes: 1200 * mb, left: 900 * mb, since: 3600, heavy: heavy))
+        #expect(!TrimRule.due(bytes: 1200 * mb, left: 600 * mb, since: 60, heavy: heavy))
+    }
 }
