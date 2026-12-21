@@ -1,3 +1,5 @@
+Copper stays healthy when you leave it open for days. With Bitwarden's extension on, it could slowly run out of room to open files; after a day or two agents couldn't reach it, and it stopped saving tabs and history until you restarted it. That's fixed. Agents are also quicker: each click, form or page change now tells them what it changed, so they don't have to read the whole page again.
+
 Jev Turbo now uses Jev 1.16 by default, whether it reads the page as text or looks at a screenshot. If you use MX or picked a specific model, Copper keeps your choice.
 
 You can rename tabs. Double-click a tab, in the sidebar or the tab strip, or right-click it and choose Rename Tab…, type a name and press Return. The name shows wherever the tab's title does, ⌘K and ⌘T included, and stays after Copper restarts. Escape leaves the name as it was, and clearing it gives the tab back its page's title. A single click still picks the tab right away.
