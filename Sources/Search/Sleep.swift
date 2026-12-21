@@ -19,7 +19,7 @@ import WebKit
 // for every three gigabytes), or once left for twelve hours.
 //
 // Some tabs never sleep, because waking them couldn't give back what they
-// were doing: the one on screen, pinned tabs, a tab playing sound, on a call,
+// were doing: the one on screen (while its window is seen: Fork/Unseen.swift), pinned tabs, a tab playing sound, on a call,
 // sending a download, holding its video out in the little window, or holding
 // something typed and not sent.
 // (A video with no sound needs no rule: WebKit pauses it the moment its tab
@@ -106,9 +106,11 @@ extension Browser {
 
     /// Started once, at launch.
     func watchForSleep() {
+        Unseen.start() // Fork (unseen): Fork/Unseen.swift
         let every = min(60, max(5, Browser.sleepAfter / 4))
         let timer = Timer(timeInterval: every, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
+                Unseen.look() // Fork (unseen)
                 _ = self?.sleepIdle()
                 self?.dropBackForward()
                 Trim.sweep() // Fork (trim): Fork/Trim.swift
@@ -202,7 +204,8 @@ extension Browser {
     /// Why a tab has to stay awake — nil when nothing keeps it. The clock is
     /// the caller's business; this is everything else.
     func awake(because tab: Tab) -> String? {
-        if Windows.all.contains(where: { $0.activeID == tab.id }) || Split.shared.has(tab.id) { return "on screen" } // Fork: windows — any window's stage
+        if Split.shared.has(tab.id) { return "on screen" }
+        if Windows.all.contains(where: { $0.activeID == tab.id }), !Unseen.mayRest(tab) { return "on screen" } // Fork: windows — any window's stage; Fork (unseen): unless nobody has seen it for the half hour
         if tab.pin != nil, !PinsAwake.mayDoze(tab) { return "pinned" } // Fork (pins-awake): always — Tab.sleep(picture:) refuses a pin too; Fork (covers): unless big pins may sleep; Fork (pins-hidden): or one hidden 2 h may
         if Backstage.shared.holds(tab.id) { return "an agent is working in it" } // Fork: agent-tabs
         if TabShare.shared.involves(tab.id) { return "being shared" } // Fork: tab-share — the shared tab and the page sharing it
@@ -215,7 +218,7 @@ extension Browser {
         // Fork (pins-hidden): one rule for these, so the tests can say a pin keeps them too.
         if let reason = SleepRule.keeps(noisy: tab.noisy, videoOut: tab.floating || floating == tab.id,
                                         onCall: web.cameraCaptureState != .none || web.microphoneCaptureState != .none,
-                                        downloading: downloading.contains(where: { $0.webView === web })) { return reason }
+                                        downloading: Windows.all.contains { $0.downloading.contains { $0.webView === web } }) { return reason }
         // A sign-in window hands its answer back to the page that opened it.
         if active?.opener == tab.id { return "the page on screen came from it" }
         return nil

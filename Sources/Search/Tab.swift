@@ -1390,6 +1390,7 @@ final class Tab: ObservableObject, Identifiable {
     @discardableResult
     func wake() -> Bool {
         guard let url = pending else { return false }
+        objectWillChange.send() // Fork (unseen): a tab already on a stage: `pending` isn't published, so nothing else has it redrawn
         pending = nil
         if failure != nil { failure = nil }
         if reading != 0 { reading = 0 }

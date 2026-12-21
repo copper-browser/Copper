@@ -15,6 +15,7 @@
     ./bench sleep ID                   put a tab to sleep now, or say what keeps it awake
     ./bench sleep sweep [SECONDS]      the idle sweep now: the budget, the pages loaded, the tabs it chose;
                                        SECONDS stands in for the half hour a tab has to be left
+    ./bench sleep unseen SECONDS|seen  test worlds: the front window has been out of sight that long, or is back
     ./bench sleep ID trim              the page gives back what it only cached, now: megabytes before and after
     ./bench heat                       every loaded page, heaviest first: megabytes, CPU, web process
     ./bench pins                       every pin: loaded or not (a pin never unloads), its web process,
@@ -624,7 +625,7 @@ def main(argv):
         request["id"] = args[0]
         if len(args) > 1: request["seconds"] = float(args[1])
     elif verb in ("text", "close", "sleep", "select"):
-        if verb == "sleep" and len(args) == 2 and args[0] == "sweep": request["seconds"] = float(args[1])
+        if verb == "sleep" and len(args) == 2 and args[0] in ("sweep", "unseen"): request["seconds"] = float(args[1])
         elif verb == "sleep" and len(args) == 2 and args[1] == "trim": request["trim"] = True
         elif len(args) != 1: sys.exit(f"usage: bench {verb} ID")
         request["id"] = args[0]

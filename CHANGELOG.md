@@ -11,6 +11,8 @@ in [ROADMAP.md](ROADMAP.md).
 
 ## Unreleased
 
+- **A heavy page in a window you can't see sleeps too.** The page a window was showing never slept, even with the window behind another app all afternoon: a shop page held 1.3 GB that opens at 370 MB. After half an hour out of sight, a heavy one gives its memory back and is loaded again, where you left it, as the window comes back. Not a pin, a split, or a page in full screen, playing sound, on a call, downloading or holding something you typed.
+
 - **Heavy pages give memory back while you keep them open.** The page on screen and your pins seldom sleep, so what WebKit caches for them only grew: YouTube and X sat past a gigabyte most of the day on a 16 GB Mac. Once a page is heavy (500 MB on 16 GB) and still growing, Copper has it drop what it only cached, at most every ten minutes. Nothing reloads: a YouTube page playing a video went from 794 to 622 MB with its place kept, and Back still finds the page before it with what you typed. Not while you type or scroll, on a call, or sharing the tab.
 
 - **Copper no longer runs out of file handles when it stays open for a day or two with Bitwarden's extension on.** A WebKit bug left three files open each time the extension's worker started; after a day or two agents couldn't reach Copper and it stopped saving tabs and history until a restart.

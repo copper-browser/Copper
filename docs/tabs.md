@@ -139,6 +139,14 @@ time, at most every ten minutes, and not while it loads, is on a call or being s
 you are typing or scrolling. `./bench sleep ID trim` does it now; `defaults write <domain>
 memory.trim -bool false` turns it off (`Fork/Trim.swift`).
 
+What the page itself holds a trim can't have. So when a window has been out of sight for the
+half hour (behind another app, hidden, minimised), a heavy page on it sleeps too, and is
+loaded again under its picture as the window comes back into sight. Never a pin, a split, a
+page in full screen or with its inspector open, nor for any of the reasons a tab in the
+background stays awake; sound or an agent's work starts the half hour over. As in
+the background, an upload or an answer still streaming in does not keep a page awake
+(`Fork/Unseen.swift`).
+
 ## Coming back to a sleeping tab
 
 A tab that went to sleep shows its last picture the instant it is picked — drawn at

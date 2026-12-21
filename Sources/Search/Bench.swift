@@ -425,6 +425,14 @@ final class Bench {
                 answer(["memoryShort": PinsAwake.memoryShort])
                 return
             }
+            // Fork (unseen): `sleep unseen SECONDS` — the front window has been out
+            // of sight that long; `sleep seen` — it is back. Test worlds only.
+            if let id = request["id"] as? String, id == "unseen" || id == "seen" {
+                guard Store.testing else { answer(["error": "sleep \(id) only works in a test world"]); return }
+                Unseen.mark(browser, seen: id == "seen", ago: request["seconds"] as? Double)
+                answer(["asleep": browser.active?.asleep ?? false])
+                return
+            }
             // Fork (perf): `sleep sweep` runs the idle sweep now and says what
             // it chose, against the budget.
             if request["id"] as? String == "sweep" {
