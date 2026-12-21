@@ -216,8 +216,12 @@ enum AgentTabs {
     static func ready(in browser: Browser) async {
         let began = Date()
         defer { Tools.phases?.add("ready", since: began) }
-        guard let tab = target(in: browser), prepare(tab), let web = tab.built else { return }
-        await Tools.Page.frame(web)
+        guard let tab = target(in: browser) else { return }
+        // Fork (unseen): a page woken on a stage nobody sees starts loading a
+        // turn later, so there is nothing pending yet to say it is on its way.
+        let slept = tab.asleep
+        guard prepare(tab), let web = tab.built else { return }
+        if slept { _ = await Tools.arrive(tab, since: .distantPast) } else { await Tools.Page.frame(web) }
     }
 
     /// The window a tab belongs to — the row that holds it, else whoever

@@ -1445,7 +1445,7 @@ final class Browser: NSObject {
             Spaces.shared.select(space, in: self, landing: tab.id)
         }
         guard tabs.contains(where: { $0.id == tab.id }) else { return }
-        guard tab.id != activeID else { return }
+        guard tab.id != activeID else { if tab.wake() { tab.touch() }; return } // Fork (unseen): it may sleep on a stage nobody sees
         Pace.step("select") // Fork (observe): a tab switch's own work by step (`bench pace` steps)
         // One WKWebView cannot be mounted in two stages. Selecting it here
         // hands it over and leaves its previous window on another tab.
