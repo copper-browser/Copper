@@ -111,6 +111,7 @@ extension Browser {
             MainActor.assumeIsolated {
                 _ = self?.sleepIdle()
                 self?.dropBackForward()
+                Trim.sweep() // Fork (trim): Fork/Trim.swift
             }
         }
         timer.tolerance = every / 4

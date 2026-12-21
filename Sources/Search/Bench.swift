@@ -438,6 +438,12 @@ final class Bench {
             // Now rather than after half an hour, but past every other check
             // a tab has to clear — the answer says which one kept it awake.
             guard let tab = find(request, in: browser) else { answer(missing(request)); return }
+            // Fork (trim): `sleep ID trim` has the page give back what it only
+            // cached, now, and says what it weighed before and after.
+            if request["trim"] as? Bool == true {
+                Trim.now(tab) { answer($0.map { ["beforeMB": $0.before, "afterMB": $0.after] } ?? ["error": "nothing to trim"]) }
+                return
+            }
             browser.sleep(tab) { said in answer(["said": said, "asleep": tab.asleep]) }
 
         case "select":

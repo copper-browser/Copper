@@ -129,6 +129,16 @@ ten minutes; in a test world `./bench pins kill ID` ends a tab's web process as 
 does, and `pins close ID` / `pins others ID` are ⌘W and Close Other Tabs.
 `docs/fixtures/pins-awake-e2e.py` runs all of the above in a fresh headless world.
 
+## Heavy pages that stay loaded
+
+The page on screen and the pins seldom sleep, so Copper has a heavy one (500 MB on a 16 GB
+Mac) give back what it only cached: decoded pictures, compiled scripts, garbage not yet
+collected. The page runs on where it was, with no reload, and Back still finds the page
+before it as it was. It happens when the page has grown by half that again since the last
+time, at most every ten minutes, and not while it loads, is on a call or being shared, or
+you are typing or scrolling. `./bench sleep ID trim` does it now; `defaults write <domain>
+memory.trim -bool false` turns it off (`Fork/Trim.swift`).
+
 ## Coming back to a sleeping tab
 
 A tab that went to sleep shows its last picture the instant it is picked — drawn at
