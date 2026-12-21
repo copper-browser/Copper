@@ -1306,6 +1306,38 @@ enum ExtensionShims {
         const register = scripting.registerContentScripts.bind(scripting);
         put(scripting, "registerContentScripts", (scripts, ...rest) => register(Array.isArray(scripts) ? scripts.map((s) => mend(s)) : scripts, ...rest));
         const listed = typeof scripting.getRegisteredContentScripts === "function" ? scripting.getRegisteredContentScripts.bind(scripting) : null;
+        // Fork (script-store): the store of registered scripts never runs empty.
+        // Emptied, WebKit deletes its database but leaves the three files open for
+        // good (webkit.org/b/334269), and an update empties it for a moment too.
+        // Bitwarden's worker takes its script out and puts it back at every start,
+        // and Copper ran out of file handles in a day or two. So before either, one script
+        // of Copper's, for a page that can't exist, goes in, unseen by the extension.
+        const keeper = "copper-script-store";
+        const own = async (filter) => ((await listed(filter)) || []).filter((s) => s.id !== keeper);
+        const hold = async () => {
+          const ids = ((await listed()) || []).map((s) => s.id);
+          if (ids.length && !ids.includes(keeper)) await register([{ id: keeper, matches: ["https://copper.invalid/*"], js: [lead] }]).catch(() => {});
+        };
+        if (listed && typeof scripting.unregisterContentScripts === "function") {
+          const unregister = scripting.unregisterContentScripts.bind(scripting);
+          const answer = (p, callback) => {
+            if (typeof callback !== "function") return p;
+            p.then((v) => callback(v), (e) => withLastError(e, callback));
+          };
+          put(scripting, "getRegisteredContentScripts", (filter, callback) =>
+            typeof filter === "function" ? answer(own(), filter) : answer(own(filter), callback));
+          // No ids is all of them, to WebKit too, so the extension's own are named;
+          // one that went meanwhile fails the call, and what is left is named again.
+          const all = async (tries) => {
+            const ids = (await own()).map((s) => s.id);
+            if (ids.length) await unregister({ ids }).catch((e) => { if (!tries) throw e; return all(tries - 1); });
+          };
+          put(scripting, "unregisterContentScripts", (filter, callback) => {
+            const ids = filter && typeof filter !== "function" ? filter.ids : null;
+            const some = ids && !(Array.isArray(ids) && !ids.length);
+            return answer(hold().then(() => some ? unregister(filter) : all(3)), typeof filter === "function" ? filter : callback);
+          });
+        }
         if (typeof scripting.updateContentScripts === "function") {
           const update = scripting.updateContentScripts.bind(scripting);
           // An update may name the world or the files alone: the rest is the registration's.
@@ -1313,6 +1345,7 @@ enum ExtensionShims {
             const p = (async () => {
               const list = Array.isArray(scripts) ? scripts : [];
               const known = listed && list.some((s) => s && (!s.world || !s.js)) ? await listed({ ids: list.map((s) => s && s.id) }).catch(() => []) : [];
+              if (listed) await hold();
               return update(Array.isArray(scripts) ? scripts.map((s) => mend(s, known)) : scripts);
             })();
             if (typeof callback !== "function") return p;
@@ -1321,7 +1354,7 @@ enum ExtensionShims {
           if (background && listed) {
             listed().then((all) => {
               const stale = (all || []).filter((s) => s && main(s.world) && Array.isArray(s.js) && s.js.length && s.js[0] !== lead);
-              if (stale.length) return update(stale.map((s) => ({ id: s.id, js: led(s.js) })));
+              if (stale.length) return hold().then(() => update(stale.map((s) => ({ id: s.id, js: led(s.js) }))));
             }).catch(() => {});
           }
         }
