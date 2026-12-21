@@ -12,6 +12,8 @@ seconds while the Bitwarden app is closed.
   2. A native host that stays connected still talks both ways and stops with its port; then
      --connects hosts that exit at once (Bitwarden's proxy with its app closed) and as many
      `sendNativeMessage` round trips: ±10 again.
+  2b. A content script unregistered and registered again 30 times (Bitwarden's worker does it at
+     every start): the script store's open files stay flat too.
   3. A Copper that is up, deaf, and whose last pulse in the trail is at its limit is told apart
      from one that isn't running: `copper tabs` says it is out of file handles.
 
@@ -338,6 +340,36 @@ try:
     check(copper_pid() == probe and health(), "Copper is still up after messages to hosts that had exited", f"pid {probe} → {copper_pid()}")
     check(abs(now - was) <= slack, f"{2 * connects} native hosts leave the pipe count flat (±{slack})", f"{was} → {now}")
     check(abs(now - before) <= slack, f"the pipe count is where it started (±{slack})", f"{before} → {now}")
+
+    # 2b. content scripts registered anew, one by one, the way Bitwarden's worker does at every start:
+    # each time the store was empty in between, WebKit left its database's three files open.
+    def scriptdb():
+        out = subprocess.run(["lsof", "-p", str(copper_pid())], capture_output=True, text=True).stdout
+        return sum(1 for line in out.splitlines() if "RegisteredContentScripts.db" in line)
+
+    def job(name, count=0):
+        """What the worker itself answers; asked again while it is starting."""
+        for _ in range(5):
+            got = bench("ext-worker", ext, """
+              const channel = new BroadcastChannel("fdleak");
+              return await new Promise((done) => {
+                channel.onmessage = ({ data }) => { if ("answer" in data) { channel.close(); done(String(data.answer)); } };
+                channel.postMessage({ job: "%s", count: %d });
+                setTimeout(() => done(""), 15000);
+              });""" % (name, count)).stdout.strip()
+            if got:
+                return got
+        return ""
+
+    job("swap", 1)
+    was = scriptdb()
+    swapped = job("swap", 30)
+    time.sleep(1)
+    now = scriptdb()
+    print(f"  content script registered anew ×{swapped}  script store files open {was} → {now}  ({now - was:+d})", flush=True)
+    check(swapped == "30" and 0 < was and now <= was + slack, f"registering a content script anew leaves the script store's files flat (±{slack})", f"{was} → {now}")
+    seen = job("rules")
+    check(seen == "fixture error none error a,b 0", "the extension sees and removes only its own scripts", seen[:200])
 
     # 3. out of file handles is not "isn't running". The line is the pulse's own shape
     # (Breadcrumbs.swift), written into this throwaway world's trail; stopped, the probe is as
