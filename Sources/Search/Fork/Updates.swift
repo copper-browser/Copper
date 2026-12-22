@@ -139,7 +139,7 @@ final class Updates: ObservableObject {
 
     private weak var browser: Browser?
     private var timer: Timer?
-    private var stageFailed: Date?
+    private var stageFailed: (version: String, at: Date)?
     private var saved = Saved()
 
     var current: String { Fork.version }
@@ -283,7 +283,7 @@ final class Updates: ObservableObject {
                 persist()
                 if available {
                     // One that won't come down is tried again in the hour, not at every check.
-                    if stageError == nil || Self.due(last: stageFailed, every: 60 * 60) { stage() }
+                    if force || stageFailed?.version != found.version || Self.due(last: stageFailed?.at, every: 60 * 60) { stage() }
                 } else {
                     discardStaged()
                 }
@@ -379,7 +379,7 @@ final class Updates: ObservableObject {
                 }
             case .failure(let why), .unsigned(let why):
                 stageError = why
-                stageFailed = Date()
+                stageFailed = (want.version, Date())
                 Self.note("staging \(want.version) failed: \(why)")
                 // Once per version: the feed answered a moment ago, so this is
                 // not the quiet offline case, and it should be seen.
