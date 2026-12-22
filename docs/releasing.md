@@ -249,7 +249,7 @@ curl -fsSL https://github.com/copper-browser/Copper/releases/latest/download/cop
 ```
 
 Coppers still on GOOD or older stop being offered BAD at their next check (launch, then every
-six hours). Coppers already on BAD see GOOD as older and are offered nothing: step 2 is what
+quarter hour; every six hours up to 1.0.20261222.148). Coppers already on BAD see GOOD as older and are offered nothing: step 2 is what
 reaches them. **Don't delete the bad release**: the tap's cask still names its assets by tag
 (`releases/download/vBAD/…`) until step 2's release moves it, and `brew install` would 404.
 

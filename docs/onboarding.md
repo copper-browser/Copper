@@ -62,7 +62,7 @@ opening a page or finishing a Move in.
 
 ### Updates are automatic
 
-Copper checks its GitHub releases after launch and every six hours, downloads
+Copper checks its GitHub releases after launch and every quarter hour, downloads
 a newer build in the background and verifies it (checksum, bundle identity,
 code signature, and that it is signed with Copper's own certificate — the same
 one every release has, which is why the permissions you give Copper survive

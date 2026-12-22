@@ -15,7 +15,7 @@ the Mac's side of them.*
   - at launch (once the cloud link is ready),
   - whenever you link, unlink, sign in or sign out,
   - every six hours,
-  - with every update check (Settings › About › Updates › Check now included),
+  - with every update check, every quarter hour (Settings › About › Updates › Check now included),
   - and when the cloud says something changed.
 
   A new addon, or a new version, is downloaded and verified. Copper then offers it in the same
