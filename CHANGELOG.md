@@ -11,6 +11,8 @@ in [ROADMAP.md](ROADMAP.md).
 
 ## Unreleased
 
+- **A space's emoji is drawn whole.** Its right side was cut off, so 🟣 looked flat on one side. Fixed everywhere the icon shows: under the pinned tabs, at the foot of the sidebar, in Settings › Spaces and while you swipe between spaces.
+
 - **A folder opens like a drawer.** Its tabs are uncovered from the top as the tabs below slide down, cut off exactly at the moving edge, and covered again as it closes. Before, they appeared one by one and ran ahead of the space opening for them.
 
 - **Recently Cleaned is out of the sidebar.** The row under Today that listed the tabs Copper had tidied away is gone. They are still kept for a week: press ⌘K and type "recently cleaned", then part of a page's name to narrow it down, or pick *Restore All*.

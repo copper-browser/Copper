@@ -1,3 +1,5 @@
+Space icons are no longer cut off. An emoji you picked for a space, such as a purple circle, lost a slice of its right side under the pinned tabs and at the foot of the sidebar. It is now drawn whole there, in Settings › Spaces and while you swipe between spaces.
+
 Folders open like a drawer: their tabs slide out from under the folder, cut off cleanly at the edge, while the tabs below move down with it. New versions of Copper now show up by themselves within about 15 minutes, so you no longer need to look in Settings. And Recently Cleaned is gone from the sidebar; the tabs are still kept for a week, and typing "recently cleaned" in ⌘K brings them up.
 
 Folders in the sidebar open and close in place. Clicking one used to throw all your tabs up or down and slide them back. Now everything above the folder stays still, the tabs below it slide smoothly to make room, and the folder's own tabs appear as the space opens. It works the same for folders inside folders and for GitHub pull request folders.
