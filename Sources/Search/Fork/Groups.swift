@@ -412,6 +412,20 @@ final class Groups: ObservableObject {
             // name or by its last part when that is unambiguous.
             guard let g = group(matching: arg) else { return ["error": "no folder \(arg)"] }
             toggleCollapsed(g.id)
+        case "film":
+            // `groups film NAME DIR` clicks a folder and pictures the column
+            // every 16 ms until it stands still, as DIR/000.png (ms since the
+            // click) and on. A folder's name may hold spaces; a folder on disk may not.
+            guard let cut = arg.lastIndex(of: " "), let g = group(matching: String(arg[..<cut])) else { return ["error": "film NAME DIR"] }
+            let folder = String(arg[arg.index(after: cut)...])
+            ColumnScrollView.picture(to: folder + "/000.png")
+            let began = Date()
+            FolderFold.toggle(g.id, in: browser)
+            Timer.scheduledTimer(withTimeInterval: 0.016, repeats: true) { timer in
+                let ms = Int(Date().timeIntervalSince(began) * 1000)
+                if ms > 900 { timer.invalidate() }
+                MainActor.assumeIsolated { ColumnScrollView.picture(to: folder + String(format: "/%03d.png", ms)) }
+            }
         case "inside":
             guard words.count == 2, let parent = group(matching: words[0]) else { return ["error": "inside PARENT NAME"] }
             createInside(parent, named: words[1])

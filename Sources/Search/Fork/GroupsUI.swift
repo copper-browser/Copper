@@ -75,6 +75,13 @@ struct GroupedRows: View {
         let rows = self.rows
         let merged = paired.ids.isEmpty ? [:] : GroupedRows.merged(rows) { Split.shared.index[$0] }
         let hidden = Set(merged.values.flatMap { $0.map(\.id) })
+        // Fork (folder-fold): where each row stands in the folders around it.
+        let places = FolderFold.places(rows.compactMap { row in
+            switch row {
+            case .head(let group, _, _, let depth, _): (row.id, depth, group.id)
+            case .tab(let tab, _, _, let depth): hidden.contains(tab.id) ? nil : (row.id, depth, nil)
+            }
+        })
         let saved = block == .saved
         let anyHands = !drive.hands.isEmpty
         let activeID = browser.activeID
@@ -92,6 +99,7 @@ struct GroupedRows: View {
                         .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(SavedDrop.space)) } action: { frame in
                             if saved { drag.heads[group.id] = frame }
                         }
+                        .transition(FolderRowTransition(folders: places[row.id] ?? [:]))
                     // Onto the folder: its first place opens under it, open or shut.
                     if saved, let spot = drag.opens(.into(group.id), in: dragTarget) { SavedDropPlace(tint: tint, depth: spot.depth) }
                 case .tab(let tab, _, _, _) where hidden.contains(tab.id):
@@ -157,6 +165,7 @@ struct GroupedRows: View {
                     .zIndex(held ? 1 : 0)
                     .modifier(SideDragLift(held: held)) // Fork (motion): scale 1.02, shadow .12 r8 y3
                     .gesture(reorder(tab: tab, index: index, step: step))
+                    .transition(FolderRowTransition(folders: places[row.id] ?? [:]))
                     if saved, let spot = drag.opens(.after(tab.id), in: dragTarget) { SavedDropPlace(tint: tint, depth: spot.depth) }
                 }
             }
@@ -325,7 +334,7 @@ struct GroupHead: View, Equatable {
                 .fill(hovering ? tint.hover : .clear)
         )
         .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .onTapGesture { withAnimation(Motion.settle) { Groups.shared.toggleCollapsed(group.id) } }
+        .onTapGesture { FolderFold.toggle(group.id, in: browser) }
         .onHover { hovering = $0 }
         .contextMenu { menu }
         .popover(isPresented: $renaming) {
@@ -363,7 +372,7 @@ struct GroupHead: View, Equatable {
                 }
             }
         }
-        Button(group.collapsed ? "Expand" : "Collapse") { Groups.shared.toggleCollapsed(group.id) }
+        Button(group.collapsed ? "Expand" : "Collapse") { FolderFold.toggle(group.id, in: browser) }
         Button("New Folder Inside…") { draft = ""; adding = true }
         SharedFolderMenu(browser: browser, group: group) // Fork (ardia folders): Share Folder…, Fork/SharedFoldersUI.swift
         Divider()

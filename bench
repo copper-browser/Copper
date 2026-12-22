@@ -247,6 +247,7 @@
     ./bench groups [toggle NAME|inside PARENT NAME|plan [today]]
                                        folders: fold or open one (by its whole "A › B" name or
                                        its last part), or make one inside another
+    ./bench groups film NAME DIR       click a folder and picture the column every 16 ms, as DIR/<ms>.png
     ./bench sections [save ID|unsave ID|archive [HOURS]|window 12h|24h|48h|never|age ID HOURS]
                                        the sidebar's Saved and Today blocks: counts per space,
                                        move a tab across the seam, run the archive sweep now
@@ -810,6 +811,9 @@ def main(argv):
         request["arg"] = " ".join(args[1:]) if len(args) > 1 else ""
     elif verb in ("spaces", "groups", "sections", "agent", "ai", "updates", "bw", "op", "downloads", "drive", "ext-manager", "windows", "pace", "calendar", "pins", "covers"):
         request["op"] = args[0] if args else ("status" if verb in ("updates", "bw", "op", "drive", "pace", "covers") else "state" if verb == "calendar" else "list")
+        if verb == "groups" and request["op"] == "film" and len(args) > 2:
+            args[-1] = os.path.abspath(args[-1])
+            os.makedirs(args[-1], exist_ok=True)
         request["arg"] = " ".join(args[1:]) if len(args) > 1 else ""
     elif verb == "history":
         if not args or args[0] != "import" or len(args) < 2:
