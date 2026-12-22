@@ -3,8 +3,7 @@ import SwiftUI
 
 // Recently Cleaned (Ardia's, and Arc's archive): what the Today sweep, Clean
 // Up (⌥⌘K) and Clear took out of a space, kept a week and at most 100 a
-// space, so any of it comes back with a click: from the row at the foot of
-// Today (Fork/CleanedUI.swift) or from ⌘K.
+// space, so any of it comes back: from ⌘K. It has no row in the column.
 //
 // Only what a row needs to come back: its address, title, space and when.
 // Its mark is the site's, from the icon cache (`Marks`). One file,
@@ -166,24 +165,6 @@ final class Cleaned: ObservableObject {
             ["id": String(entry.id.uuidString.prefix(8)).lowercased(), "title": entry.title,
              "url": entry.url.absoluteString, "minutes": Int(Date().timeIntervalSince(entry.when) / 60)]
         }
-    }
-
-    /// `sections cleaned PATH [dark]`: the list as its popover draws it, off
-    /// screen, to a PNG (the popover itself is a window a probe can't picture).
-    func bench(picture path: String, dark: Bool, in browser: Browser) -> [String: Any] {
-        let host = NSHostingView(rootView: CleanedList(browser: browser) {}
-            .background(Palette.ground)
-            .environment(\.colorScheme, dark ? .dark : .light))
-        host.frame = NSRect(origin: .zero, size: host.fittingSize)
-        let window = NSWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: false)
-        window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
-        window.contentView = host
-        host.layoutSubtreeIfNeeded()
-        guard let picture = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { return ["error": "no picture"] }
-        host.cacheDisplay(in: host.bounds, to: picture)
-        guard let png = picture.representation(using: .png, properties: [:]) else { return ["error": "no png"] }
-        do { try png.write(to: URL(fileURLWithPath: path)) } catch { return ["error": "\(error)"] }
-        return ["path": path]
     }
 
     /// `sections restore ID|all`.

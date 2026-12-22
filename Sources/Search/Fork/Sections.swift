@@ -430,11 +430,6 @@ final class Sections: ObservableObject {
         case "cleanup":
             // ⌥⌘K, Clean Up: the sweep against the window (12 h while it is Never).
             note["archived"] = Cleaned.shared.cleanUp(in: browser)
-        case "cleaned":
-            // cleaned PATH [dark]: the Recently Cleaned list, as a PNG.
-            let words = arg.split(separator: " ").map(String.init)
-            guard let path = words.first else { return ["error": "sections cleaned PATH [dark]"] }
-            return Cleaned.shared.bench(picture: path, dark: words.contains("dark"), in: browser)
         case "restore":
             // restore ID|all: a Recently Cleaned entry (or all of this space's) back into Today.
             let answer = Cleaned.shared.bench(restore: arg, in: browser)
@@ -563,7 +558,7 @@ struct ArchiveLine: View {
     @ObservedObject var sections = Sections.shared
 
     var body: some View {
-        Line("Archive Today after", "Untouched rows below the New Tab line close themselves, and wait a week in Recently Cleaned. ⌥⌘K cleans up now.") {
+        Line("Archive Today after", "Untouched rows below the New Tab line close themselves, and can be found in ⌘K for a week. ⌥⌘K cleans up now.") {
             Segmented(options: Sections.Archive.allCases.map { ($0, $0.title) }, selection: $sections.archive)
         }
     }
