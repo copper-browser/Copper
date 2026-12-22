@@ -132,9 +132,12 @@ final class ColumnScrollView: NSScrollView {
         DispatchQueue.global(qos: .utility).async { try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path)) }
     }
 
-    /// `spaces scroll`: the column's scroll view as it stands.
+    /// `spaces scroll [Y]`: the column's scroll view as it stands, first put at Y (as far as it goes).
     @MainActor static func script(_ arg: String) -> [String: Any] {
         guard let scroll = column else { return ["error": "no column"] }
+        if let y = Double(arg) {
+            scroll.contentView.scroll(to: scroll.contentView.constrainBoundsRect(scroll.contentView.bounds.offsetBy(dx: 0, dy: y - scroll.contentView.bounds.minY)).origin)
+        }
         func name(_ e: NSScrollView.Elasticity) -> String { e == .allowed ? "allowed" : e == .none ? "none" : "automatic" }
         return ["y": Double(scroll.contentView.bounds.minY.rounded()),
                 "visible": Double(scroll.contentView.bounds.height.rounded()),

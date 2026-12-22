@@ -14,8 +14,8 @@ the rows still moving out of their way.
   3. Shut while scrolled to the foot of the column, the rows under the folder
      have nowhere to go: they stand still, and those above come down to them.
 
-A fresh SEARCH_PROBE world with the column drawn in a window behind the others;
-no network needed, no real Copper world touched.
+A fresh SEARCH_PROBE world, headless: in a window on screen, the pointer resting
+on it lights a row. No network needed, no real Copper world touched.
 
     ./build.sh && docs/fixtures/folder-fold-e2e.py [--app build/Copper.app]
 """
@@ -113,7 +113,7 @@ folder.mkdir(parents=True)
     "tabs": [{"url": f"file://{root}/docs/fixtures/heavy.html?name=Row%20{i}", "title": f"Row {i}", "space": space, "saved": True} for i in range(1, 61)]}))
 for key, kind, value in [("bench", "-bool", "true"), ("welcomed", "-bool", "true"), ("sidebar", "-bool", "true")]:
     subprocess.run(["defaults", "write", domain, key, kind, value], check=True)
-copper = subprocess.Popen([str(app / "Contents/MacOS/Copper")], env={**os.environ, "SEARCH_PROBE": world},
+copper = subprocess.Popen([str(app / "Contents/MacOS/Copper")], env={**os.environ, "SEARCH_PROBE": world, "SEARCH_HEADLESS": "1"},
                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 try:
     for _ in range(60):
@@ -132,7 +132,7 @@ try:
     for how in ("shut", "open"):
         drawer("Outer", f"a folder with one inside it, {how}", how == "open", 100)
         drawer("Tall", f"a folder taller than the column, {how}", how == "open", 100)
-    bench("wheel", "4000", "--at", "120,400")
+    bench("spaces", "scroll", "100000")
     time.sleep(1.5)
     shots = film("Last", "shut at the foot of the column")
 

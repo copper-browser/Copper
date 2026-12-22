@@ -149,7 +149,7 @@ struct GroupedRows: View {
     }
 
     @ViewBuilder
-    private func line(_ row: FolderRow, merged: [Tab.ID: [Tab]], hidden: Set<Tab.ID>, drawer: [FolderRow]? = nil, push: CGFloat = 0) -> some View {
+    private func line(_ row: FolderRow, merged: [Tab.ID: [Tab]], hidden: Set<Tab.ID>, drawer: [FolderRow]? = nil, push: CGFloat = 0, held inDrawer: Bool = false) -> some View {
         let saved = block == .saved
         let anyHands = !drive.hands.isEmpty
         let activeID = browser.activeID
@@ -166,7 +166,7 @@ struct GroupedRows: View {
                     if saved { drag.heads[group.id] = frame }
                 }
                 .drawer(drawer == nil ? nil : fold.moves[group.id]?.out, rows: drawer?.prefix(FolderFold.most(browser)).count ?? 0) {
-                    ForEach(drawer?.prefix(FolderFold.most(browser)) ?? []) { row in AnyView(line(row, merged: merged, hidden: hidden)) }
+                    ForEach(drawer?.prefix(FolderFold.most(browser)) ?? []) { row in AnyView(line(row, merged: merged, hidden: hidden, held: true)) }
                 }
                 .offset(y: push)
             // Onto the folder: its first place opens under it, open or shut.
@@ -233,7 +233,7 @@ struct GroupedRows: View {
             .offset(y: held ? travel - CGFloat(index - from) * step : 0)
             .zIndex(held ? 1 : 0)
             .modifier(SideDragLift(held: held)) // Fork (motion): scale 1.02, shadow .12 r8 y3
-            .gesture(reorder(tab: tab, index: index, step: step))
+            .gesture(reorder(tab: tab, index: index, step: step), including: inDrawer ? .subviews : .all)
             .offset(y: push)
             if saved, let spot = drag.opens(.after(tab.id), in: dragTarget) { SavedDropPlace(tint: tint, depth: spot.depth) }
         }

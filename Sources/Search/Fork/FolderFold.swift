@@ -105,12 +105,14 @@ final class FolderFold: ObservableObject {
 
     /// Ends the move once it stands still (by then under a point to go): on
     /// the clock, as an animation in a column off screen never says it is done.
-    /// Not under a held button: the row in the hand is the drawer's, and gone
-    /// with it, and its drag would never hear that it ended.
+    /// Not under a held button: the row pressed may be the drawer's, and gone
+    /// with it, and the click would be lost. (A drag is an ordinary row's: the
+    /// drawer's have none.)
     private func settle(_ id: UUID, _ click: Int?, after seconds: TimeInterval) {
         DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { [weak self] in
             guard let self, moves[id]?.click == click else { return }
-            if NSEvent.pressedMouseButtons != 0 { settle(id, click, after: 0.05) } else { finish(id) }
+            let dragging = moves[id]?.browser.map { SideDrag.of($0).active } ?? false
+            if NSEvent.pressedMouseButtons != 0, !dragging { settle(id, click, after: 0.05) } else { finish(id) }
         }
     }
 
