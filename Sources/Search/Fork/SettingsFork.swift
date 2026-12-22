@@ -368,7 +368,7 @@ struct UpdatesPage: View {
             return updates.error == nil ? line : line + " · couldn’t check again just now"
         }
         if let error = updates.error { return error }
-        guard updates.latest != nil else { return "Not checked yet — Copper looks every six hours on its own" }
+        guard updates.latest != nil else { return "Not checked yet — Copper looks every quarter hour on its own" }
         return "Up to date"
     }
 

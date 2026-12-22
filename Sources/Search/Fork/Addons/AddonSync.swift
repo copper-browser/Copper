@@ -4,7 +4,7 @@ import Foundation
 // and keeping what it answers (contract §6.2–6.3). Modelled on
 // CloudIntelligence: started once at launch (MCP.start), asked again when
 // the link or the account changes, when the event stream says `addons`, when
-// Copper looks for its own update (launch, every six hours, Check for
+// Copper looks for its own update (launch, every quarter hour, Check for
 // Updates — the Updates.check hook) and every six hours of its own.
 //
 // An answer is turned into a plan (AddonState.swift). A slot whose addon was

@@ -139,6 +139,7 @@ final class Updates: ObservableObject {
 
     private weak var browser: Browser?
     private var timer: Timer?
+    private var stageFailed: (version: String, at: Date)?
     private var saved = Saved()
 
     var current: String { Fork.version }
@@ -220,9 +221,15 @@ final class Updates: ObservableObject {
 
     // MARK: - launch and checking
 
+    /// A new Copper shows up by itself within the quarter hour. Six hours,
+    /// as it was, sent people to Settings to look for it. The feed is one
+    /// small file on GitHub's CDN.
+    nonisolated static let every: TimeInterval = 15 * 60
+
     /// Attach once the Browser exists. The five-second delay leaves session
     /// restoration and the first window draw alone; after that, a long-lived
-    /// Copper checks every six hours without asking the user to remember.
+    /// Copper checks on the clock, and when you come back to it or the Mac
+    /// wakes, if the last check is that old.
     func start(for browser: Browser) {
         self.browser = browser
         settleAtLaunch()
@@ -231,19 +238,33 @@ final class Updates: ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in
             self?.check(force: false)
         }
-        timer = Timer.scheduledTimer(withTimeInterval: 6 * 60 * 60, repeats: true) { [weak self] _ in
+        // More often than `every`, so a check is never a whole turn late.
+        timer = Timer.scheduledTimer(withTimeInterval: Self.every / 3, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.check(force: false) }
         }
-        timer?.tolerance = 15 * 60
+        timer?.tolerance = 60
+        for (center, name) in [(NotificationCenter.default, NSApplication.didBecomeActiveNotification),
+                               (NSWorkspace.shared.notificationCenter, NSWorkspace.didWakeNotification)] {
+            center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.check(force: false) }
+            }
+        }
     }
 
-    /// `force` is the Settings/⌘K action. Automatic calls are ignored for six
-    /// hours after the previous attempt, including a failed/offline attempt.
+    /// Whether a check nobody asked for is due. A clock set back is no reason to wait.
+    nonisolated static func due(last: Date?, now: Date = Date(), every: TimeInterval = Updates.every) -> Bool {
+        guard let last else { return true }
+        let since = now.timeIntervalSince(last)
+        return since >= every || since < 0
+    }
+
+    /// `force` is the Settings/⌘K action. Automatic calls are ignored until
+    /// `every` after the previous attempt, including a failed/offline attempt.
     /// A newer release is staged as soon as it is seen.
     func check(force: Bool = false) {
+        guard force || Self.due(last: checkedAt) else { return }
         AddonSync.shared.updatesChecked(force: force) // Fork (addons): addons are looked for at every update check
         guard !checking else { return }
-        if !force, let checkedAt, Date().timeIntervalSince(checkedAt) < 6 * 60 * 60 { return }
         checking = true
         let url = manifestURL
         Task { [weak self] in
@@ -261,7 +282,8 @@ final class Updates: ObservableObject {
                 saved.latest = found
                 persist()
                 if available {
-                    stage()
+                    // One that won't come down is tried again in the hour, not at every check.
+                    if force || stageFailed?.version != found.version || Self.due(last: stageFailed?.at, every: 60 * 60) { stage() }
                 } else {
                     discardStaged()
                 }
@@ -357,6 +379,7 @@ final class Updates: ObservableObject {
                 }
             case .failure(let why), .unsigned(let why):
                 stageError = why
+                stageFailed = (want.version, Date())
                 Self.note("staging \(want.version) failed: \(why)")
                 // Once per version: the feed answered a moment ago, so this is
                 // not the quiet offline case, and it should be seen.
