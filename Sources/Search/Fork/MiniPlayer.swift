@@ -137,19 +137,37 @@ final class MiniPlayer: ObservableObject {
 
     // MARK: - bench
 
-    /// `player` what the strip shows; `player toggle|skip N|hide|go`;
-    /// `player away|back`: the window left / back, as when Copper goes to
-    /// the back or the window is covered (the video floats, then lands).
+    /// Lets a silent fixture exercise the same policy as a known video site.
+    private(set) static var benchKnownTab: Tab.ID?
+
+    /// `player` what the strip shows; `player toggle|skip N|hide|go`.
+    /// `player float` runs View › Float Video; `player automatic [on|off]`
+    /// reads or changes the tab-switch picture-in-picture preference.
     static func bench(_ request: [String: Any], in browser: Browser) -> [String: Any] {
         let player = shared
         let arg = request["arg"] as? String ?? ""
+        var posted: String?
         switch request["op"] as? String ?? "state" {
         case "toggle": player.toggle()
         case "skip": player.skip(Double(arg) ?? 15)
         case "hide": player.hide()
         case "go": if let tab = player.tab { browser.select(tab) }
-        case "away": browser.away(true, now: true)
-        case "back": browser.away(false, now: true)
+        case "float": browser.toggleFloat()
+        case "automatic":
+            if arg == "on" || arg == "off" { browser.prefs.automaticPictureInPicture = arg == "on" }
+        case "known-site" where Store.testing:
+            benchKnownTab = browser.activeID
+        case "notify" where Store.testing:
+            let center = NotificationCenter.default
+            switch arg {
+            case "resign": center.post(name: NSApplication.didResignActiveNotification, object: NSApp)
+            case "active": center.post(name: NSApplication.didBecomeActiveNotification, object: NSApp)
+            case "occlusion":
+                guard let window = Windows.window(of: browser) else { return ["error": "no test window"] }
+                center.post(name: NSWindow.didChangeOcclusionStateNotification, object: window)
+            default: return ["error": "expected resign, active or occlusion"]
+            }
+            posted = arg
         case "land": return FloatLand.start(arg.isEmpty ? "tab" : arg, in: browser) // Fork (float-land)
         case "landed": return FloatLand.result()
         default: break
@@ -158,6 +176,7 @@ final class MiniPlayer: ObservableObject {
         return ["tab": player.tabID?.uuidString ?? "", "shown": player.shown(in: browser) != nil, "title": now.title, "artist": now.artist,
                 "artwork": now.artwork?.absoluteString ?? "", "playing": now.playing, "at": now.at, "length": now.length,
                 "video": now.video, "found": now.found, "floating": browser.active?.floating ?? false,
+                "automatic": browser.prefs.automaticPictureInPicture, "posted": posted ?? "",
                 "floatingAny": Windows.all.flatMap(\.tabs).contains(where: \.floating)]
     }
 }

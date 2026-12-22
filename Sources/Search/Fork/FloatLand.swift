@@ -1,9 +1,9 @@
 import AppKit
 import WebKit
 
-// Fork (float-land): `./bench player land [tab|back|button]` — a floating
-// video brought home (its tab picked, Copper back in front, or the little
-// window's ↗), timed from the ask: when the page is back in the window, its
+// Fork (float-land): `./bench player land [tab|button]` — a floating
+// video brought home (its tab picked or the little window's ↗), timed
+// from the ask: when the page is back in the window, its
 // next presentation, when it is seen (full opacity), and from the page
 // itself (requestVideoFrameCallback) the first frame drawn, when the video
 // stopped changing size, the longest gap between frames, any jump in the
@@ -17,7 +17,7 @@ enum FloatLand {
 
     static func start(_ how: String, in browser: Browser) -> [String: Any] {
         guard let id = browser.floating, let tab = browser.tabs.first(where: { $0.id == id }), let web = tab.built else {
-            return ["error": "nothing floating: `player away`, or leave a tab that plays"]
+            return ["error": "nothing floating: `player float`, or leave a tab that plays"]
         }
         last = ["error": "still timing"]
         web.callAsyncJavaScript(arm, arguments: [:], in: nil, in: .page) { armed in // the page's world: it reads where Isolate left the page
@@ -26,7 +26,6 @@ enum FloatLand {
                 let t0 = Date().timeIntervalSince1970 * 1000
                 let clock = { Date().timeIntervalSince1970 * 1000 - t0 }
                 switch how {
-                case "back": browser.away(false, now: true)
                 case "button": browser.floater.onReturn?()
                 default: browser.select(tab)
                 }
@@ -157,30 +156,5 @@ final class FloatFit: NSView {
         setBoundsSize(NSSize(width: frame.width / scale, height: frame.height / scale))
         page.frame = NSRect(x: (bounds.width - held.width) / 2, y: (bounds.height - held.height) / 2,
                             width: held.width, height: held.height)
-    }
-}
-
-extension FloatFit {
-    /// Fork (float-land): coming back to the tab already in front (Copper
-    /// back from another app), the page is drawn once without its float
-    /// styling, out of sight in the little window, before it lands — so
-    /// the tab never shows the floated picture (the video over the whole
-    /// page) for the frames until WebKit draws it there. No later than
-    /// 0.15 s.
-    static func unfloat(_ web: WKWebView, then land: @escaping () -> Void) {
-        guard web.superview is FloatFit, let window = web.window else { return land() }
-        window.alphaValue = 0
-        var done = false
-        let once = {
-            guard !done else { return }
-            done = true
-            land()
-        }
-        web.evaluateJavaScript(Isolate.off) { _, _ in
-            MainActor.assumeIsolated {
-                if let page = web as? PageView { page.afterNextPresentation(once) } else { once() }
-            }
-        }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: once)
     }
 }
