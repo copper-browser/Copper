@@ -1,3 +1,5 @@
+Copper gives memory back while you keep pages open. A heavy page such as YouTube drops what it only cached as it grows, with no reload: your place, the video and anything typed stay put. Pinned tabs get this too. And a heavy page in a window you haven't seen for half an hour (behind another app, hidden or minimised) now sleeps, and loads again as the window comes back. Pins, anything playing, calls, downloads and anything you typed stay awake.
+
 Copper stays healthy when you leave it open for days. With Bitwarden's extension on, it could slowly run out of room to open files; after a day or two agents couldn't reach it, and it stopped saving tabs and history until you restarted it. That's fixed. Agents are also quicker: each click, form or page change now tells them what it changed, so they don't have to read the whole page again.
 
 Jev Turbo now uses Jev 1.16 by default, whether it reads the page as text or looks at a screenshot. If you use MX or picked a specific model, Copper keeps your choice.
