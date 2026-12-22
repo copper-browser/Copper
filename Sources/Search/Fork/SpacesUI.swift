@@ -43,7 +43,9 @@ struct SpaceGlyph: View {
         let tint = SpaceTint(space: space, dark: dark)
         Group {
             if let emoji = space.emoji {
-                Text(emoji).font(.system(size: size * (bare ? 0.9 : 0.6)))
+                // An emoji's advance is wider than the square: held to the
+                // square's width, Text cuts its right side off.
+                Text(emoji).font(.system(size: size * (bare ? 0.9 : 0.6))).fixedSize()
             } else if let symbol = space.symbol {
                 Image(systemName: symbol)
                     .font(.system(size: size * (bare ? 0.78 : 0.48), weight: .semibold))

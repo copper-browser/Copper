@@ -1,3 +1,5 @@
+import AppKit
+import SwiftUI
 import Testing
 @testable import Search
 
@@ -18,4 +20,22 @@ import Testing
     #expect(Space(name: "🚀🔥✨", hue: nil).title == "🚀🔥✨")
     #expect(Space(name: "🏠", hue: nil).title == "🏠")
     #expect(Space(name: "Jo", hue: nil).title == "Jo")
+}
+
+// The square is narrower than an emoji's advance; Text held to it lost the
+// right side (🟣 drew 15 pt wide and 18 tall).
+@MainActor @Test(arguments: [13, 14, 16, 20] as [CGFloat])
+func emojiIsDrawnWhole(size: CGFloat) throws {
+    let glyph = SpaceGlyph(space: Space(name: "BSQ", hue: nil, icon: "🟣"), size: size, dark: true, bare: true)
+    let renderer = ImageRenderer(content: glyph.padding(size))
+    renderer.scale = 2
+    let bitmap = NSBitmapImageRep(cgImage: try #require(renderer.cgImage))
+    var xs: [Int] = [], ys: [Int] = []
+    for y in 0..<bitmap.pixelsHigh {
+        for x in 0..<bitmap.pixelsWide where (bitmap.colorAt(x: x, y: y)?.alphaComponent ?? 0) > 0.2 {
+            xs.append(x); ys.append(y)
+        }
+    }
+    let wide = try #require(xs.max()) - xs.min()!, tall = try #require(ys.max()) - ys.min()!
+    #expect(abs(wide - tall) <= 2, "a circle \(wide) px wide and \(tall) px tall")
 }
