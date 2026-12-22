@@ -10,6 +10,7 @@ the rows still moving out of their way.
   2. The same with a folder inside another, and one taller than the column.
   3. Shut while scrolled to the foot of the column, nothing jumps: from one
      picture to the next the rows move by a part of the way, not all of it.
+     Clicked again before it is shut, the column is not scrolled further down.
 
 A fresh SEARCH_PROBE world with the column drawn in a window behind the others;
 no network needed, no real Copper world touched.
@@ -66,7 +67,7 @@ def film(name, label):
     to.mkdir()
     said = bench("groups", "film", name, str(to))
     time.sleep(2)
-    shots = sorted(to.glob("*.png"))
+    shots = sorted(to.glob("*.png"), key=lambda shot: int(shot.stem))
     if len(shots) < 8: fail(f"{label}: only {len(shots)} pictures ({said[:200]})")
     return [(int(s.stem), pixels(s)) for s in shots]
 
@@ -111,18 +112,34 @@ try:
     shots = film("Last", "shut at the foot of the column")
 
     def shift(a, b):
-        """How far down b's rows stand from a's, by the best match of a band of them."""
-        band, best = a[60:180], (0, 0)
-        for by in range(0, 300):
-            same = sum(x == y for x, y in zip(band, b[60 + by:180 + by]))
-            if same > best[0]: best = (same, by)
-        return best[1]
+        """How far down b's rows stand from a's: where a band of a's titles differs least."""
+        band = [row[70 * 4:112 * 4:4] for row in a[60:180]] # one channel, over the titles' numbers
+        strip = [row[70 * 4:112 * 4:4] for row in b]
+        def off(by): return sum(abs(x - y) for one, two in zip(band, strip[60 + by:180 + by]) for x, y in zip(one, two))
+        return min(range(0, 300), key=off)
 
     way = shift(shots[0][1], shots[-1][1])
     if way < 150: fail(f"the column did not follow the folder at its foot: {way} points")
-    first = shift(shots[0][1], shots[1][1])
-    if first > way / 2: fail(f"the column jumped {first} of {way} points in {shots[1][0]} ms")
-    print(f"ok   shut at the foot of the column: {way} points, {first} of them in the first {shots[1][0]} ms")
+    at = [shift(shots[0][1], rows) for _, rows in shots]
+    # No two pictures further apart than the curve goes in the time between them, and a little.
+    for (a, b), (ms, _), (then, _) in zip(zip(at, at[1:]), shots[1:], shots):
+        most = way * min(1, 0.25 + (ms - then) / 100)
+        if abs(b - a) > most: fail(f"the column jumped {b - a} of {way} points between {then} and {ms} ms")
+    print(f"ok   shut at the foot of the column: {way} points, at " + ", ".join(f"{ms} ms {y}" for (ms, _), y in zip(shots, at) if ms < 350))
+    # Clicked again while it shuts: back open, the scroll where it was.
+    bench("wheel", "4000", "--at", "120,400")
+    bench("groups", "toggle", "Last")
+    time.sleep(1)
+    bench("wheel", "-30", "--at", "120,400")
+    time.sleep(1)
+    before = json.loads(bench("spaces", "scroll"))["y"]
+    (films / "twice").mkdir()
+    bench("groups", "film", "Last", str(films / "twice"))
+    bench("groups", "film", "Last", str(films / "twice"))
+    time.sleep(2)
+    after = json.loads(bench("spaces", "scroll"))["y"]
+    if after > before + 1: fail(f"a second click scrolled the column down, {before} to {after}")
+    print(f"ok   clicked twice at the foot: the column stands at {after}, from {before}")
     print("PASS folder-fold")
     shutil.rmtree(films)
 finally:

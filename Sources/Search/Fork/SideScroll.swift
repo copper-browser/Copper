@@ -175,8 +175,9 @@ final class ColumnClip: NSClipView {
         let time = CACurrentMediaTime()
         let end = max(0, (documentView?.frame.height ?? 0) - bounds.height)
         if now.began == nil, now.from > end { now.began = time }
-        // Over, or nothing to make up, or no longer ours to move.
-        guard bounds.minY == now.at, time - (now.began ?? now.clicked) < (now.began == nil ? 0.1 : 0.6) else {
+        // Over, or nothing to make up, or no longer ours to move: the wheel
+        // has it, or the rows came back (a second click, another space).
+        guard bounds.minY == now.at, now.began == nil || end < now.from, time - (now.began ?? now.clicked) < (now.began == nil ? 0.1 : 0.6) else {
             now.link.invalidate()
             fold = nil
             return scroll(to: constrainBoundsRect(bounds).origin)
@@ -188,8 +189,18 @@ final class ColumnClip: NSClipView {
         fold = now
     }
 
+    /// The link holds this view, and is only heard from on a display.
+    override func viewWillMove(toWindow window: NSWindow?) {
+        super.viewWillMove(toWindow: window)
+        guard window == nil else { return }
+        fold?.link.invalidate()
+        fold = nil
+    }
+
     override func constrainBoundsRect(_ proposed: NSRect) -> NSRect {
-        fold == nil ? super.constrainBoundsRect(proposed) : proposed
+        var rect = super.constrainBoundsRect(proposed)
+        if fold != nil { rect.origin.y = max(0, proposed.minY) }
+        return rect
     }
 
     override func scroll(to newOrigin: NSPoint) {

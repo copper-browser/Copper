@@ -53,7 +53,8 @@ struct LiveFolderView: View {
                 } else if folder.refreshed == nil {
                     note("Loading…", symbol: "arrow.triangle.2.circlepath", ink: tint.muted) {}
                 }
-                ForEach(folder.items) { item in
+                let notes = folder.problem == nil ? 0 : 1
+                ForEach(Array(folder.items.enumerated()), id: \.element.id) { at, item in
                     LiveItemRow(browser: browser, folder: folder.id, item: item, unread: folder.unread(item), tint: tint)
                         .padding(.leading, Folders.step)
                         // A folder's hair down from its glyph, as GroupedRows draws it.
@@ -64,10 +65,10 @@ struct LiveFolderView: View {
                                 .padding(.vertical, 3)
                                 .offset(x: SideBar.rowInset + 7.5)
                         }
+                        .transition(FolderRowTransition(folders: [folder.id: .init(top: notes + at, height: notes + folder.items.count)])) // Fork (folder-fold)
                 }
             }
         }
-        .animation(Motion.settle, value: folder.collapsed)
     }
 
     private var header: some View {
@@ -98,7 +99,7 @@ struct LiveFolderView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(hovering ? tint.hover : .clear))
         .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .onTapGesture { withAnimation(Motion.settle) { live.toggle(folder.id) } }
+        .onTapGesture { FolderFold.move(folder.id, in: browser) { live.toggle(folder.id) } } // Fork (folder-fold)
         .onHover { hovering = $0 }
         .contextMenu { LiveFolderMenu(browser: browser, folder: folder, rename: { draft = folder.name; renaming = true }) }
         .popover(isPresented: $renaming) {
@@ -231,7 +232,7 @@ struct LiveFolderMenu: View {
             }
         }
         Button("Rename…", action: rename)
-        Button(folder.collapsed ? "Expand" : "Collapse") { live.toggle(folder.id) }
+        Button(folder.collapsed ? "Expand" : "Collapse") { FolderFold.move(folder.id, in: browser) { live.toggle(folder.id) } }
         Divider()
         Button(live.hasToken ? "GitHub Token…" : "Add GitHub Token…") { GitHubTokenSheet.show(browser: browser) }
         Button("Remove Live Folder", role: .destructive) { live.remove(folder.id) }

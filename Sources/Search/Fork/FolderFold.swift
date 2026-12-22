@@ -17,11 +17,16 @@ enum FolderFold {
     private static var until = Date.distantPast
 
     static func toggle(_ id: UUID, in browser: Browser) {
+        move(id, in: browser) { Groups.shared.toggleCollapsed(id) }
+    }
+
+    /// Runs `change`, which opens or shuts the folder `id`, on the curve.
+    static func move(_ id: UUID, in browser: Browser, _ change: () -> Void) {
         folder = id
         until = Date().addingTimeInterval(0.6)
-        let still = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        if !still { (SideDrag.of(browser).scroll?.contentView as? ColumnClip)?.follow() }
-        withAnimation(still ? nil : .spring(spring)) { Groups.shared.toggleCollapsed(id) }
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return change() }
+        (SideDrag.of(browser).scroll?.contentView as? ColumnClip)?.follow()
+        withAnimation(.spring(spring), change)
     }
 
     /// Where a row stands in the folder that is moving, if it is in it.
