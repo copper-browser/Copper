@@ -135,7 +135,8 @@ What the sweep, ⌥⌘K and Clear take out of a space (`Fork/Cleaned.swift`,
 `cleaned.json`): address, title, space and when, the mark from the icon
 cache. Kept a week, at most 100 a space (the newest), one entry a page; a
 private tab never goes in, and Clear's Undo takes its entries back out. They
-are found with ⌘K, not in the column: *Recently Cleaned · title* comes back
+are found with ⌘K, not in the column: "recently cleaned", or that and part of
+the title, lists them, and *Recently Cleaned · title* comes back
 asleep at the top of Today and in front; *Restore All Recently Cleaned*
 brings the space's lot back the same way, asleep. Tidy never closes a tab, so
 its leftovers stay loose in Today until the sweep takes them. A move in from Arc puts

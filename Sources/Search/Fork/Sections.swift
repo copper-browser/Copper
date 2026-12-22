@@ -558,7 +558,7 @@ struct ArchiveLine: View {
     @ObservedObject var sections = Sections.shared
 
     var body: some View {
-        Line("Archive Today after", "Untouched rows below the New Tab line close themselves, and can be found in ⌘K for a week. ⌥⌘K cleans up now.") {
+        Line("Archive Today after", "Untouched rows below the New Tab line close themselves, and stay in ⌘K under “recently cleaned” for a week. ⌥⌘K cleans up now.") {
             Segmented(options: Sections.Archive.allCases.map { ($0, $0.title) }, selection: $sections.archive)
         }
     }
