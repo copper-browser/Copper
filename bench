@@ -245,6 +245,7 @@
                                        Green Teal Blue Indigo Pink Red
     ./bench groups [new NAME|assign ID NAME|remove ID|dissolve NAME]
     ./bench groups [toggle NAME|inside PARENT NAME|plan [today]]
+    ./bench groups film NAME DIR       click a folder and picture the column every 16 ms, as DIR/<ms>.png
                                        folders: fold or open one (by its whole "A › B" name or
                                        its last part), or make one inside another
     ./bench sections [save ID|unsave ID|archive [HOURS]|window 12h|24h|48h|never|age ID HOURS]

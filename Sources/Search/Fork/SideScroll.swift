@@ -121,6 +121,17 @@ final class ColumnScrollView: NSScrollView {
         return self
     }
 
+    /// `groups film`: the column as it is drawn at this moment, to a PNG.
+    @MainActor static func picture(to path: String) {
+        // A pixel a point: quick enough to picture a third of a second many times.
+        guard let view = column, let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(view.bounds.width), pixelsHigh: Int(view.bounds.height),
+                                                            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                                            colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else { return }
+        rep.size = view.bounds.size
+        view.cacheDisplay(in: view.bounds, to: rep)
+        DispatchQueue.global(qos: .utility).async { try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path)) }
+    }
+
     /// `spaces scroll`: the column's scroll view as it stands.
     @MainActor static func script(_ arg: String) -> [String: Any] {
         guard let scroll = column else { return ["error": "no column"] }
@@ -138,6 +149,48 @@ final class ColumnScrollView: NSScrollView {
 final class ColumnClip: NSClipView {
     @MainActor static private(set) var stepping = false
     private var settle: DispatchWorkItem?
+    /// Fork (folder-fold): a folder shutting near the foot of the column. The
+    /// rows end higher at once, and the scroll would jump up to meet them; it
+    /// goes there on the folder's own curve instead.
+    private var fold: Fold?
+    private struct Fold {
+        let link: CADisplayLink
+        let clicked: CFTimeInterval
+        let from: CGFloat
+        /// Where this put the scroll last; anywhere else, the wheel has it.
+        var at: CGFloat
+        /// When the rows began to move: the pass that made the column shorter.
+        var began: CFTimeInterval?
+    }
+
+    func follow() {
+        fold?.link.invalidate()
+        let link = displayLink(target: self, selector: #selector(step))
+        fold = Fold(link: link, clicked: CACurrentMediaTime(), from: bounds.minY, at: bounds.minY)
+        link.add(to: .main, forMode: .common)
+    }
+
+    @objc private func step() {
+        guard var now = fold else { return }
+        let time = CACurrentMediaTime()
+        let end = max(0, (documentView?.frame.height ?? 0) - bounds.height)
+        if now.began == nil, now.from > end { now.began = time }
+        // Over, or nothing to make up, or no longer ours to move.
+        guard bounds.minY == now.at, time - (now.began ?? now.clicked) < (now.began == nil ? 0.1 : 0.6) else {
+            now.link.invalidate()
+            fold = nil
+            return scroll(to: constrainBoundsRect(bounds).origin)
+        }
+        if let began = now.began {
+            super.scroll(to: NSPoint(x: bounds.minX, y: now.from + (end - now.from) * FolderFold.spring.value(target: 1.0, time: time - began)))
+            now.at = bounds.minY
+        }
+        fold = now
+    }
+
+    override func constrainBoundsRect(_ proposed: NSRect) -> NSRect {
+        fold == nil ? super.constrainBoundsRect(proposed) : proposed
+    }
 
     override func scroll(to newOrigin: NSPoint) {
         ColumnClip.stepping = true
@@ -194,6 +247,11 @@ struct ColumnMotion<Content: View>: View {
         content()
             .animation(Motion.glide, value: browser.editingTab)
             .animation(Motion.settle, value: browser.tabs.map(\.id))
+            // Fork (folder-fold): held to the top. AppKit gives the hosting view
+            // its new height a beat after the rows have it, and SwiftUI centres
+            // rows in a view of another height: a folder opened, and the whole
+            // column jumped by half of it and slid back.
+            .frame(minHeight: 0, maxHeight: .infinity, alignment: .top)
     }
 }
 
