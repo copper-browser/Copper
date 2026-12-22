@@ -7,9 +7,12 @@ the rows still moving out of their way.
 
   1. Opening and shutting a folder, pictured every 16 ms: what stands above it
      is the same, pixel for pixel, in every picture.
-  2. The same with a folder inside another, and one taller than the column.
-  3. Shut while scrolled to the foot of the column, nothing jumps: from one
-     picture to the next the rows move by a part of the way, not all of it.
+  2. It is a drawer: above its edge, every picture is the folder open, pixel
+     for pixel; below it, the rows under the folder, on the edge. The first
+     version faded the folder's rows in, and they ran ahead of the edge.
+     Checked with a folder inside another, and one taller than the column.
+  3. Shut while scrolled to the foot of the column, the rows under the folder
+     have nowhere to go: they stand still, and those above come down to them.
 
 A fresh SEARCH_PROBE world with the column drawn in a window behind the others;
 no network needed, no real Copper world touched.
@@ -71,13 +74,36 @@ def film(name, label):
     return [(int(s.stem), pixels(s)) for s in shots]
 
 
-def still(name, label, above):
-    """Nothing in the first `above` points moves while the folder does."""
+def part(rows, top, bottom, left=20, right=200):
+    return [row[left * 4:right * 4] for row in rows[top:bottom]]
+
+
+def shift(a, b, top, tall=120, most=300):
+    """How far down b's rows stand from a's: where a band of a's titles differs least."""
+    band = [row[45 * 4:112 * 4:4] for row in a[top:top + tall]]  # one channel, over the titles
+    strip = [row[45 * 4:112 * 4:4] for row in b]
+    def off(by):
+        pairs = list(zip(band, strip[top + by:]))
+        return sum(abs(x - y) for one, two in pairs for x, y in zip(one, two)) / len(pairs)
+    return min(range(0, min(most, len(b) - top - 40)), key=off)
+
+
+def drawer(name, label, opening, above):
+    """Nothing in the first `above` points moves, and the rest is a drawer."""
     shots = film(name, label)
-    if shots[0][1] == shots[-1][1]: fail(f"{label}: the folder did not move")
+    shut, open_ = (shots[0][1], shots[-1][1]) if opening else (shots[-1][1], shots[0][1])
+    if shut == open_: fail(f"{label}: the folder did not move")
+    # Where the folder's first title is, open, and the first row's under it, shut.
+    top = next(y for y in range(above, len(shut)) if part(shut, y, y + 1, 45) != part(open_, y, y + 1, 45))
+    edges = []
     for ms, rows in shots:
         if rows[:above] != shots[0][1][:above]: fail(f"{label}: the rows above the folder moved, {ms} ms after the click")
-    print(f"ok   {label}: {len(shots)} pictures, the {above} points above it the same in each")
+        edge = shift(shut, rows, top)
+        edges.append(f"{ms} ms {edge}")
+        # A title starts some ten points into its row, and the rows are four apart.
+        if part(rows, top, top + edge - 18) != part(open_, top, top + edge - 18):
+            fail(f"{label}: {ms} ms after the click the folder is not as it is open, above its edge at {edge}")
+    print(f"ok   {label}: {len(shots)} pictures" + (", edge at " + ", ".join(e for e in edges if int(e.split()[0]) < 450) if name == "Outer" else ""))
 
 
 space = "AAAAAAAA-0000-4000-8000-000000000001"
@@ -104,27 +130,18 @@ try:
     time.sleep(1)
     # The space's name and two rows stand above Outer; six more and two folders' names above Tall.
     for how in ("shut", "open"):
-        still("Outer", f"a folder with one inside it, {how}", 100)
-        still("Tall", f"a folder taller than the column, {how}", 100)
+        drawer("Outer", f"a folder with one inside it, {how}", how == "open", 100)
+        drawer("Tall", f"a folder taller than the column, {how}", how == "open", 100)
     bench("wheel", "4000", "--at", "120,400")
     time.sleep(1.5)
     shots = film("Last", "shut at the foot of the column")
 
-    def shift(a, b):
-        """How far down b's rows stand from a's: where a band of a's titles differs least."""
-        band = [row[70 * 4:112 * 4:4] for row in a[60:180]] # one channel, over the titles' numbers
-        strip = [row[70 * 4:112 * 4:4] for row in b]
-        def off(by): return sum(abs(x - y) for one, two in zip(band, strip[60 + by:180 + by]) for x, y in zip(one, two))
-        return min(range(0, 300), key=off)
-
-    way = shift(shots[0][1], shots[-1][1])
+    way = shift(shots[0][1], shots[-1][1], 60)
     if way < 150: fail(f"the column did not follow the folder at its foot: {way} points")
-    at = [shift(shots[0][1], rows) for _, rows in shots]
-    # No two pictures further apart than the curve goes in the time between them, and a little.
-    for (a, b), (ms, _), (then, _) in zip(zip(at, at[1:]), shots[1:], shots):
-        most = way * min(1, 0.25 + (ms - then) / 100)
-        if abs(b - a) > most: fail(f"the column jumped {b - a} of {way} points between {then} and {ms} ms")
-    print(f"ok   shut at the foot of the column: {way} points, at " + ", ".join(f"{ms} ms {y}" for (ms, _), y in zip(shots, at) if ms < 350))
+    foot = len(shots[0][1]) - 150  # the last rows, which have nowhere to go
+    for ms, rows in shots:
+        if part(rows, foot, foot + 140) != part(shots[0][1], foot, foot + 140): fail(f"the rows at the column's foot moved, {ms} ms after the click")
+    print(f"ok   shut at the foot of the column: the rows above came down {way} points, those under it stood still")
     print("PASS folder-fold")
     shutil.rmtree(films)
 finally:

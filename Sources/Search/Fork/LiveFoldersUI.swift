@@ -11,13 +11,15 @@ struct LiveFolderBlock: View {
     let tint: SpaceTint
     var scale = Metrics.ui // Fork (ardia layout): a new interface size draws it again
     @ObservedObject private var live = LiveFolders.shared
+    @ObservedObject private var fold = FolderFold.shared // Fork (folder-fold)
 
     var body: some View {
         let folders = live.folders(in: Spaces.shared.current(in: browser))
         if !folders.isEmpty {
             VStack(spacing: GroupedRows.gap) {
-                ForEach(folders) { folder in
+                ForEach(Array(folders.enumerated()), id: \.element.id) { at, folder in
                     LiveFolderView(browser: browser, folder: folder, tint: tint)
+                        .offset(y: folders[..<at].reduce(0) { $0 + (fold.moves[$1.id].map { $0.out * CGFloat($0.rows[.live] ?? 0) } ?? 0) } * FolderFold.step)
                 }
             }
         }
@@ -30,6 +32,7 @@ struct LiveFolderView: View {
     let tint: SpaceTint
     var scale = Metrics.ui // Fork (ardia layout): a new interface size draws it again
     @ObservedObject private var live = LiveFolders.shared
+    @ObservedObject private var fold = FolderFold.shared // Fork (folder-fold)
     @State private var hovering = false
     @State private var renaming = false
     @State private var draft = ""
@@ -40,39 +43,43 @@ struct LiveFolderView: View {
     }
 
     var body: some View {
+        let move = fold.moves[folder.id]
         VStack(spacing: GroupedRows.gap) {
             header
-            if !folder.collapsed {
-                // Fork (folder-fold): a note, when there is one, is the first row.
-                let notes = folder.problem != nil || folder.refreshed == nil || folder.items.isEmpty ? 1 : 0
-                let height = notes + folder.items.count
-                Group {
-                    if let problem = folder.problem {
-                        note(problem, symbol: "exclamationmark.triangle.fill", ink: Palette.danger) {
-                            if !live.hasToken || problem == GitHubPulls.Failure.token.text { GitHubTokenSheet.show(browser: browser) }
-                            else { Task { await live.refreshAll(manual: true) } }
-                        }
-                    } else if folder.refreshed != nil && folder.items.isEmpty {
-                        note("No open pull requests", symbol: "checkmark.circle", ink: tint.muted) {}
-                    } else if folder.refreshed == nil {
-                        note("Loading…", symbol: "arrow.triangle.2.circlepath", ink: tint.muted) {}
-                    }
-                }
-                .transition(FolderRowTransition(folders: [folder.id: .init(top: 0, height: height)]))
-                ForEach(Array(folder.items.enumerated()), id: \.element.id) { at, item in
-                    LiveItemRow(browser: browser, folder: folder.id, item: item, unread: folder.unread(item), tint: tint)
-                        .padding(.leading, Folders.step)
-                        // A folder's hair down from its glyph, as GroupedRows draws it.
-                        .overlay(alignment: .leading) {
-                            RoundedRectangle(cornerRadius: 0.5)
-                                .fill(colour.opacity(0.2))
-                                .frame(width: 1)
-                                .padding(.vertical, 3)
-                                .offset(x: SideBar.rowInset + 7.5)
-                        }
-                        .transition(FolderRowTransition(folders: [folder.id: .init(top: notes + at, height: height)])) // Fork (folder-fold)
-                }
+                .drawer(move?.out, rows: move?.rows[.live] ?? 0) { contents }
+            if !folder.collapsed, move == nil { contents }
+        }
+    }
+
+    /// Fork (folder-fold): opens or shuts it. A note, when there is one, is its first row.
+    static func toggle(_ folder: LiveFolder, in browser: Browser) {
+        let notes = folder.problem != nil || folder.refreshed == nil || folder.items.isEmpty ? 1 : 0
+        FolderFold.shared.move(folder.id, opening: folder.collapsed, rows: [.live: notes + folder.items.count], in: browser) { LiveFolders.shared.toggle(folder.id) }
+    }
+
+    @ViewBuilder
+    private var contents: some View {
+        if let problem = folder.problem {
+            note(problem, symbol: "exclamationmark.triangle.fill", ink: Palette.danger) {
+                if !live.hasToken || problem == GitHubPulls.Failure.token.text { GitHubTokenSheet.show(browser: browser) }
+                else { Task { await live.refreshAll(manual: true) } }
             }
+        } else if folder.refreshed != nil && folder.items.isEmpty {
+            note("No open pull requests", symbol: "checkmark.circle", ink: tint.muted) {}
+        } else if folder.refreshed == nil {
+            note("Loading…", symbol: "arrow.triangle.2.circlepath", ink: tint.muted) {}
+        }
+        ForEach(folder.items) { item in
+            LiveItemRow(browser: browser, folder: folder.id, item: item, unread: folder.unread(item), tint: tint)
+                .padding(.leading, Folders.step)
+                // A folder's hair down from its glyph, as GroupedRows draws it.
+                .overlay(alignment: .leading) {
+                    RoundedRectangle(cornerRadius: 0.5)
+                        .fill(colour.opacity(0.2))
+                        .frame(width: 1)
+                        .padding(.vertical, 3)
+                        .offset(x: SideBar.rowInset + 7.5)
+                }
         }
     }
 
@@ -104,7 +111,7 @@ struct LiveFolderView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(hovering ? tint.hover : .clear))
         .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .onTapGesture { FolderFold.move(folder.id, in: browser) { live.toggle(folder.id) } } // Fork (folder-fold)
+        .onTapGesture { LiveFolderView.toggle(folder, in: browser) } // Fork (folder-fold)
         .onHover { hovering = $0 }
         .contextMenu { LiveFolderMenu(browser: browser, folder: folder, rename: { draft = folder.name; renaming = true }) }
         .popover(isPresented: $renaming) {
@@ -237,7 +244,7 @@ struct LiveFolderMenu: View {
             }
         }
         Button("Rename…", action: rename)
-        Button(folder.collapsed ? "Expand" : "Collapse") { FolderFold.move(folder.id, in: browser) { live.toggle(folder.id) } }
+        Button(folder.collapsed ? "Expand" : "Collapse") { LiveFolderView.toggle(folder, in: browser) }
         Divider()
         Button(live.hasToken ? "GitHub Token…" : "Add GitHub Token…") { GitHubTokenSheet.show(browser: browser) }
         Button("Remove Live Folder", role: .destructive) { live.remove(folder.id) }

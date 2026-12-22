@@ -12,6 +12,7 @@ struct GroupedRows: View {
     let browser: Browser
     @ObservedObject var prefs: Preferences
     @ObservedObject var groups = Groups.shared
+    @ObservedObject private var fold = FolderFold.shared // Fork (folder-fold)
     @ObservedObject private var heat = Heat.shared // Fork (space-perf): once for the block, not once a row
     @ObservedObject private var drive = Drive.shared // Fork (space-perf): once for the block, not once a row
     @ObservedObject private var benchHover = SideRowHover.shared // Fork (space-perf): once for the block, not once a row
@@ -51,8 +52,25 @@ struct GroupedRows: View {
     /// What the column draws, top to bottom: a header at the start of each
     /// run, then the run's rows — none of them, nor any folder inside it,
     /// while the folder is shut. Worked out by `FolderTree`.
-    private var rows: [FolderRow] {
-        FolderTree.plan(loose, homeless: homeless ? groups.homeless(in: Spaces.shared.current(in: browser)) : [], space: Spaces.shared.current(in: browser))
+    private func rows(open: Set<UUID> = [], shut: Set<UUID> = []) -> [FolderRow] {
+        let space = Spaces.shared.current(in: browser)
+        return FolderTree.plan(loose, homeless: homeless ? groups.homeless(in: space) : [], space: space, open: open, shut: shut)
+    }
+
+    /// Fork (folder-fold): what each moving folder holds, by its header's
+    /// row; not the rows a split's top one draws for.
+    static func drawers(_ rows: [FolderRow], moving: Set<UUID>) -> [FolderRow.ID: [FolderRow]] {
+        let hidden = hidden(merged(rows))
+        var found: [FolderRow.ID: [FolderRow]] = [:]
+        var y = 0
+        while y < rows.count {
+            defer { y += 1 }
+            guard case .head(let group, _, _, let depth, _) = rows[y], moving.contains(group.id) else { continue }
+            let first = y + 1
+            while y + 1 < rows.count, rows[y + 1].depth > depth { y += 1 }
+            found[rows[first - 1].id] = rows[first..<(y + 1)].filter { if case .tab(let tab, _, _, _) = $0 { !hidden.contains(tab.id) } else { true } }
+        }
+        return found
     }
 
     /// Fork (polish r5): a kept split whose panes sit next to each other is
@@ -71,103 +89,26 @@ struct GroupedRows: View {
         return found
     }
 
+    private static func merged(_ rows: [FolderRow]) -> [Tab.ID: [Tab]] {
+        SplitPairs.shared.ids.isEmpty ? [:] : merged(rows) { Split.shared.index[$0] }
+    }
+
+    private static func hidden(_ merged: [Tab.ID: [Tab]]) -> Set<Tab.ID> { Set(merged.values.flatMap { $0.map(\.id) }) }
+
     var body: some View {
-        let rows = self.rows
-        let merged = paired.ids.isEmpty ? [:] : GroupedRows.merged(rows) { Split.shared.index[$0] }
-        let hidden = Set(merged.values.flatMap { $0.map(\.id) })
-        // Fork (folder-fold): where each row stands in the folders around it.
-        let places = FolderFold.places(rows.compactMap { row in
-            switch row {
-            case .head(let group, _, _, let depth, _): (row.id, depth, group.id)
-            case .tab(let tab, _, _, let depth): hidden.contains(tab.id) ? nil : (row.id, depth, nil)
-            }
-        })
+        // Fork (folder-fold): a folder on the move is laid out shut, and what
+        // it holds hangs from its header (Fork/FolderFold.swift).
+        let moving = Set(fold.moves.filter { $0.value.space == Spaces.shared.current(in: browser) }.keys)
+        let open = rows(open: moving)
+        let rows = moving.isEmpty ? open : self.rows(shut: moving)
+        let drawers = moving.isEmpty ? [:] : GroupedRows.drawers(open, moving: moving)
+        let pushes = pushes(rows, drawers)
+        let merged = GroupedRows.merged(open)
+        let hidden = GroupedRows.hidden(merged)
         let saved = block == .saved
-        let anyHands = !drive.hands.isEmpty
-        let activeID = browser.activeID
-        let editingID = browser.editingTab
-        let renamingID = TabRenaming.shared.target(in: browser) // Fork (tab-names)
-        let refusals = browser.refusals
         LazyVStack(spacing: GroupedRows.gap) {
             ForEach(rows) { row in
-                switch row {
-                case .head(let group, let count, _, let depth, let label):
-                    if saved, let spot = drag.opens(.beforeFolder(group.id), in: dragTarget) { SavedDropPlace(tint: tint, depth: spot.depth) }
-                    GroupHead(browser: browser, group: group, count: count, label: label, tint: tint)
-                        .equatable()
-                        .padding(.leading, CGFloat(depth) * Folders.step)
-                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(SavedDrop.space)) } action: { frame in
-                            if saved { drag.heads[group.id] = frame }
-                        }
-                        .transition(FolderRowTransition(folders: places[row.id] ?? [:]))
-                    // Onto the folder: its first place opens under it, open or shut.
-                    if saved, let spot = drag.opens(.into(group.id), in: dragTarget) { SavedDropPlace(tint: tint, depth: spot.depth) }
-                case .tab(let tab, _, _, _) where hidden.contains(tab.id):
-                    // shortcut: a drag past a merged pair counts its hidden row, so the
-                    // held row jumps one row there; fold pairs into FolderTree if it matters.
-                    EmptyView()
-                case .tab(let tab, let index, let group, let depth):
-                    let step = GroupedRows.row + GroupedRows.gap
-                    let pair = merged[tab.id] ?? []
-                    let held = dragging == tab.id
-                    if saved, let spot = drag.opens(.before(tab.id), in: dragTarget) { SavedDropPlace(tint: tint, depth: spot.depth) }
-                    VStack(spacing: GroupedRows.gap) {
-                        let editing = editingID == tab.id
-                        SideRow(
-                            browser: browser,
-                            tab: tab,
-                            live: tab.id == activeID || pair.contains { $0.id == activeID },
-                            editing: editing,
-                            hot: heat.isHot(tab),
-                            inPair: paired.ids.contains(tab.id),
-                            hasHands: anyHands && !drive.hands(on: tab.id).isEmpty,
-                            benchHover: benchHover.forced == tab.id,
-                            refusals: editing ? refusals : 0,
-                            renaming: renamingID == tab.id,
-                            tint: tint,
-                            pill: pill,
-                            // Fork (saved-close): the cross (and Close Tab on the
-                            // row's menu) is the one close that takes a Saved row
-                            // out of Saved; ⌘W only puts it down.
-                            close: { Sections.shared.remove(tab, in: browser) },
-                            pair: pair,
-                            pairLive: pair.first { $0.id == activeID }?.id
-                        )
-                        .equatable() // Fork (space-perf): only the rows whose values changed draw again
-                        .padding(.leading, CGFloat(depth) * Folders.step)
-                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(SavedDrop.space)) } action: { frame in
-                            if dragging != tab.id { drag.rows[tab.id] = frame } // in the hand its frame rides the offset: its home stays put
-                        }
-                        // A hair of the folder's colour down the middle of
-                        // its header's glyph, under the rows it holds. The
-                        // step in is what says they are inside it; this
-                        // only says which folder, once two are open at once.
-                        .overlay(alignment: .leading) {
-                            if let group, depth > 0 {
-                                RoundedRectangle(cornerRadius: 0.5)
-                                    .fill(folderTint(group).opacity(0.2))
-                                    .frame(width: 1)
-                                    .padding(.vertical, 3)
-                                    .offset(x: CGFloat(depth - 1) * Folders.step + SideBar.rowInset + 7.5)
-                            }
-                        }
-                    }
-                    // In the hand, the row is a card lifted off the column: it
-                    // passes over other rows, and its title must stay its own.
-                    .background {
-                        if held { SideDragCardGround(tint: tint).padding(.leading, CGFloat(depth) * Folders.step) }
-                    }
-                    // Over the other block its card is drawn by the column
-                    // (SideDragCard) and its own place here is left empty.
-                    .opacity(held && dragTarget != nil ? 0 : 1)
-                    .animation(nil, value: held && dragTarget != nil)
-                    .offset(y: held ? travel - CGFloat(index - from) * step : 0)
-                    .zIndex(held ? 1 : 0)
-                    .modifier(SideDragLift(held: held)) // Fork (motion): scale 1.02, shadow .12 r8 y3
-                    .gesture(reorder(tab: tab, index: index, step: step))
-                    .transition(FolderRowTransition(folders: places[row.id] ?? [:]))
-                    if saved, let spot = drag.opens(.after(tab.id), in: dragTarget) { SavedDropPlace(tint: tint, depth: spot.depth) }
-                }
+                line(row, merged: merged, hidden: hidden, drawer: drawers[row.id], push: pushes[row.id] ?? 0)
             }
             if saved, let spot = drag.opens(.end, in: dragTarget) { SavedDropPlace(tint: tint, depth: spot.depth) }
         }
@@ -182,6 +123,110 @@ struct GroupedRows: View {
             // `parkedTabs` leaves out the front window's space, and pruning
             // against it took every tab there out of its folder.
             if saved { groups.prune(keeping: browser.tabs + Spaces.shared.everyTab) }
+        }
+    }
+
+    /// Fork (folder-fold): how far each row is pushed down by the drawers above it.
+    private func pushes(_ rows: [FolderRow], _ drawers: [FolderRow.ID: [FolderRow]]) -> [FolderRow.ID: CGFloat] {
+        guard !drawers.isEmpty else { return [:] }
+        var found: [FolderRow.ID: CGFloat] = [:], push: CGFloat = 0
+        for row in rows {
+            found[row.id] = push
+            if case .head(let group, _, _, _, _) = row, let held = drawers[row.id], let move = fold.moves[group.id] {
+                push += move.out * CGFloat(min(held.count, FolderFold.most(browser))) * FolderFold.step
+            }
+        }
+        return found
+    }
+
+    @ViewBuilder
+    private func line(_ row: FolderRow, merged: [Tab.ID: [Tab]], hidden: Set<Tab.ID>, drawer: [FolderRow]? = nil, push: CGFloat = 0) -> some View {
+        let saved = block == .saved
+        let anyHands = !drive.hands.isEmpty
+        let activeID = browser.activeID
+        let editingID = browser.editingTab
+        let renamingID = TabRenaming.shared.target(in: browser) // Fork (tab-names)
+        let refusals = browser.refusals
+        switch row {
+        case .head(let group, let count, _, let depth, let label):
+            if saved, let spot = drag.opens(.beforeFolder(group.id), in: dragTarget) { SavedDropPlace(tint: tint, depth: spot.depth) }
+            GroupHead(browser: browser, group: group, count: count, label: label, tint: tint)
+                .equatable()
+                .padding(.leading, CGFloat(depth) * Folders.step)
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(SavedDrop.space)) } action: { frame in
+                    if saved { drag.heads[group.id] = frame }
+                }
+                .drawer(drawer == nil ? nil : fold.moves[group.id]?.out, rows: drawer?.prefix(FolderFold.most(browser)).count ?? 0) {
+                    ForEach(drawer?.prefix(FolderFold.most(browser)) ?? []) { row in AnyView(line(row, merged: merged, hidden: hidden)) }
+                }
+                .offset(y: push)
+            // Onto the folder: its first place opens under it, open or shut.
+            if saved, let spot = drag.opens(.into(group.id), in: dragTarget) { SavedDropPlace(tint: tint, depth: spot.depth) }
+        case .tab(let tab, _, _, _) where hidden.contains(tab.id):
+            // shortcut: a drag past a merged pair counts its hidden row, so the
+            // held row jumps one row there; fold pairs into FolderTree if it matters.
+            EmptyView()
+        case .tab(let tab, let index, let group, let depth):
+            let step = GroupedRows.row + GroupedRows.gap
+            let pair = merged[tab.id] ?? []
+            let held = dragging == tab.id
+            if saved, let spot = drag.opens(.before(tab.id), in: dragTarget) { SavedDropPlace(tint: tint, depth: spot.depth) }
+            VStack(spacing: GroupedRows.gap) {
+                let editing = editingID == tab.id
+                SideRow(
+                    browser: browser,
+                    tab: tab,
+                    live: tab.id == activeID || pair.contains { $0.id == activeID },
+                    editing: editing,
+                    hot: heat.isHot(tab),
+                    inPair: paired.ids.contains(tab.id),
+                    hasHands: anyHands && !drive.hands(on: tab.id).isEmpty,
+                    benchHover: benchHover.forced == tab.id,
+                    refusals: editing ? refusals : 0,
+                    renaming: renamingID == tab.id,
+                    tint: tint,
+                    pill: pill,
+                    // Fork (saved-close): the cross (and Close Tab on the
+                    // row's menu) is the one close that takes a Saved row
+                    // out of Saved; ⌘W only puts it down.
+                    close: { Sections.shared.remove(tab, in: browser) },
+                    pair: pair,
+                    pairLive: pair.first { $0.id == activeID }?.id
+                )
+                .equatable() // Fork (space-perf): only the rows whose values changed draw again
+                .padding(.leading, CGFloat(depth) * Folders.step)
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(SavedDrop.space)) } action: { frame in
+                    if dragging != tab.id { drag.rows[tab.id] = frame } // in the hand its frame rides the offset: its home stays put
+                }
+                // A hair of the folder's colour down the middle of
+                // its header's glyph, under the rows it holds. The
+                // step in is what says they are inside it; this
+                // only says which folder, once two are open at once.
+                .overlay(alignment: .leading) {
+                    if let group, depth > 0 {
+                        RoundedRectangle(cornerRadius: 0.5)
+                            .fill(folderTint(group).opacity(0.2))
+                            .frame(width: 1)
+                            .padding(.vertical, 3)
+                            .offset(x: CGFloat(depth - 1) * Folders.step + SideBar.rowInset + 7.5)
+                    }
+                }
+            }
+            // In the hand, the row is a card lifted off the column: it
+            // passes over other rows, and its title must stay its own.
+            .background {
+                if held { SideDragCardGround(tint: tint).padding(.leading, CGFloat(depth) * Folders.step) }
+            }
+            // Over the other block its card is drawn by the column
+            // (SideDragCard) and its own place here is left empty.
+            .opacity(held && dragTarget != nil ? 0 : 1)
+            .animation(nil, value: held && dragTarget != nil)
+            .offset(y: held ? travel - CGFloat(index - from) * step : 0)
+            .zIndex(held ? 1 : 0)
+            .modifier(SideDragLift(held: held)) // Fork (motion): scale 1.02, shadow .12 r8 y3
+            .gesture(reorder(tab: tab, index: index, step: step))
+            .offset(y: push)
+            if saved, let spot = drag.opens(.after(tab.id), in: dragTarget) { SavedDropPlace(tint: tint, depth: spot.depth) }
         }
     }
 
@@ -276,9 +321,11 @@ struct GroupHead: View, Equatable {
             ? Color(hue: group.hue ?? tint.hue ?? 0, saturation: 0.10, brightness: 0.90)
             : Color.white.opacity(0.92)
         return ZStack {
-            if group.collapsed {
-                Image(systemName: "folder.fill").foregroundStyle(colour)
-            } else {
+            // Fork (folder-fold): both always there, one seen. Swapped, the one
+            // going faded where it had been while its header moved on.
+            Image(systemName: "folder.fill").foregroundStyle(colour)
+                .opacity(group.collapsed ? 1 : 0)
+            ZStack {
                 Image(systemName: "folder.fill").foregroundStyle(paper)
                 Image(systemName: "folder").foregroundStyle(colour)
                 Image(systemName: "ellipsis")
@@ -286,6 +333,7 @@ struct GroupHead: View, Equatable {
                     .foregroundStyle(colour)
                     .offset(y: 1.5)
             }
+            .opacity(group.collapsed ? 0 : 1)
         }
         .font(.system(size: 15.ui))
     }
@@ -334,7 +382,7 @@ struct GroupHead: View, Equatable {
                 .fill(hovering ? tint.hover : .clear)
         )
         .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .onTapGesture { FolderFold.toggle(group.id, in: browser) }
+        .onTapGesture { FolderFold.shared.toggle(group, in: browser) }
         .onHover { hovering = $0 }
         .contextMenu { menu }
         .popover(isPresented: $renaming) {
@@ -372,7 +420,7 @@ struct GroupHead: View, Equatable {
                 }
             }
         }
-        Button(group.collapsed ? "Expand" : "Collapse") { FolderFold.toggle(group.id, in: browser) }
+        Button(group.collapsed ? "Expand" : "Collapse") { FolderFold.shared.toggle(group, in: browser) }
         Button("New Folder Inside…") { draft = ""; adding = true }
         SharedFolderMenu(browser: browser, group: group) // Fork (ardia folders): Share Folder…, Fork/SharedFoldersUI.swift
         Divider()
