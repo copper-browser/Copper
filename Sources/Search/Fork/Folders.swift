@@ -88,12 +88,14 @@ enum FolderRow: Identifiable {
         }
     }
 
-    var indent: CGFloat {
+    var depth: Int {
         switch self {
-        case .head(_, _, _, let depth, _): return CGFloat(depth) * Folders.step
-        case .tab(_, _, _, let depth): return CGFloat(depth) * Folders.step
+        case .head(_, _, _, let depth, _): return depth
+        case .tab(_, _, _, let depth): return depth
         }
     }
+
+    var indent: CGFloat { CGFloat(depth) * Folders.step }
 }
 
 /// The nesting the groups of one block make, worked out once per draw.
@@ -154,10 +156,16 @@ struct FolderTree {
         return String(group.name.dropFirst(parent.name.count + Folders.mark.count))
     }
 
+    /// Folders laid out open, or shut, whichever they are (Fork: folder-fold).
+    private var asOpen: Set<UUID> = [], asShut: Set<UUID> = []
+    fileprivate func folded(_ group: TabGroup) -> Bool {
+        asShut.contains(group.id) || (group.collapsed && !asOpen.contains(group.id))
+    }
+
     /// Folded above: the folder is inside one that is shut, so neither it
     /// nor anything it holds is drawn.
     func hidden(_ group: TabGroup) -> Bool {
-        above[group.id]?.contains { $0.collapsed } ?? false
+        above[group.id]?.contains(where: folded) ?? false
     }
 
     /// Everything below it, its own rows and its children's — what a folded
@@ -180,8 +188,10 @@ struct FolderTree {
     /// The whole block, top to bottom. `homeless` are the space's folders
     /// that hold nothing and sit inside nothing — Arc keeps an empty folder
     /// where you made it, so it goes back where its `slot` says.
-    static func plan(_ tabs: [Tab], homeless: [TabGroup] = [], groups: Groups = Groups.shared, space: UUID? = nil) -> [FolderRow] {
-        let tree = FolderTree(tabs: tabs, homeless: homeless, groups: groups, space: space)
+    static func plan(_ tabs: [Tab], homeless: [TabGroup] = [], groups: Groups = Groups.shared, space: UUID? = nil,
+                     open asOpen: Set<UUID> = [], shut asShut: Set<UUID> = []) -> [FolderRow] {
+        var tree = FolderTree(tabs: tabs, homeless: homeless, groups: groups, space: space)
+        (tree.asOpen, tree.asShut) = (asOpen, asShut)
         var out: [FolderRow] = []
         // The folders whose headers are up, outermost first. Arc lets a
         // folder's tabs sit either side of a folder inside it; a run that
@@ -250,7 +260,7 @@ struct FolderTree {
             }
             for folder in open { under[folder.id, default: 0] += 1 }
             before += 1
-            if let group, group.collapsed || tree.hidden(group) { continue }
+            if let group, tree.folded(group) || tree.hidden(group) { continue }
             out.append(.tab(tab, index: index, group: group,
                             depth: group.map { tree.depth(of: $0) + 1 } ?? 0))
         }

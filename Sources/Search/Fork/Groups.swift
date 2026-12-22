@@ -420,7 +420,7 @@ final class Groups: ObservableObject {
             let folder = String(arg[arg.index(after: cut)...])
             ColumnScrollView.picture(to: folder + "/000.png")
             let began = Date()
-            FolderFold.toggle(g.id, in: browser)
+            FolderFold.shared.toggle(g, in: browser)
             Timer.scheduledTimer(withTimeInterval: 0.016, repeats: true) { timer in
                 let ms = Int(Date().timeIntervalSince(began) * 1000)
                 if ms > 900 { timer.invalidate() }

@@ -132,9 +132,12 @@ final class ColumnScrollView: NSScrollView {
         DispatchQueue.global(qos: .utility).async { try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path)) }
     }
 
-    /// `spaces scroll`: the column's scroll view as it stands.
+    /// `spaces scroll [Y]`: the column's scroll view as it stands, first put at Y (as far as it goes).
     @MainActor static func script(_ arg: String) -> [String: Any] {
         guard let scroll = column else { return ["error": "no column"] }
+        if let y = Double(arg) {
+            scroll.contentView.scroll(to: scroll.contentView.constrainBoundsRect(scroll.contentView.bounds.offsetBy(dx: 0, dy: y - scroll.contentView.bounds.minY)).origin)
+        }
         func name(_ e: NSScrollView.Elasticity) -> String { e == .allowed ? "allowed" : e == .none ? "none" : "automatic" }
         return ["y": Double(scroll.contentView.bounds.minY.rounded()),
                 "visible": Double(scroll.contentView.bounds.height.rounded()),
@@ -149,60 +152,6 @@ final class ColumnScrollView: NSScrollView {
 final class ColumnClip: NSClipView {
     @MainActor static private(set) var stepping = false
     private var settle: DispatchWorkItem?
-    /// Fork (folder-fold): a folder shutting near the foot of the column. The
-    /// rows end higher at once, and the scroll would jump up to meet them; it
-    /// goes there on the folder's own curve instead.
-    private var fold: Fold?
-    private struct Fold {
-        let link: CADisplayLink
-        let clicked: CFTimeInterval
-        let from: CGFloat
-        /// Where this put the scroll last; anywhere else, the wheel has it.
-        var at: CGFloat
-        /// When the rows began to move: the pass that made the column shorter.
-        var began: CFTimeInterval?
-    }
-
-    func follow() {
-        fold?.link.invalidate()
-        let link = displayLink(target: self, selector: #selector(step))
-        fold = Fold(link: link, clicked: CACurrentMediaTime(), from: bounds.minY, at: bounds.minY)
-        link.add(to: .main, forMode: .common)
-    }
-
-    @objc private func step() {
-        guard var now = fold else { return }
-        let time = CACurrentMediaTime()
-        let end = max(0, (documentView?.frame.height ?? 0) - bounds.height)
-        if now.began == nil, now.from > end { now.began = time }
-        // Over, or nothing to make up, or no longer ours to move: the wheel
-        // has it, or the rows came back (a second click, another space).
-        guard bounds.minY == now.at, now.began == nil || end < now.from, time - (now.began ?? now.clicked) < (now.began == nil ? 0.1 : 0.6) else {
-            now.link.invalidate()
-            fold = nil
-            return scroll(to: constrainBoundsRect(bounds).origin)
-        }
-        if let began = now.began {
-            super.scroll(to: NSPoint(x: bounds.minX, y: now.from + (end - now.from) * FolderFold.spring.value(target: 1.0, time: time - began)))
-            now.at = bounds.minY
-        }
-        fold = now
-    }
-
-    /// The link holds this view, and is only heard from on a display.
-    override func viewWillMove(toWindow window: NSWindow?) {
-        super.viewWillMove(toWindow: window)
-        guard window == nil else { return }
-        fold?.link.invalidate()
-        fold = nil
-    }
-
-    override func constrainBoundsRect(_ proposed: NSRect) -> NSRect {
-        var rect = super.constrainBoundsRect(proposed)
-        if fold != nil { rect.origin.y = max(0, proposed.minY) }
-        return rect
-    }
-
     override func scroll(to newOrigin: NSPoint) {
         ColumnClip.stepping = true
         super.scroll(to: newOrigin)

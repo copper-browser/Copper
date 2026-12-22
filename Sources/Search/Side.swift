@@ -354,6 +354,7 @@ struct SideBar: View {
         // listed too, the column read "New Tab" twice.
         if today.count == 1, today[0].tab.isBlank { today = [] }
         let clearCount = clearTabs.clearable(in: browser).count
+        let space = spaces.current(in: browser)
         // Fork (sidebar-smooth): an AppKit scroll of its own hosting view
         // (Fork/SideScroll.swift): a SwiftUI ScrollView laid out and hit-tested
         // every row again on every frame of a scroll.
@@ -364,19 +365,25 @@ struct SideBar: View {
                     if drag.slot { SavedDropSlot(drag: drag, tint: tint) } // Fork (saved-drag): an empty Saved block's drop target
                     rows(kept, homeless: true, block: .saved)
                     LiveFolderBlock(browser: browser, tint: tint) // Fork (ardia folders): GitHub pull requests, Fork/LiveFoldersUI.swift
-                    if !today.isEmpty {
-                        if clearCount > 0 {
-                            ClearTabsDivider(browser: browser, tint: tint, count: clearCount)
-                        } else {
-                            divider
+                        .modifier(DrawerPush(.live, in: space)) // Fork (folder-fold)
+                    Group {
+                        if !today.isEmpty {
+                            if clearCount > 0 {
+                                ClearTabsDivider(browser: browser, tint: tint, count: clearCount)
+                            } else {
+                                divider
+                            }
                         }
+                        newTab
+                            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(SavedDrop.space)) } action: { SideDrag.of(browser).seam = $0 } // Fork (saved-drag)
+                        TodayDropGap(drag: drag, tint: tint) // Fork (saved-drag): a Saved row on its way out lands here
                     }
-                    newTab
-                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(SavedDrop.space)) } action: { SideDrag.of(browser).seam = $0 } // Fork (saved-drag)
-                    TodayDropGap(drag: drag, tint: tint) // Fork (saved-drag): a Saved row on its way out lands here
-                    rows(today, block: .today)
+                    .modifier(DrawerPush(.today, in: space)) // Fork (folder-fold)
+                    rows(today, block: .today) // pushed row by row (GroupedRows.pushes)
                     CleanedRow(browser: browser, tint: tint) // Fork (ardia-tabs): Recently Cleaned, at the foot of Today
+                        .modifier(DrawerPush(.foot, in: space))
                 }
+                .modifier(DrawerRoom(browser: browser, space: space)) // Fork (folder-fold)
                 // Fork (saved-drag): one space for every frame a drop is
                 // worked out from, a folder lit for a drop onto it, and the
                 // card in the hand (Fork/SavedDrop.swift). Where it sits in
