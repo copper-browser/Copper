@@ -94,6 +94,7 @@ struct LiveFolderView: View {
                     .font(.system(size: 9, weight: .semibold))
                     .foregroundStyle(tint.muted)
                     .rotationEffect(.degrees(folder.collapsed ? 0 : 90))
+                    .animation(Motion.settle, value: folder.collapsed)
                     .opacity(hovering ? 1 : 0)
             }
             .frame(width: 16, height: 16)

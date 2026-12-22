@@ -126,14 +126,23 @@ struct GroupedRows: View {
         }
     }
 
-    /// Fork (folder-fold): how far each row is pushed down by the drawers above it.
+    /// Fork (folder-fold): how far each row is pushed down by the drawers
+    /// above it. Only a column's worth of them move: the rest are out of
+    /// sight, stand where they will end up, and cost the move nothing.
     private func pushes(_ rows: [FolderRow], _ drawers: [FolderRow.ID: [FolderRow]]) -> [FolderRow.ID: CGFloat] {
-        guard !drawers.isEmpty else { return [:] }
-        var found: [FolderRow.ID: CGFloat] = [:], push: CGFloat = 0
+        guard !fold.moves.isEmpty else { return [:] }
+        let most = FolderFold.most(browser)
+        var push = block == .today ? fold.push(.today, in: Spaces.shared.current(in: browser)) : (now: 0, end: 0)
+        var found: [FolderRow.ID: CGFloat] = [:]
+        var left = push == (0, 0) ? nil : most
         for row in rows {
-            found[row.id] = push
+            found[row.id] = left == 0 ? push.end : push.now
             if case .head(let group, _, _, _, _) = row, let held = drawers[row.id], let move = fold.moves[group.id] {
-                push += move.out * CGFloat(min(held.count, FolderFold.most(browser))) * FolderFold.step
+                let height = CGFloat(min(held.count, most)) * FolderFold.step
+                push = (push.now + move.out * height, push.end + (move.opening ? height : 0))
+                left = most
+            } else if let rest = left, rest > 0 {
+                left = rest - 1
             }
         }
         return found

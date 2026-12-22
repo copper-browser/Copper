@@ -18,9 +18,10 @@ enum ColumnBlock: Int { case saved, live, today, foot }
 final class FolderFold: ObservableObject {
     static let shared = FolderFold()
 
-    struct Move {
-        /// How much of the drawer is out: 0 to 1.
+    @MainActor struct Move {
+        /// How much of the drawer is out: 0 to 1, and where it is going.
         var out: Double
+        var opening: Bool
         let space: UUID
         /// The rows it holds in each block; no more than the column shows,
         /// so a tall folder's edge is on screen for the whole of the move.
@@ -32,25 +33,36 @@ final class FolderFold: ObservableObject {
         weak var browser: Browser?
         /// A second click takes over from the first.
         var click = 0
+
+        func height(_ blocks: (ColumnBlock) -> Bool = { _ in true }) -> CGFloat {
+            CGFloat(rows.filter { blocks($0.key) }.values.reduce(0, +)) * FolderFold.step
+        }
     }
 
     @Published private(set) var moves: [UUID: Move] = [:]
 
     static var step: CGFloat { GroupedRows.row + GroupedRows.gap }
 
-    /// How far a whole block is pushed down by the drawers in those above it.
-    func push(_ block: ColumnBlock, in space: UUID) -> CGFloat {
-        moves.values.filter { $0.space == space }.reduce(0) { sum, move in
-            sum + move.out * CGFloat(move.rows.filter { $0.key.rawValue < block.rawValue }.values.reduce(0, +)) * FolderFold.step
+    /// How far a block is pushed down by the drawers in those above it: now,
+    /// and once they stand still.
+    func push(_ block: ColumnBlock, in space: UUID) -> (now: CGFloat, end: CGFloat) {
+        moves.values.filter { $0.space == space }.reduce((0, 0)) { sum, move in
+            let height = move.height { $0.rawValue < block.rawValue }
+            return (sum.0 + move.out * height, sum.1 + (move.opening ? height : 0))
         }
     }
 
-    /// The most rows a drawer draws: a column's worth.
+    /// The most rows a drawer draws, and that move under one: a column's worth.
     static func most(_ browser: Browser) -> Int {
         Int(((SideDrag.of(browser).scroll?.contentView.bounds.height ?? 1000) / step).rounded(.up)) + 1
     }
 
     func toggle(_ group: TabGroup, in browser: Browser) {
+        // One inside the other can't both be on the move: the other is done.
+        for other in moves.keys where other != group.id {
+            guard let name = Groups.shared.group(other)?.name else { continue }
+            if Folders.below(name, group.name) || Folders.below(group.name, name) { finish(other) }
+        }
         let space = Spaces.shared.current(in: browser)
         let loose = browser.tabs.filter { $0.pin == nil }
         var rows: [ColumnBlock: Int] = [:]
@@ -65,17 +77,20 @@ final class FolderFold: ObservableObject {
     /// Runs `change`, which opens or shuts the folder `id`, as a drawer.
     func move(_ id: UUID, opening: Bool, rows: [ColumnBlock: Int], in browser: Browser, _ change: () -> Void) {
         guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return change() }
-        let clip = SideDrag.of(browser).scroll?.contentView
         if moves[id] == nil {
             let most = FolderFold.most(browser)
-            var move = Move(out: opening ? 0 : 1, space: Spaces.shared.current(in: browser), rows: rows.mapValues { min($0, most) }, browser: browser)
-            if !opening, let clip, let height = clip.documentView?.frame.height {
+            var move = Move(out: opening ? 0 : 1, opening: opening, space: Spaces.shared.current(in: browser),
+                            rows: rows.mapValues { min($0, most) }, browser: browser)
+            if !opening, let clip = SideDrag.of(browser).scroll?.contentView, let height = clip.documentView?.frame.height {
                 let left = height - CGFloat(rows.values.reduce(0, +)) * FolderFold.step - clip.bounds.height
                 move.lift = max(0, clip.bounds.minY - max(0, left))
+                moves[id] = move
+                if move.lift > 0 { scroll(clip, by: -move.lift) }
+            } else {
+                moves[id] = move
             }
-            moves[id] = move
-            if move.lift > 0, let clip { clip.scroll(to: NSPoint(x: clip.bounds.minX, y: clip.bounds.minY - move.lift)) }
         }
+        moves[id]?.opening = opening
         moves[id]?.click += 1
         let click = moves[id]?.click
         // On screen where it stands before it moves from there; and before the
@@ -83,15 +98,37 @@ final class FolderFold: ObservableObject {
         // header along at its own pace.
         layOut()
         change()
-        // No bounce: an overshoot would show as the whole column rocking. And
-        // done when it stands still: called done earlier it had points to go.
-        withAnimation(.spring(Spring(duration: 0.3, bounce: 0)), completionCriteria: .removed) { moves[id]?.out = opening ? 1 : 0 } completion: { [weak self] in
-            guard let self, let move = moves[id], move.click == click else { return }
-            moves[id] = nil
-            layOut()
-            // Shut and opened again at the foot: the scroll goes back with it.
-            if opening, move.lift > 0, let clip { clip.scroll(to: NSPoint(x: clip.bounds.minX, y: clip.bounds.minY + move.lift)) }
+        // No bounce: an overshoot would show as the whole column rocking.
+        withAnimation(.spring(Spring(duration: 0.3, bounce: 0))) { moves[id]?.out = opening ? 1 : 0 }
+        settle(id, click, after: 0.5)
+    }
+
+    /// Ends the move once it stands still (by then under a point to go): on
+    /// the clock, as an animation in a column off screen never says it is done.
+    /// Not under a held button: the row in the hand is the drawer's, and gone
+    /// with it, and its drag would never hear that it ended.
+    private func settle(_ id: UUID, _ click: Int?, after seconds: TimeInterval) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { [weak self] in
+            guard let self, moves[id]?.click == click else { return }
+            if NSEvent.pressedMouseButtons != 0 { settle(id, click, after: 0.05) } else { finish(id) }
         }
+    }
+
+    private func finish(_ id: UUID) {
+        guard let move = moves.removeValue(forKey: id) else { return }
+        layOut()
+        // Shut and opened again at the foot: the scroll goes back with it.
+        if move.opening, move.lift > 0, let browser = move.browser, Spaces.shared.current(in: browser) == move.space,
+           let clip = SideDrag.of(browser).scroll?.contentView {
+            scroll(clip, by: move.lift)
+        }
+    }
+
+    /// The rows hear of it at once, not a tenth of a second on (ColumnClip):
+    /// that pass, mid-move, drew the column's first rows at its foot for a frame.
+    private func scroll(_ clip: NSClipView, by distance: CGFloat) {
+        clip.scroll(to: NSPoint(x: clip.bounds.minX, y: clip.bounds.minY + distance))
+        (clip.documentView as? ColumnCatchUp)?.catchUp()
     }
 
     private func layOut() {
@@ -109,16 +146,21 @@ struct DrawerPush: ViewModifier {
 
     init(_ block: ColumnBlock, in space: UUID) { (self.block, self.space) = (block, space) }
 
-    func body(content: Content) -> some View { content.offset(y: fold.push(block, in: space)) }
+    func body(content: Content) -> some View { content.offset(y: fold.push(block, in: space).now) }
 }
 
-/// The whole column, lifted while a folder shuts at its foot.
-struct DrawerLift: ViewModifier {
+/// The whole column: lifted while a folder shuts at its foot, and as tall as
+/// it will be while one opens, or its last rows would take no clicks.
+struct DrawerRoom: ViewModifier {
     let browser: Browser
+    let space: UUID
     @ObservedObject private var fold = FolderFold.shared
 
     func body(content: Content) -> some View {
-        content.offset(y: -fold.moves.values.filter { $0.browser === browser }.reduce(0) { $0 + $1.lift * $1.out })
+        let moves = fold.moves.values.filter { $0.space == space }
+        content
+            .offset(y: -moves.filter { $0.browser === browser }.reduce(0) { $0 + $1.lift * $1.out })
+            .padding(.bottom, moves.reduce(0) { $0 + ($1.opening ? $1.height() : 0) })
     }
 }
 

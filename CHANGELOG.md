@@ -11,9 +11,9 @@ in [ROADMAP.md](ROADMAP.md).
 
 ## Unreleased
 
-- **A folder opens like a drawer.** Its tabs are uncovered from the top as the tabs below slide down, cut off exactly at the moving edge, and covered again as it closes. Before, they appeared one by one and ran ahead of the space opening for them. Smooth however many tabs the folder or the sidebar holds.
+- **A folder opens like a drawer.** Its tabs are uncovered from the top as the tabs below slide down, cut off exactly at the moving edge, and covered again as it closes. Before, they appeared one by one and ran ahead of the space opening for them.
 
-- **Folders open and close in place.** A click on a folder threw every tab in the sidebar down or up by half of the folder's height, then slid them back while its own tabs faded in over the rest. Now nothing above the folder moves: the tabs below slide to make room, and the folder's tabs appear one after another as they are cleared. The same for folders inside folders, and at the foot of a long sidebar. With Reduce Motion on, it simply opens. (`docs/fixtures/folder-fold-e2e.py`)
+- **Folders open and close in place.** A click on a folder threw every tab in the sidebar down or up by half of the folder's height, then slid them back while its own tabs faded in over the rest. Now nothing above the folder moves: the tabs below slide to make room. The same for folders inside folders, and at the foot of a long sidebar. With Reduce Motion on, it simply opens. (`docs/fixtures/folder-fold-e2e.py`)
 
 - **A heavy page in a window you can't see sleeps too.** The page a window was showing never slept, even with the window behind another app all afternoon: a shop page held 1.3 GB that opens at 370 MB. After half an hour out of sight, a heavy one gives its memory back and is loaded again, where you left it, as the window comes back. Not a pin, a split, or a page in full screen, playing sound, on a call, downloading or holding something you typed.
 

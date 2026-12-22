@@ -377,13 +377,13 @@ struct SideBar: View {
                         newTab
                             .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(SavedDrop.space)) } action: { SideDrag.of(browser).seam = $0 } // Fork (saved-drag)
                         TodayDropGap(drag: drag, tint: tint) // Fork (saved-drag): a Saved row on its way out lands here
-                        rows(today, block: .today)
                     }
                     .modifier(DrawerPush(.today, in: space)) // Fork (folder-fold)
+                    rows(today, block: .today) // pushed row by row (GroupedRows.pushes)
                     CleanedRow(browser: browser, tint: tint) // Fork (ardia-tabs): Recently Cleaned, at the foot of Today
                         .modifier(DrawerPush(.foot, in: space))
                 }
-                .modifier(DrawerLift(browser: browser)) // Fork (folder-fold)
+                .modifier(DrawerRoom(browser: browser, space: space)) // Fork (folder-fold)
                 // Fork (saved-drag): one space for every frame a drop is
                 // worked out from, a folder lit for a drop onto it, and the
                 // card in the hand (Fork/SavedDrop.swift). Where it sits in
