@@ -380,8 +380,6 @@ struct SideBar: View {
                     }
                     .modifier(DrawerPush(.today, in: space)) // Fork (folder-fold)
                     rows(today, block: .today) // pushed row by row (GroupedRows.pushes)
-                    CleanedRow(browser: browser, tint: tint) // Fork (ardia-tabs): Recently Cleaned, at the foot of Today
-                        .modifier(DrawerPush(.foot, in: space))
                 }
                 .modifier(DrawerRoom(browser: browser, space: space)) // Fork (folder-fold)
                 // Fork (saved-drag): one space for every frame a drop is

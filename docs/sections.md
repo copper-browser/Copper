@@ -134,13 +134,12 @@ while it is Never. ⇧⌘K is still Clear.
 What the sweep, ⌥⌘K and Clear take out of a space (`Fork/Cleaned.swift`,
 `cleaned.json`): address, title, space and when, the mark from the icon
 cache. Kept a week, at most 100 a space (the newest), one entry a page; a
-private tab never goes in, and Clear's Undo takes its entries back out. A
-quiet row at the foot of Today, *Recently Cleaned* with the count, opens
-the list (`Fork/CleanedUI.swift`): a row comes back with a click, asleep at
-the top of Today and in front; *Restore All* brings the space's lot back
-the same way, asleep. ⌘K finds them too (*Recently Cleaned · title*,
-*Restore All Recently Cleaned*). Tidy never closes a tab, so its leftovers
-stay loose in Today until the sweep takes them. A move in from Arc puts
+private tab never goes in, and Clear's Undo takes its entries back out. They
+are found with ⌘K, not in the column: "recently cleaned", or that and part of
+the title, lists them, and *Recently Cleaned · title* comes back
+asleep at the top of Today and in front; *Restore All Recently Cleaned*
+brings the space's lot back the same way, asleep. Tidy never closes a tab, so
+its leftovers stay loose in Today until the sweep takes them. A move in from Arc puts
 Arc's archived tabs (`StorableArchiveItems.json`) here through
 `Cleaned.add(_:)`: each in the space it became (Little Arc's in the move's
 first space), newest first, only into the room under 100 a space and never
@@ -167,7 +166,6 @@ a page already listed, kept a week from the move.
     ./bench sections window 12h|24h|48h|never
     ./bench sections cleanup             ⌥⌘K: the sweep now, into Recently Cleaned
     ./bench sections restore ID|all      a Recently Cleaned entry (or the space's lot) back into Today
-    ./bench sections cleaned PATH [dark] the Recently Cleaned list, drawn off screen to a PNG
 
 The drag, click and hover verbs hand their events straight to the view
 under the row (`Fork/SideHand.swift`): a probe never has the key window,

@@ -206,7 +206,14 @@ enum CommandBar {
 
         let verb = Launcher.Needle(commandNeedle)
         var doing = 0
-        for command in launcher.commands(browser) where doing < 2 && commandMatch(command.name, typed: commandNeedle) {
+        // "recently cleaned" lists them, as many as fit: nowhere else does.
+        let cleaned = "recently cleaned"
+        let listing = commandNeedle.hasPrefix(cleaned) || (commandNeedle.count > 5 && cleaned.hasPrefix(commandNeedle))
+        for command in launcher.commands(browser) where doing < (listing ? limit : 2) {
+            // What follows "recently cleaned" is part of a title.
+            let titled = commandNeedle.hasPrefix(cleaned + " ") && command.name.lowercased().hasPrefix(cleaned)
+                && commandMatch(command.name, typed: String(commandNeedle.dropFirst(cleaned.count)))
+            guard titled || commandMatch(command.name, typed: commandNeedle) else { continue }
             var row = Suggestion(key: command.name, title: "",
                                  url: URL(string: "copper://command/\(command.id)")!, kind: .command)
             row.glyph = command.glyph

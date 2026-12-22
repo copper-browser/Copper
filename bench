@@ -266,9 +266,9 @@
     ./bench sections drop ID Y [hold]|drop end
                                        a Today row let go over the column at Y (its own space); over the
                                        middle of a top-level Saved row it makes a folder of the two (onto)
-    ./bench sections cleanup|restore ID|all|cleaned PATH [dark]
+    ./bench sections cleanup|restore ID|all
                                        ⌥⌘K's Clean Up now (into Recently Cleaned); a Recently Cleaned entry,
-                                       or all of this space's, back into Today; the list as a PNG
+                                       or all of this space's, back into Today
     ./bench flow sources               browsers Flow can see
     ./bench flow scan --source Chrome  cheap site counts (no keychain prompt)
     ./bench flow bookmarks              actual imported tree, order and site count (test world)

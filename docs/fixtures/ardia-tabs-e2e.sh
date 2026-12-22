@@ -114,10 +114,6 @@ grep -q "archived 1 tab" "$tmp/c.txt" || fail "cleanup did not take the stale ro
 grep -q "recently cleaned (3)" "$tmp/c.txt" && grep -q "Fresh" "$tmp/c.txt" || fail "Recently Cleaned does not list it"
 ok "Clean Up closed the stale Today row into Recently Cleaned (3 now)"
 sleep 1; shot ardia-tabs-recently-cleaned
-if [ -n "${SHOTS:-}" ]; then
-  bench sections cleaned "$SHOTS/ardia-tabs-cleaned-list.png" >/dev/null && echo "     picture $SHOTS/ardia-tabs-cleaned-list.png"
-  bench sections cleaned "$SHOTS/ardia-tabs-cleaned-list-dark.png" dark >/dev/null || true
-fi
 hn=$(awk '/Hacker News/ { print $1; exit }' "$tmp/c.txt")
 bench sections restore "$hn" >"$tmp/r.txt"; cat "$tmp/r.txt"
 grep -q "Hacker News" <(bench tabs) || fail "Hacker News did not come back"

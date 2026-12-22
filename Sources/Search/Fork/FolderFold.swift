@@ -12,7 +12,7 @@ import SwiftUI
 // same. Nothing above the folder moves.
 
 /// The column's blocks, top to bottom.
-enum ColumnBlock: Int { case saved, live, today, foot }
+enum ColumnBlock: Int { case saved, live, today }
 
 @MainActor
 final class FolderFold: ObservableObject {
