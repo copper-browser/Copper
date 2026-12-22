@@ -4,9 +4,14 @@
 #   1. Mini player: a tab playing sound that you leave gets the sidebar's
 #      strip — the page's Now Playing title, artist and artwork, play/pause,
 #      ±15 s — and ✕ puts it away.
-#   2. Auto-float: leaving the window (Copper to the back, or covered) lifts
-#      a video you can hear into the floating window on any site, and coming
-#      back lands it; a muted video stays where it is.
+#   2. Picture in picture: on by default, switching tabs in the window lifts
+#      a known video site's video into the floating window and coming back
+#      to its tab lands it; Copper going to the back or its window being
+#      covered (AppKit's resign-active and occlusion notes, posted in the
+#      app so nobody's focus moves) floats nothing, and coming back active
+#      leaves a floating video out; a muted video on another site stays put;
+#      `player automatic off` floats nothing on a switch; Float Video
+#      (⇧⌘P, the command bar, `player float`) lifts and lands by hand.
 #   3. What's New: the card on a newer version's first launch, not on a
 #      relaunch of the same one.
 #   4. Translate offer: a French page (the Mac reads English) gets the
@@ -17,7 +22,13 @@
 # A fresh SEARCH_PROBE world, headless; a local page server, no network. The
 # real Copper is never touched. ./build.sh first unless COPPER_SKIP_BUILD=1
 # (COPPER_APP=… picks a built app); SHOTS=DIR keeps pictures there (the
-# strip, the card, the banner, the onboarding's look page).
+# strip, the card, the banner, the onboarding's look page). PIP_ONLY=1 runs
+# section 2 alone.
+#
+# Silent by construction, safe on a laptop: the film has no audio track and
+# is muted at volume 0 (checked in the page before the test goes on), and the
+# mini player's track is digital silence (every sample 0, checked before it
+# is served). Nothing touches the Mac's own output.
 set -euo pipefail
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 world="polish-$$"
@@ -45,8 +56,9 @@ app="$bundle/Contents/MacOS/Copper"
 shots="${SHOTS:-}"
 [ -n "$shots" ] && mkdir -p "$shots"
 
-# The pages. A 60 s tone, nearly silent; a film drawn on a canvas with a
-# tone under it (no video file needed); a French page and an English one.
+# The pages. 60 s of silence (an audio track WebKit counts as playing, with
+# nothing in it); a film drawn on a canvas with no sound at all (no video
+# file needed); a French page and an English one.
 web_port="${POLISH_WEB_PORT:-$((20000 + $$ % 20000))}"
 mkdir -p "$tmp/site"
 python3 - "$tmp/site" <<'PY'
@@ -54,7 +66,9 @@ import math, struct, sys, wave, zlib
 site = sys.argv[1]
 with wave.open(f"{site}/tone.wav", "wb") as w:
     w.setnchannels(1); w.setsampwidth(2); w.setframerate(8000)
-    w.writeframes(b"".join(struct.pack("<h", int(60 * math.sin(2 * math.pi * 440 * i / 8000))) for i in range(8000 * 60)))
+    w.writeframes(b"\0\0" * (8000 * 60))
+with wave.open(f"{site}/tone.wav", "rb") as w:  # silence before any media: every sample 0
+    if any(w.readframes(w.getnframes())): sys.exit("tone.wav is not silent")
 def png(path, rgb, n=64):
     raw = b"".join(b"\0" + bytes(rgb) * n for _ in range(n))
     chunk = lambda t, d: struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d) & 0xffffffff)
@@ -63,7 +77,7 @@ png(f"{site}/art.png", (214, 110, 60))
 PY
 cat >"$tmp/site/player.html" <<'HTML'
 <!doctype html><meta charset="utf-8"><title>Tone radio</title><body style="font:16px -apple-system;padding:40px">
-<h1>Tone radio</h1><audio id="a" src="tone.wav" loop controls></audio>
+<h1>Tone radio</h1><audio id="a" src="tone.wav" loop controls></audio><!-- digital silence -->
 <script>
 navigator.mediaSession.metadata = new MediaMetadata({ title: 'A Quiet Tone', artist: 'Copper Fixtures', album: 'Polish', artwork: [{ src: 'art.png', sizes: '64x64', type: 'image/png' }] });
 </script></body>
@@ -74,13 +88,19 @@ cat >"$tmp/site/film.html" <<'HTML'
 <script>
 var c = document.getElementById('c'), g = c.getContext('2d'), n = 0;
 setInterval(function () { n++; g.fillStyle = 'hsl(' + (n * 7 % 360) + ',60%,50%)'; g.fillRect(0, 0, 320, 180); }, 40);
-function start(muted) {
-  var stream = c.captureStream(25), ac = new AudioContext(), o = ac.createOscillator(), gain = ac.createGain(), out = ac.createMediaStreamDestination();
-  gain.gain.value = 0.002; o.connect(gain); gain.connect(out); o.start();
-  stream.addTrack(out.stream.getAudioTracks()[0]);
-  var v = document.getElementById('v'); v.srcObject = stream; v.muted = !!muted; v.play();
+// No sound anywhere: a picture-only stream, muted, at volume 0.
+function start() {
+  var v = document.getElementById('v');
+  v.muted = true; v.defaultMuted = true; v.volume = 0;
+  v.srcObject = c.captureStream(25);
+  var p = v.play(); if (p && p.catch) p.catch(function () {});
   return 'started';
 }
+function silent() {
+  var v = document.getElementById('v'), s = v.srcObject;
+  return v.muted && v.volume === 0 && (!s || s.getAudioTracks().length === 0) ? 'silent' : 'AUDIBLE';
+}
+function playing() { var v = document.getElementById('v'); return !v.paused && v.readyState >= 2 ? 'playing' : 'not playing'; }
 </script></body>
 HTML
 cat >"$tmp/site/fr.html" <<'HTML'
@@ -107,10 +127,13 @@ defaults write "$domain" bench -bool true
 defaults write "$domain" welcomed -bool true
 bench() { "$root/bench" --world "$world" "$@"; }
 json() { python3 -c "import json,sys; d=json.load(sys.stdin); print($1)"; }
-COPPER_MAIN_WORLD="$world" SEARCH_PROBE="$world" SEARCH_HEADLESS=1 SEARCH_MCP_PORT="${SEARCH_MCP_PORT:-4616}" "$app" >"$tmp/copper.log" 2>&1 &
-pid=$!
-for _ in {1..60}; do bench tabs >/dev/null 2>&1 && break; sleep 0.5; done
-bench tabs >/dev/null 2>&1 || fail "headless bench did not start (log: $(tail -1 "$tmp/copper.log"))"
+launch() {
+  COPPER_MAIN_WORLD="$world" SEARCH_PROBE="$world" SEARCH_HEADLESS=1 SEARCH_MCP_PORT="${SEARCH_MCP_PORT:-4616}" "$app" >>"$tmp/copper.log" 2>&1 &
+  pid=$!
+  for _ in {1..60}; do bench tabs >/dev/null 2>&1 && break; sleep 0.5; done
+  bench tabs >/dev/null 2>&1 || fail "headless bench did not start (log: $(tail -1 "$tmp/copper.log"))"
+}
+launch
 curl -fsS "$site/player.html" >/dev/null || fail "page server did not start"
 bench ui sidebar on >/dev/null # the player and the card live in the column
 
@@ -128,6 +151,97 @@ visit() {
 }
 player() { bench player "$@"; }
 shot() { [ -n "$shots" ] && bench canvas picture "$shots/$1.png" >/dev/null 2>&1 || true; }
+
+# 2. Picture in picture (first: PIP_ONLY=1 stops after it).
+silent() { [ "$(bench eval "$1" "silent()")" = silent ] || fail "the film on $1 is not silent: $(bench eval "$1" "silent()")"; }
+plays() {
+  for _ in {1..40}; do [ "$(bench eval "$1" "playing()")" = playing ] && return 0; sleep 0.25; done
+  fail "the film on $1 is not playing: $(bench eval "$1" "playing()")"
+}
+# Until it is true (or the time is up), then the answer must say so.
+await() {
+  for _ in {1..40}; do [ "$(player | json "$1")" = True ] && return 0; sleep 0.25; done
+  fail "$2: $(player)"
+}
+# Still false after the old 0.4 s second look and then some.
+stays() { sleep 1.5; [ "$(player | json "$1")" = False ] || fail "$2: $(player)"; }
+front() { bench windows select 0 "$1" >/dev/null; }
+
+[ "$(player | json 'd["automatic"]')" = True ] || fail "automatic picture in picture is not on by default: $(player)"
+film="$(visit "$site/film.html")"
+bench eval "$film" "start()" >/dev/null
+silent "$film"; plays "$film"
+player known-site >/dev/null # test worlds: this tab follows a known video site's policy
+[ "$(player notify resign | json 'd["posted"]')" = resign ] || fail "player notify resign posted nothing"
+[ "$(player notify occlusion | json 'd["posted"]')" = occlusion ] || fail "player notify occlusion posted nothing"
+stays 'd["floatingAny"]' "Copper going to the back or its window covered floated the video"
+echo "ok pip: resign-active and occlusion float nothing"
+en="$(visit "$site/en.html")"
+await 'd["floatingAny"] and not d["floating"]' "switching tabs did not float the video"
+echo "ok pip: switching tabs floats the video (on by default)"
+sleep 0.5; shot pip-floating
+[ "$(player notify active | json 'd["posted"]')" = active ] || fail "player notify active posted nothing"
+sleep 1.5
+[ "$(player | json 'd["floatingAny"]')" = True ] || fail "becoming active landed the floating video: $(player)"
+echo "ok pip: becoming active leaves it floating"
+front "$film"
+await 'not d["floatingAny"] and not d["floating"]' "coming back to the tab did not land it"
+plays "$film"
+echo "ok pip: back to its tab → it lands, still playing"
+bench eval "$film" "document.getElementById('v').pause(), 'ok'" >/dev/null # or leaving it floats it again
+
+# The same silent film on another site, not marked: muted, so it stays put
+# (the strict rule); Float Video still lifts it by hand.
+muted="$(visit "$other/film.html")"
+bench eval "$muted" "start()" >/dev/null
+silent "$muted"; plays "$muted"
+front "$en"
+stays 'd["floatingAny"]' "a muted video on a site that is no video site floated"
+front "$muted"
+player float >/dev/null
+await 'd["floating"]' "Float Video did not lift the muted video"
+player float >/dev/null
+await 'not d["floatingAny"]' "Float Video again did not land it"
+echo "ok pip: a muted video elsewhere stays put; Float Video lifts and lands it by hand"
+bench eval "$muted" "document.getElementById('v').pause(), 'ok'" >/dev/null
+
+# Off in Settings (its search result's switch): a switch floats nothing;
+# Float Video still does.
+bench settings open tabs >/dev/null
+n=""
+for _ in {1..20}; do
+  n="$(bench settings search "Automatic Picture-in-Picture" | json 'next((i + 1 for i, t in enumerate(d["order"]) if t == "Automatic Picture-in-Picture"), "")')"
+  [ -n "$n" ] && break; sleep 0.25
+done
+[ -n "$n" ] || fail "Settings search has no Automatic Picture-in-Picture: $(bench settings search "Automatic Picture-in-Picture")"
+t="$(bench settings toggle "$n")"
+[ "$(echo "$t" | json 'd.get("title") == "Automatic Picture-in-Picture" and d["before"] and not d["after"]')" = True ] || fail "Settings switch: $t"
+bench settings close >/dev/null
+[ "$(player | json 'd["automatic"]')" = False ] || fail "the switch in Settings did not turn it off: $(player)"
+front "$film"
+bench eval "$film" "document.getElementById('v').play(), 'ok'" >/dev/null
+silent "$film"; plays "$film"
+front "$en"
+stays 'd["floatingAny"]' "switching tabs floated the video with automatic picture in picture off"
+front "$film"
+player float >/dev/null
+await 'd["floating"]' "Float Video did not lift the video with automatic off"
+player float >/dev/null
+await 'not d["floatingAny"]' "Float Video again did not land it"
+echo "ok pip: off in Settings → a switch floats nothing; Float Video lifts and lands by hand"
+bench eval "$film" "document.getElementById('v').pause(), 'ok'" >/dev/null
+
+# Off is kept: Copper quits (a SIGTERM is ⌘Q headless) and comes back off.
+relaunched() {
+  kill "$pid"
+  for _ in {1..40}; do kill -0 "$pid" 2>/dev/null || break; sleep 0.25; done
+  if kill -0 "$pid" 2>/dev/null; then kill -9 "$pid" 2>/dev/null || true; sleep 0.5; fi
+  [ "$(defaults read "$domain" tabs.automaticPictureInPicture 2>/dev/null)" = 0 ] || fail "off is not in the world's settings"
+  launch
+  [ "$(player | json 'd["automatic"]')" = False ] || fail "automatic picture in picture came back on after a relaunch: $(player)"
+  echo "ok pip: off is kept across a relaunch"
+}
+if [ "${PIP_ONLY:-0}" = 1 ]; then relaunched; echo PASS; exit 0; fi
 
 # 1. The mini player.
 radio="$(visit "$site/player.html")"
@@ -158,27 +272,6 @@ player hide >/dev/null
 [ "$(player | json 'd["shown"]')" = False ] || fail "✕ left the strip up"
 bench eval "$radio" "document.getElementById('a').pause(), 'ok'" >/dev/null
 echo "ok mini player: ✕ puts it away"
-
-# 2. Leaving the window floats a video you can hear, on any site; back lands it.
-film="$(visit "$site/film.html")"
-bench eval "$film" "start(false)" >/dev/null
-sleep 1.5
-player away >/dev/null
-for _ in {1..20}; do [ "$(player | json 'd["floating"]')" = True ] && break; sleep 0.25; done
-[ "$(player | json 'd["floating"]')" = True ] || fail "leaving the window did not float the video: $(player)"
-echo "ok auto-float: left the window → the video floats ($site is no known player)"
-player back >/dev/null
-for _ in {1..20}; do [ "$(player | json 'd["floating"]')" = False ] && break; sleep 0.25; done
-[ "$(player | json 'd["floating"]')" = False ] || fail "coming back did not land it: $(player)"
-echo "ok auto-float: back → it lands in its tab"
-bench eval "$film" "document.getElementById('v').pause(), 'ok'" >/dev/null
-muted="$(visit "$other/film.html")"
-bench eval "$muted" "start(true)" >/dev/null
-sleep 1.5
-player away >/dev/null; sleep 1.5
-[ "$(player | json 'd["floatingAny"]')" = False ] || fail "a muted video floated: $(player)"
-player back >/dev/null
-echo "ok auto-float: a muted video stays put"
 
 # 3. What's New, once, after an update.
 w="$(bench updates whatsnew launch 0.9)"
@@ -228,4 +321,5 @@ bench peek close >/dev/null; bench little close >/dev/null
 if [ -n "$shots" ]; then
   bench ui welcomepage 2 >/dev/null; sleep 1.5; shot welcome-look; bench ui welcome off >/dev/null
 fi
+relaunched
 echo PASS

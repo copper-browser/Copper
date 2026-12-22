@@ -56,8 +56,7 @@ final class Browser: NSObject {
         }
     }
 
-    /// Fork (ardia polish): the video out now went because you left (`away`), so it comes back when you do.
-    @ObservationIgnored private var awayFloated = false
+    @ObservationIgnored private var floatPending = false
 
     /// Everything there is to set. Held here so the whole window redraws when
     /// one of them changes.
@@ -1295,7 +1294,6 @@ final class Browser: NSObject {
             }
         }
         floater.onClose = { [weak self] in self?.land() }
-        wireAway() // Fork (ardia polish): Fork/MiniPlayer.swift
     }
 
     /// A window opened with ⌘N shares the canonical Spaces rows. Only its
@@ -1840,66 +1838,14 @@ final class Browser: NSObject {
         if activeID == nil { activeID = tab.id }
     }
 
-    /// Stepping away from a tab. A video you were watching does not stop
-    /// existing because you went to look something up.
+    /// Automatic PiP starts only when changing tabs in this window.
     private func leaving() {
+        guard prefs.automaticPictureInPicture else { return }
         lift(active, quietly: true)
-    }
-
-    /// Fork (ardia polish): the video floats too when you leave Copper or
-    /// the window is covered, and comes home when you are back with the
-    /// window in front. Never while the screen is locked or asleep, and not
-    /// headless (nobody is looking).
-    private func wireAway() {
-        guard !Headless.on else { return }
-        let center = NotificationCenter.default
-        center.publisher(for: NSApplication.didResignActiveNotification)
-            .sink { [weak self] _ in self?.away(true) }
-            .store(in: &bag)
-        center.publisher(for: NSApplication.didBecomeActiveNotification)
-            .sink { [weak self] _ in self?.away(false) }
-            .store(in: &bag)
-        center.publisher(for: NSWindow.didChangeOcclusionStateNotification)
-            .sink { [weak self] note in
-                guard let self, let window = note.object as? NSWindow, window === Windows.window(of: self) else { return }
-                self.away(!window.occlusionState.contains(.visible))
-            }
-            .store(in: &bag)
-    }
-
-    /// `gone`: Copper went to the back, or the window out of sight. Asked
-    /// again a beat later, so ⌘⇥ there and back, or a lock screen coming
-    /// up, floats nothing. `now` is the bench's (`player away|back`).
-    func away(_ gone: Bool, now: Bool = false) {
-        guard gone else {
-            guard awayFloated, now || (NSApp.isActive && Windows.window(of: self)?.occlusionState.contains(.visible) == true) else { return }
-            awayFloated = false
-            if let id = floating, id == activeID, let tab = active {
-                FloatFit.unfloat(tab.web) { [weak self] in if self?.floating == id { self?.land() } } // Fork (float-land)
-            }
-            return
-        }
-        if now { liftAway(now: true) } else { DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in self?.liftAway(now: false) } }
-    }
-
-    private func liftAway(now: Bool) {
-        guard !floater.showing, let window = Windows.window(of: self), window.isVisible || now else { return }
-        guard now || !NSApp.isActive || !window.occlusionState.contains(.visible) else { return }
-        guard now || !Browser.screenAway else { return }
-        awayFloated = true
-        lift(active, quietly: true)
-    }
-
-    /// The screen locked or the display asleep: nobody to float a video for.
-    private static var screenAway: Bool {
-        if CGDisplayIsAsleep(CGMainDisplayID()) != 0 { return true }
-        let session = CGSessionCopyCurrentDictionary() as? [String: Any]
-        return session?["CGSSessionScreenIsLocked"] as? Bool == true
     }
 
     /// ⌘⇧P, for lifting one out by hand.
     func toggleFloat() {
-        awayFloated = false // Fork (ardia polish): one lifted by hand stays out until you say
         if floater.showing {
             land()
             return
@@ -1912,25 +1858,37 @@ final class Browser: NSObject {
     private func lift(_ tab: Tab?, quietly: Bool) {
         // A tab just put down with ⌘W has no page to lift a video out of, and
         // asking it would only build an empty view to ask.
-        guard let tab, !tab.isBlank, !tab.asleep, !floater.showing else { return }
+        guard let tab, !tab.isBlank, !tab.asleep, !tab.floating, !floater.showing, !floatPending else { return }
         // On a quiet leave, non-player sites only float audible video (`strict`),
         // so skip the JS round-trip entirely when WebKit reports no audio.
-        let strict = quietly && !Players.knows(tab.address)
+        let strict = quietly && !Players.knows(tab.address) && MiniPlayer.benchKnownTab != tab.id
         if strict && !tab.noisy { return }
         // On its own, from a site whose video is the point of the site — or,
         // elsewhere, only a video you can hear (Fork (ardia polish)): a hero
         // background on a studio's home page is a video too, muted, and it
         // followed people around the desktop. ⌘⇧P still lifts from anywhere.
-        tab.web.evaluateJavaScript(Isolate.on(strict: strict)) { [weak self] answer, _ in
+        let web = tab.web
+        floatPending = true
+        web.evaluateJavaScript(Isolate.on(strict: strict)) { [weak self, weak web] answer, _ in
             MainActor.assumeIsolated {
-                guard let self else { return }
+                self?.floatPending = false
+                guard let web else { return }
                 guard (answer as? String) == "floating" else {
-                    if !quietly { self.announce("Nothing is playing here") }
+                    if !quietly { self?.announce("Nothing is playing here") }
+                    return
+                }
+                guard !tab.floating else { return }
+                // WebKit answers after the switch. The user might already be
+                // back on this tab, have closed it, or have picked it in another window.
+                guard let self, tab.built === web, self.tabs.contains(where: { $0 === tab }),
+                      !Spaces.shared.shown(tab, outside: self),
+                      !quietly || (self.prefs.automaticPictureInPicture && self.activeID != tab.id && !Split.shared.shows(tab.id, in: self)) else {
+                    web.evaluateJavaScript(Isolate.off)
                     return
                 }
                 self.floating = tab.id
                 tab.floating = true
-                self.floater.lift(tab.web)
+                self.floater.lift(web)
             }
         }
     }

@@ -403,6 +403,11 @@ struct SettingsPanel: View {
                 .settingsAnchor("tabs.perSpacePins")
             }
             SettingsSection("Tabs you leave") {
+                Line("Automatic Picture-in-Picture", "Float playing videos when you switch tabs in this window. You can always use View › Float Video.") {
+                    Switch(on: $prefs.automaticPictureInPicture)
+                }
+                .settingsAnchor("tabs.automaticPictureInPicture")
+                Rule()
                 Line("Sleep tabs you aren't using",  "When many pages are open, a page is heavy or memory runs short, the tabs you left longest sleep and come back where you were. Sound, calls and anything typed stay awake; pins follow the setting below.") {
                     Switch(on: $prefs.sleepsTabs)
                 }

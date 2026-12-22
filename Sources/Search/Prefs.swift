@@ -80,6 +80,10 @@ final class Preferences: ObservableObject {
     @Published var swipeDirection: SwipeDirection {
         didSet { store.set(swipeDirection.rawValue, forKey: "spaces.swipe") }
     }
+    /// Fork (tab-switch-pip): float a playing video when switching tabs.
+    @Published var automaticPictureInPicture: Bool {
+        didSet { store.set(automaticPictureInPicture, forKey: "tabs.automaticPictureInPicture") }
+    }
     /// Tabs nobody has looked at for a while give their page back (Sleep.swift) and
     /// keep where they were. On unless turned off.
     @Published var sleepsTabs: Bool {
@@ -201,6 +205,7 @@ final class Preferences: ObservableObject {
         // is simply not read. The key itself still marks an older install (below).
         tabSwitching = store.string(forKey: "tabs.switching").flatMap(TabSwitching.init) ?? .row
         swipeDirection = store.string(forKey: "spaces.swipe").flatMap(SwipeDirection.init) ?? .system
+        automaticPictureInPicture = store.object(forKey: "tabs.automaticPictureInPicture") as? Bool ?? true
         sleepsTabs = store.object(forKey: "tabs.sleep") as? Bool ?? true
         perSpacePins = store.bool(forKey: Spaces.perSpacePinsKey) // Fork (per-space pins)
         shielded = store.object(forKey: "shield") as? Bool ?? true
