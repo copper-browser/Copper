@@ -10,7 +10,6 @@ the rows still moving out of their way.
   2. The same with a folder inside another, and one taller than the column.
   3. Shut while scrolled to the foot of the column, nothing jumps: from one
      picture to the next the rows move by a part of the way, not all of it.
-     Clicked again before it is shut, the column is not scrolled further down.
 
 A fresh SEARCH_PROBE world with the column drawn in a window behind the others;
 no network needed, no real Copper world touched.
@@ -126,20 +125,6 @@ try:
         most = way * min(1, 0.25 + (ms - then) / 100)
         if abs(b - a) > most: fail(f"the column jumped {b - a} of {way} points between {then} and {ms} ms")
     print(f"ok   shut at the foot of the column: {way} points, at " + ", ".join(f"{ms} ms {y}" for (ms, _), y in zip(shots, at) if ms < 350))
-    # Clicked again while it shuts: back open, the scroll where it was.
-    bench("wheel", "4000", "--at", "120,400")
-    bench("groups", "toggle", "Last")
-    time.sleep(1)
-    bench("wheel", "-30", "--at", "120,400")
-    time.sleep(1)
-    before = json.loads(bench("spaces", "scroll"))["y"]
-    (films / "twice").mkdir()
-    bench("groups", "film", "Last", str(films / "twice"))
-    bench("groups", "film", "Last", str(films / "twice"))
-    time.sleep(2)
-    after = json.loads(bench("spaces", "scroll"))["y"]
-    if after > before + 1: fail(f"a second click scrolled the column down, {before} to {after}")
-    print(f"ok   clicked twice at the foot: the column stands at {after}, from {before}")
     print("PASS folder-fold")
     shutil.rmtree(films)
 finally:

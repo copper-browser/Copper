@@ -43,17 +43,22 @@ struct LiveFolderView: View {
         VStack(spacing: GroupedRows.gap) {
             header
             if !folder.collapsed {
-                if let problem = folder.problem {
-                    note(problem, symbol: "exclamationmark.triangle.fill", ink: Palette.danger) {
-                        if !live.hasToken || problem == GitHubPulls.Failure.token.text { GitHubTokenSheet.show(browser: browser) }
-                        else { Task { await live.refreshAll(manual: true) } }
+                // Fork (folder-fold): a note, when there is one, is the first row.
+                let notes = folder.problem != nil || folder.refreshed == nil || folder.items.isEmpty ? 1 : 0
+                let height = notes + folder.items.count
+                Group {
+                    if let problem = folder.problem {
+                        note(problem, symbol: "exclamationmark.triangle.fill", ink: Palette.danger) {
+                            if !live.hasToken || problem == GitHubPulls.Failure.token.text { GitHubTokenSheet.show(browser: browser) }
+                            else { Task { await live.refreshAll(manual: true) } }
+                        }
+                    } else if folder.refreshed != nil && folder.items.isEmpty {
+                        note("No open pull requests", symbol: "checkmark.circle", ink: tint.muted) {}
+                    } else if folder.refreshed == nil {
+                        note("Loading…", symbol: "arrow.triangle.2.circlepath", ink: tint.muted) {}
                     }
-                } else if folder.refreshed != nil && folder.items.isEmpty {
-                    note("No open pull requests", symbol: "checkmark.circle", ink: tint.muted) {}
-                } else if folder.refreshed == nil {
-                    note("Loading…", symbol: "arrow.triangle.2.circlepath", ink: tint.muted) {}
                 }
-                let notes = folder.problem == nil ? 0 : 1
+                .transition(FolderRowTransition(folders: [folder.id: .init(top: 0, height: height)]))
                 ForEach(Array(folder.items.enumerated()), id: \.element.id) { at, item in
                     LiveItemRow(browser: browser, folder: folder.id, item: item, unread: folder.unread(item), tint: tint)
                         .padding(.leading, Folders.step)
@@ -65,7 +70,7 @@ struct LiveFolderView: View {
                                 .padding(.vertical, 3)
                                 .offset(x: SideBar.rowInset + 7.5)
                         }
-                        .transition(FolderRowTransition(folders: [folder.id: .init(top: notes + at, height: notes + folder.items.count)])) // Fork (folder-fold)
+                        .transition(FolderRowTransition(folders: [folder.id: .init(top: notes + at, height: height)])) // Fork (folder-fold)
                 }
             }
         }
