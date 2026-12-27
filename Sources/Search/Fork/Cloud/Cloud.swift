@@ -824,6 +824,7 @@ final class Cloud: ObservableObject {
     func request(_ method: String, _ path: String, json: Any? = nil, body: Data? = nil, query: [String: String] = [:]) async throws -> (Data, HTTPURLResponse) {
         guard let link else { throw Failure(status: 0, code: "not_linked", message: "Copper isn't connected to a cloud") }
         var request = try makeRequest(method, path, query: query, link: link)
+        let token = saved.token
         if let json {
             request.httpBody = try JSONSerialization.data(withJSONObject: json)
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -851,7 +852,9 @@ final class Cloud: ObservableObject {
                 }
                 var failure = Cloud.failure(from: data, status: http.statusCode)
                 if http.statusCode == 409 { failure.body = data }
-                if http.statusCode == 401, failure.code == "session" || (failure.code == "unauthorized" && path.hasPrefix("/v1/auth/me")) {
+                // Only the session it was asked with: a late answer to one signed
+                // out of already must not end the one signed in since.
+                if http.statusCode == 401, token == saved.token, failure.code == "session" || (failure.code == "unauthorized" && path.hasPrefix("/v1/auth/me")) {
                     CloudLog.note("The server ended this session — signed out")
                     forgetAccount()
                 }
