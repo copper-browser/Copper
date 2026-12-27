@@ -517,30 +517,41 @@ final class History: ObservableObject {
     /// Coalesced: a busy minute of browsing writes the file once, not thirty
     /// times, and never on the main thread.
     private func save() {
-        guard loaded else { saveWhenLoaded = true; return }
+        // Cleared: what the file holds is not coming back, so no waiting to read it.
+        guard loaded || forgotten else { saveWhenLoaded = true; return }
         guard !saving else { return }
         saving = true
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
-            guard let self else { return }
-            saving = false
-            let now = Date()
-            let all = self.visits
-            History.writer.async { // one at a time, in order: an older save never lands over a newer one
-                // A cap, so the file can't grow without end. What goes is what has
-                // been visited least and longest ago.
-                // Fork (perf): each visit's score once, not twice per comparison;
-                // off the main thread, where 20,000 places held a pass ~10 ms.
-                let list = all.values
-                    .map { (visit: $0, score: History.frecency($0, now: now)) }
-                    .sorted { $0.score > $1.score }
-                    .prefix(20_000)
-                    .map(\.visit)
-                guard let data = try? JSONEncoder().encode(list) else { return }
-                try? FileManager.default.createDirectory(
-                    at: History.folder, withIntermediateDirectories: true
-                )
-                try? data.write(to: History.file, options: .atomic)
-            }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in self?.write() }
+    }
+
+    /// Quitting: the save still waiting its second and a half goes now, and
+    /// this returns once it is on disk. A history cleared just before is
+    /// cleared there too.
+    func flush() {
+        write()
+        History.writer.sync {}
+    }
+
+    private func write() {
+        guard saving else { return }
+        saving = false
+        let now = Date()
+        let all = visits
+        History.writer.async { // one at a time, in order: an older save never lands over a newer one
+            // A cap, so the file can't grow without end. What goes is what has
+            // been visited least and longest ago.
+            // Fork (perf): each visit's score once, not twice per comparison;
+            // off the main thread, where 20,000 places held a pass ~10 ms.
+            let list = all.values
+                .map { (visit: $0, score: History.frecency($0, now: now)) }
+                .sorted { $0.score > $1.score }
+                .prefix(20_000)
+                .map(\.visit)
+            guard let data = try? JSONEncoder().encode(list) else { return }
+            try? FileManager.default.createDirectory(
+                at: History.folder, withIntermediateDirectories: true
+            )
+            try? data.write(to: History.file, options: .atomic)
         }
     }
 

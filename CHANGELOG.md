@@ -21,6 +21,8 @@ in [ROADMAP.md](ROADMAP.md).
 
 - **A new Copper shows up by itself, within the quarter hour.** Copper looked for updates every six hours, so you had to go to Settings and check. Now it looks every 15 minutes, and when you come back to it or wake the Mac. A new version downloads quietly and its **Restart to Update** pill appears at the foot of the sidebar. A download that fails is tried again in an hour.
 
+- **Clear History followed by Quit clears it for good.** Quitting within a second and a half left the old history on disk, and it came back at the next launch. The last pages visited before quitting are now kept too.
+
 - **Folders open and close in place.** A click on a folder threw every tab in the sidebar down or up by half of the folder's height, then slid them back while its own tabs faded in over the rest. Now nothing above the folder moves: the tabs below slide to make room. The same for folders inside folders, and at the foot of a long sidebar. With Reduce Motion on, it simply opens. (`docs/fixtures/folder-fold-e2e.py`)
 
 - **A heavy page in a window you can't see sleeps too.** The page a window was showing never slept, even with the window behind another app all afternoon: a shop page held 1.3 GB that opens at 370 MB. After half an hour out of sight, a heavy one gives its memory back and is loaded again, where you left it, as the window comes back. Not a pin, a split, or a page in full screen, playing sound, on a call, downloading or holding something you typed.
