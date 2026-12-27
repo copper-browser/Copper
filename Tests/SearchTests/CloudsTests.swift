@@ -76,4 +76,20 @@ struct CloudsTests {
         #expect(CloudScope.seated([play, home], among: [home, mine, play], keeping: [mine.id]) == [play, mine, home])
         #expect(CloudScope.seated([home, play, work], among: [home, mine], keeping: [mine.id]) == [home, mine, play, work])
     }
+
+    @Test func aSpaceJustMovedHereWinsOverAnOldCopyOfIt() {
+        // The cloud still has Work from before: a tab deleted since, another filed.
+        var old = full
+        old.tabs = (full.tabs + [tab(work, "gone.example")]).sorted { $0.key < $1.key }
+        var live = only([home, work, play])
+        live.tabs = live.tabs.map { t in var t = t; if t.space == work.id { t.group = nil }; return t }
+        live.groups = []
+        let scope = CloudScope(mine: [home.id, work.id, play.id], others: [], fresh: [work.id], pins: true)
+        let out = scope.sent(live, base: old, keys: [], folders: [])
+        #expect(out.tabs == live.tabs)
+        #expect(out.groups == [])
+        // Asked for by the move: nothing for the brake. In another space it still counts.
+        #expect(CloudMerge.losses(from: scope.atStake(old), to: scope.atStake(out)) == CloudMerge.Losses())
+        #expect(CloudMerge.losses(from: scope.atStake(old), to: scope.atStake(only([work, home]))).removed == [tab(play, "p.example").key])
+    }
 }
