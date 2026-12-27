@@ -2913,8 +2913,7 @@ extension Browser: WKDownloadDelegate {
                     completionHandler(nil)
                     return
                 }
-                completionHandler(url)
-                Downloads.shared.destined(download, to: url)
+                Browser.arrive(download, at: url, completionHandler)
                 announce("Downloading \(url.lastPathComponent)")
                 return
             }
@@ -2929,8 +2928,7 @@ extension Browser: WKDownloadDelegate {
                     completionHandler(nil)
                     return
                 }
-                completionHandler(url)
-                Downloads.shared.destined(download, to: url)
+                Browser.arrive(download, at: url, completionHandler)
                 self?.announce("Downloading \(url.lastPathComponent)")
             }
             return
@@ -2942,10 +2940,18 @@ extension Browser: WKDownloadDelegate {
         announce("Downloading \(name)")
     }
 
+    /// Fork (download-replace): to the place the save panel gave. Replace gives
+    /// one that is taken, and WebKit refuses those: the new file arrives beside
+    /// the old one, which stays until the new one is whole (Downloads.finished).
+    private static func arrive(_ download: WKDownload, at url: URL, _ completionHandler: (URL?) -> Void) {
+        let landing = free(url.lastPathComponent, in: url.deletingLastPathComponent())
+        completionHandler(landing)
+        Downloads.shared.destined(download, to: landing, replacing: landing.path == url.path ? nil : url)
+    }
+
     func downloadDidFinish(_ download: WKDownload) {
         downloading.removeAll { $0 === download }
-        Downloads.shared.finished(download)
-        guard let file = download.progress.fileURL else {
+        guard let file = Downloads.shared.finished(download) ?? download.progress.fileURL else {
             if !downloadsDoorVisible { announce("Download finished") }
             return
         }
