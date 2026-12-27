@@ -56,7 +56,17 @@ final class Server: ObservableObject, Identifiable {
         let transport: Transport
         switch spec {
         case .http(let url, let headers): transport = HTTPTransport(url: url, headers: headers)
-        case .stdio(let command, let args, let env, let cwd): transport = StdioTransport(command: command, args: args, env: env, cwd: cwd)
+        case .stdio(let command, let args, let env, let cwd):
+            let child = StdioTransport(command: command, args: args, env: env, cwd: cwd)
+            child.exited = { [weak self, weak child] why in
+                Task { @MainActor in
+                    // Gone after it was ready: its tools leave the agent's list.
+                    guard let self, let child, self.transport === child, self.ready else { return }
+                    self.disconnect()
+                    self.state = "failed: \(why)"
+                }
+            }
+            transport = child
         }
         self.transport = transport
         do {
@@ -343,6 +353,8 @@ final class StdioTransport: Transport {
     private var next = 1
     private let lock = NSLock()
     private var stderrTail = ""
+    /// The server is gone, and why; not told of `stop()`.
+    var exited: ((String) -> Void)?
 
     init(command: String, args: [String], env: [String: String], cwd: String?) {
         self.command = command
@@ -369,18 +381,23 @@ final class StdioTransport: Transport {
         process.standardError = errors
         output.fileHandleForReading.readabilityHandler = { [weak self] handle in
             let data = handle.availableData
+            // End of file stays readable: a handler left on is called again at once, for good.
+            if data.isEmpty { handle.readabilityHandler = nil }
             guard let self else { return }
-            if data.isEmpty { self.failAll("server exited"); return }
+            if data.isEmpty { self.gone(); return }
             self.feed(data)
         }
         errors.fileHandleForReading.readabilityHandler = { [weak self] handle in
             let text = String(decoding: handle.availableData, as: UTF8.self)
+            if text.isEmpty { handle.readabilityHandler = nil }
             guard let self, !text.isEmpty else { return }
             self.lock.lock()
             self.stderrTail = String((self.stderrTail + text).suffix(600))
             self.lock.unlock()
         }
-        process.terminationHandler = { [weak self] _ in self?.failAll("server exited") }
+        process.terminationHandler = { [weak self] _ in self?.gone() }
+        // Writing to a server that has exited is an error for the call, not a SIGPIPE for Copper.
+        _ = fcntl(input.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
         do { try process.run() } catch {
             throw Servers.Failure(text: "couldn't start \(command): \(error.localizedDescription)")
         }
@@ -388,7 +405,12 @@ final class StdioTransport: Transport {
         self.stdin = input.fileHandleForWriting
     }
 
+    private func gone() {
+        exited?(failAll("server exited"))
+    }
+
     func stop() {
+        exited = nil
         process?.terminationHandler = nil
         process?.terminate()
         process = nil
@@ -397,13 +419,16 @@ final class StdioTransport: Transport {
         failAll("stopped")
     }
 
-    private func failAll(_ why: String) {
+    @discardableResult
+    private func failAll(_ why: String) -> String {
         lock.lock()
         let waiting = pending
         pending = [:]
-        let tail = stderrTail
+        let tail = stderrTail.trimmingCharacters(in: .whitespacesAndNewlines)
         lock.unlock()
-        for (_, c) in waiting { c.resume(throwing: Servers.Failure(text: tail.isEmpty ? why : "\(why): \(tail.suffix(200))")) }
+        let text = tail.isEmpty ? why : "\(why): \(tail.suffix(200))"
+        for (_, c) in waiting { c.resume(throwing: Servers.Failure(text: text)) }
+        return text
     }
 
     private func feed(_ data: Data) {
