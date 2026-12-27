@@ -21,22 +21,27 @@ struct CloudPage: View {
     @ObservedObject private var cloud = Cloud.shared
     @ObservedObject private var sync = CloudSync.shared
     @ObservedObject private var sso = CloudSSO.shared
+    @ObservedObject private var clouds = Clouds.shared
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
+            ForEach(clouds.gone) { CloudGoneCard(gone: $0, browser: browser) }
             CloudSteps(cloud: cloud, sync: sync)
                 .settingsAnchor("cloud.steps", card: true) // Fork (settings-revamp): search anchors
             if let offer = sso.offer, let linked = cloud.link, !CloudSSO.sameInstance(linked.url, offer.code.url) {
                 CloudOfferNotice(offer: offer, linked: linked, sso: sso)
+                    .settingsAnchor("cloud.offer", card: true)
             }
             if !cloud.isLinked {
                 CloudConnectCard(draft: draft, browser: browser)
                     .settingsAnchor("cloud.connect", card: true)
+                others
             } else if !cloud.isSignedIn {
                 CloudConnection(cloud: cloud, sync: sync, opener: "Change…", lead: "Connected to")
                     .settingsAnchor("cloud.instance", card: true)
                 CloudAccountForm(browser: browser)
                     .settingsAnchor("cloud.signin", card: true)
+                others
             } else {
                 CloudSyncCard(sync: sync, cloud: cloud)
                     .settingsAnchor("cloud.sync", card: true)
@@ -44,6 +49,8 @@ struct CloudPage: View {
                     CloudDevicesCard(sync: sync)
                         .settingsAnchor("cloud.devices", card: true)
                 }
+                CloudsCard(browser: browser)
+                    .settingsAnchor("cloud.others", card: true)
                 CloudHistoryDeleteCard(cloud: cloud)
                     .settingsAnchor("cloud.history", card: true)
                 CloudAccountCard(cloud: cloud)
@@ -60,6 +67,12 @@ struct CloudPage: View {
         }
         .modifier(CloudMoreBelow())
         .task { if cloud.isLinked { await cloud.ping() } }
+    }
+
+    /// The other clouds go on without the main one.
+    @ViewBuilder
+    private var others: some View {
+        if !clouds.others.isEmpty || !clouds.homes.isEmpty { CloudsCard(browser: browser) }
     }
 }
 
@@ -127,8 +140,11 @@ private struct CloudSteps: View {
 /// signs in and turns on sync, all on one press; a join link (`#sso=`, from
 /// the instance's /start page or its admin) does the same through the
 /// company's sign-in — Continue with Google (CloudSSO.swift).
-private struct CloudConnectCard: View {
+struct CloudConnectCard: View {
     enum Field: Hashable { case code, host, key, fingerprint }
+
+    /// The cloud this links: the main one, or another being added.
+    let cloud: Cloud
 
     let browser: Browser?
     @ObservedObject private var sso = CloudSSO.shared
@@ -145,7 +161,8 @@ private struct CloudConnectCard: View {
     /// person to compare and trust on first use.
     @State private var unknown: (code: Cloud.PairingCode, seen: String)?
 
-    init(draft: String = "", browser: Browser? = nil) {
+    init(draft: String = "", browser: Browser? = nil, cloud: Cloud? = nil) {
+        self.cloud = cloud ?? .shared
         _code = State(initialValue: draft)
         self.browser = browser
     }
@@ -189,7 +206,7 @@ private struct CloudConnectCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Caption("1 · Connect to an instance")
+            Caption(cloud.isMain ? "1 · Connect to an instance" : "Add another cloud")
             Card {
                 if advanced {
                     Text("Running your own server? `copper-cloud link-code` prints a code to paste instead.")
@@ -433,7 +450,7 @@ private struct CloudConnectCard: View {
         if case .sso(let join) = parsed {
             guard !sso.running(CloudSSO.Target(join)) else { return }
             problem = nil
-            sso.start(CloudSSO.Target(join), trusting: unknownSeen, in: browser)
+            sso.start(CloudSSO.Target(join), trusting: unknownSeen, in: browser, on: cloud)
             return
         }
         connecting = true
@@ -442,10 +459,10 @@ private struct CloudConnectCard: View {
             do {
                 switch parsed {
                 case .link(let link):
-                    try await Cloud.shared.connect(link)
+                    try await cloud.connect(link)
                 case .pairing(let pairing):
                     let confirmed = unknown.flatMap { $0.code == pairing ? $0.seen : nil }
-                    try await CloudPairing.pairAndSync(pairing, trusting: confirmed)
+                    try await CloudPairing.pairAndSync(pairing, trusting: confirmed, on: cloud)
                     unknown = nil
                 case .sso:
                     break
@@ -509,13 +526,14 @@ private struct CloudOfferNotice: View {
                     Text("This link is for \(offer.code.host)")
                         .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(Palette.ink)
-                    Text("This Mac is connected to \(linked.host). To use the link instead, disconnect below, then open it again.")
+                    Text("This Mac is connected to \(linked.host). Add it beside this one, or disconnect below to switch.")
                         .font(.system(size: 11.5))
                         .foregroundStyle(Palette.muted)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer()
                 Pill("Dismiss") { sso.dismissOffer() }
+                if Cloud.shared.isSignedIn { Pill("Add as another cloud", filled: true) { Clouds.shared.add() } }
             }
             .padding(.horizontal, 14).padding(.vertical, 10)
         }
@@ -538,12 +556,12 @@ private func fingerprintText(_ pairs: String) -> some View {
 /// sign-on (`GET /v1/auth/sso`), Continue with Google comes first; the
 /// password form stays below it — or behind a line, when the instance has
 /// password sign-in off for everyone but its admins.
-private struct CloudAccountForm: View {
+struct CloudAccountForm: View {
     enum Mode: Hashable { case signIn, create }
     enum Field: Hashable { case email, password, name }
 
     let browser: Browser?
-    @ObservedObject private var cloud = Cloud.shared
+    @ObservedObject var cloud = Cloud.shared
     @ObservedObject private var sso = CloudSSO.shared
     @State private var usePassword = false
     @FocusState private var focus: Field?
@@ -575,7 +593,7 @@ private struct CloudAccountForm: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Caption("2 · Your account on this instance")
+            Caption(cloud.isMain ? "2 · Your account on this instance" : "Your account on \(cloud.link?.host ?? "this cloud")")
             Card {
                 if let provider, let target {
                     Group {
@@ -595,7 +613,7 @@ private struct CloudAccountForm: View {
                                 Spacer()
                                 Pill("Continue with \(provider.name)", filled: true) {
                                     problem = nil
-                                    sso.start(target, in: browser)
+                                    sso.start(target, in: browser, on: cloud)
                                 }
                             }
                         }
@@ -709,9 +727,9 @@ private struct CloudAccountForm: View {
         Task {
             do {
                 if mode == .create {
-                    try await Cloud.shared.signUp(email: email, password: password, displayName: name)
+                    try await cloud.signUp(email: email, password: password, displayName: name)
                 } else {
-                    try await Cloud.shared.signIn(email: email, password: password)
+                    try await cloud.signIn(email: email, password: password)
                 }
                 password = ""
             } catch {
@@ -1430,7 +1448,7 @@ private struct CloudMoreBelow: ViewModifier {
     }
 }
 
-private struct CloudProblem: View {
+struct CloudProblem: View {
     let text: String
     init(_ text: String) { self.text = text }
 

@@ -266,9 +266,10 @@ final class CloudPairing: ObservableObject {
     /// The receiving side, as the page and the bench run it: pair, then
     /// "Turn on sync" with `domains` — the switches this Mac had before, or
     /// everything — so one paste ends with this Mac syncing.
-    static func pairAndSync(_ code: Cloud.PairingCode, trusting: String? = nil, domains: Set<CloudSync.Domain>? = nil) async throws {
-        try await Cloud.shared.pair(code, trusting: trusting)
-        await syncAfterSignIn(domains)
+    static func pairAndSync(_ code: Cloud.PairingCode, trusting: String? = nil, domains: Set<CloudSync.Domain>? = nil, on cloud: Cloud? = nil) async throws {
+        let cloud = cloud ?? .shared
+        try await cloud.pair(code, trusting: trusting)
+        if cloud.isMain { await syncAfterSignIn(domains) } // another cloud: `Clouds.keep`
     }
 
     /// What follows a sign-in that linked this Mac in one step — a pairing

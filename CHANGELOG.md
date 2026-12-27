@@ -11,6 +11,8 @@ in [ROADMAP.md](ROADMAP.md).
 
 ## Unreleased
 
+- **Several clouds at once.** Sign in to a second Copper Cloud (Settings › Cloud › Other clouds) and choose which one each space syncs with: work spaces on the company's, the rest on yours. Right-click a space › Cloud moves it, or keeps it on this Mac only. When a cloud signs you out or you disconnect it, Copper says so and asks what becomes of its spaces: move them to another cloud, archive their tabs to a folder, or delete them. Settings, bookmarks, history, pins and canvases stay with the main cloud.
+
 - **A lost session no longer deletes your spaces everywhere.** If Copper started without its saved session while Copper Cloud or iCloud sync was on, it told your other devices that every space was deleted. Now a space only goes when you delete it; the missing ones come back from the cloud.
 
 - Picture-in-picture opens automatically only when you switch tabs in the same Copper window. Turn off Automatic Picture-in-Picture in Settings › Tabs. View › Float Video (⇧⌘P by default) still works.
