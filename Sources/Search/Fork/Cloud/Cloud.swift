@@ -20,6 +20,9 @@ import Security
 @MainActor
 final class Cloud: ObservableObject {
     static let shared = Cloud()
+    /// Which of several clouds this is (Clouds.swift): nil is the main one.
+    let slot: String?
+    var isMain: Bool { slot == nil }
 
     /// Where the instance is and how to know it is the one meant.
     struct Link: Codable, Equatable {
@@ -238,15 +241,20 @@ final class Cloud: ObservableObject {
         var sync = SyncPrefs()
     }
 
-    static var file: URL { Store.file("cloud.json") }
+    var file: URL { Store.file(slot.map { "cloud-\($0).json" } ?? "cloud.json") }
+    /// The main cloud posts `didChange` and `event`; another one its own, so
+    /// canvases, addons and AI keys only ever hear the main one.
+    var changeName: Notification.Name { slot.map { Notification.Name("Cloud.didChange.\($0)") } ?? Cloud.didChange }
+    var eventName: Notification.Name { slot.map { Notification.Name("Cloud.event.\($0)") } ?? Cloud.event }
 
     private var saved: Saved
     private var session: URLSession
     private var trust: CloudTrust
     private var events: Task<Void, Never>?
 
-    private init() {
-        let loaded = (try? Data(contentsOf: Cloud.file)).flatMap { try? JSONDecoder().decode(Saved.self, from: $0) }
+    init(slot: String? = nil) {
+        self.slot = slot
+        let loaded = (try? Data(contentsOf: Store.file(slot.map { "cloud-\($0).json" } ?? "cloud.json"))).flatMap { try? JSONDecoder().decode(Saved.self, from: $0) }
         let fresh = loaded == nil
         saved = loaded ?? Saved(deviceId: UUID(), deviceName: Cloud.defaultDeviceName())
         link = saved.link
@@ -272,7 +280,7 @@ final class Cloud: ObservableObject {
         saved.deviceName = deviceName
         saved.link = link
         saved.account = account
-        Store.writeJSON(saved, to: Cloud.file, mode: 0o600)
+        Store.writeJSON(saved, to: file, mode: 0o600)
     }
 
 
@@ -905,7 +913,7 @@ final class Cloud: ObservableObject {
     }
 
     private func changed() {
-        NotificationCenter.default.post(name: Cloud.didChange, object: self)
+        NotificationCenter.default.post(name: changeName, object: self)
     }
 
     /// `{"error": code, "message": text}`, or the status line when the body
@@ -976,7 +984,7 @@ final class Cloud: ObservableObject {
                 let session = self.session
                 let trust = self.trust
                 let outcome = await CloudEvents.read(session: session, request: request) { data in
-                    Task { @MainActor in Cloud.shared.deliver(data) }
+                    Task { @MainActor in self.deliver(data) }
                 }
                 if Task.isCancelled { return }
                 switch outcome {
@@ -1007,7 +1015,7 @@ final class Cloud: ObservableObject {
             // Back after a gap: the instance may have been upgraded meanwhile.
             Task { await loadInfo(force: true) }
         }
-        NotificationCenter.default.post(name: Cloud.event, object: self, userInfo: ["event": event])
+        NotificationCenter.default.post(name: eventName, object: self, userInfo: ["event": event])
     }
 }
 

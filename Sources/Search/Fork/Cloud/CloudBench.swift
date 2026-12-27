@@ -24,6 +24,13 @@ import Foundation
 //   cloud revoke-pairing ID          revoke one (ID from pairing-codes, or `current`)
 //   cloud sync on DOMAINS            "Turn on sync" with these (spaces,settings,bookmarks,tabs,history | all)
 //   cloud sync off | now
+//   cloud also                       the clouds beside the main one, and where each space lives
+//   cloud also add PAIRCODE | LINKCODE signin|signup EMAIL PW [NAME]
+//                                    another cloud, syncing spaces only (Clouds.swift)
+//   cloud also move SPACE HOST|main|mac
+//                                    this space lives there now (SPACE: its name or id)
+//   cloud also remove HOST           disconnect it; its spaces stay here
+//   cloud also doc HOST              its spaces document, as it would be pushed
 //   cloud devices                    other devices' open tabs
 //   cloud doc DOMAIN                 this Mac's document for DOMAIN, as it would be pushed
 //   cloud log                        the last lines of the log
@@ -159,6 +166,8 @@ enum CloudBench {
             default:
                 answer(["error": "usage: cloud sync on DOMAINS | off | now | set DOMAIN on|off"])
             }
+        case "also":
+            also(words, in: browser, answer: answer)
         case "devices":
             run {
                 await sync.refreshDevices()
@@ -245,6 +254,46 @@ enum CloudBench {
             answer(["pinned": url.absoluteString, "pins": browser.pinnedCount])
         default:
             answer(["error": "unknown cloud op \(op) — status|link|pair|sso|pairing-code|pairing-codes|revoke-pairing|signup|signin|signout|disconnect|sync|devices|doc|log|history-limits|selftest|wstest|picture"])
+        }
+    }
+
+    /// `cloud also …`: the clouds beside the main one.
+    private static func also(_ words: [String], in browser: Browser, answer: @escaping ([String: Any]) -> Void) {
+        let clouds = Clouds.shared
+        func named(_ host: String?) -> CloudSync? { clouds.others.first { $0.cloud.link?.host == host } }
+        func run(_ body: @escaping () async throws -> Void) {
+            Task { @MainActor in
+                do { try await body(); answer(clouds.status) } catch { answer(failure(error)) }
+            }
+        }
+        switch words.first {
+        case nil: answer(clouds.status)
+        case "add":
+            guard words.count > 1, let code = Cloud.parseCode(words[1]) else { return answer(["error": "usage: cloud also add CODE [signin|signup EMAIL PW [NAME]]"]) }
+            let draft = clouds.draft()
+            run {
+                switch code {
+                case .pairing(let pairing): try await draft.cloud.pair(pairing)
+                case .link(let link) where words.count > 4:
+                    try await draft.cloud.connect(link)
+                    if words[2] == "signup" { try await draft.cloud.signUp(email: words[3], password: words[4], displayName: words.count > 5 ? words[5] : "Test") }
+                    else { try await draft.cloud.signIn(email: words[3], password: words[4]) }
+                default: throw Cloud.Failure(status: 0, code: "usage", message: "a link code needs signin|signup EMAIL PW")
+                }
+                try await clouds.keep(draft, in: browser)
+            }
+        case "move":
+            guard words.count > 2, let space = Spaces.shared.all.first(where: { $0.name == words[1] || $0.id.uuidString.lowercased() == words[1].lowercased() }),
+                  let home = words[2] == "mac" ? Clouds.thisMac : (words[2] == "main" ? Cloud.shared : named(words[2])?.cloud)?.account?.userId
+            else { return answer(["error": "usage: cloud also move SPACE HOST|main|mac"]) }
+            answer(clouds.move(space.id, to: home) ? clouds.status : ["error": "a cloud keeps at least one space"])
+        case "remove":
+            guard let sync = named(words.last) else { return answer(["error": "usage: cloud also remove HOST"]) }
+            clouds.remove(sync)
+            answer(clouds.status)
+        case "doc":
+            answer(["doc": named(words.last)?.preview(.spaces) ?? NSNull()])
+        default: answer(["error": "unknown: cloud also add|move|remove|doc"])
         }
     }
 

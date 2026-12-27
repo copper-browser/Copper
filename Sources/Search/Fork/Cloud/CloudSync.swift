@@ -37,7 +37,9 @@ enum CloudLog {
 
 @MainActor
 final class CloudSync: ObservableObject {
-    static let shared = CloudSync()
+    static let shared = CloudSync(cloud: .shared)
+    /// The cloud this engine syncs with. Any but the main one syncs spaces only (Clouds.swift).
+    let cloud: Cloud
 
     enum Domain: String, CaseIterable, Identifiable {
         case spaces, settings, bookmarks, tabs, history, canvas
@@ -151,16 +153,17 @@ final class CloudSync: ObservableObject {
     private var failure: String?
     private var account: UUID?
 
-    private init() {
-        let prefs = Cloud.shared.sync
-        account = Cloud.shared.account?.userId
+    init(cloud: Cloud) {
+        self.cloud = cloud
+        let prefs = cloud.sync
+        account = cloud.account?.userId
         loadState()
         NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: nil) { _ in
             Store.flush()
         }
         on = prefs.on
         enabled = CloudSync.domains(prefs, canvas: canvasSwitch)
-        if let account, let owner, owner != account { resetState() }
+        if let account, let owner, owner != account { resetState(atLaunch: true) }
     }
 
     func note(_ text: String) {
@@ -169,11 +172,9 @@ final class CloudSync: ObservableObject {
         if Headless.on { Headless.log("cloud: \(text)") }
     }
 
-    private var cloud: Cloud { Cloud.shared }
-
     /// Signed in, sync on, and this domain switched on.
     func active(_ domain: Domain) -> Bool {
-        cloud.isSignedIn && on && enabled.contains(domain) && BrowserProfiles.syncs(domain.rawValue) // history: Main's alone
+        cloud.isSignedIn && on && enabled.contains(domain) && (cloud.isMain || domain == .spaces) && BrowserProfiles.syncs(domain.rawValue) // history: Main's alone
     }
 
     /// Sync is on and this domain is one of the chosen — whether or not
@@ -188,12 +189,12 @@ final class CloudSync: ObservableObject {
         started = true
         self.browser = browser
         let center = NotificationCenter.default
-        observers.append(center.addObserver(forName: Cloud.didChange, object: nil, queue: .main) { _ in
-            MainActor.assumeIsolated { CloudSync.shared.cloudChanged() }
+        observers.append(center.addObserver(forName: cloud.changeName, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.cloudChanged() }
         })
-        observers.append(center.addObserver(forName: Cloud.event, object: nil, queue: .main) { note in
+        observers.append(center.addObserver(forName: cloud.eventName, object: nil, queue: .main) { [weak self] note in
             let event = note.userInfo?["event"] as? [String: Any] ?? [:]
-            MainActor.assumeIsolated { CloudSync.shared.received(event) }
+            MainActor.assumeIsolated { self?.received(event) }
         })
         browser.prefs.objectWillChange.sink { [weak self] in self?.changed(.settings) }.store(in: &bag)
         Sections.shared.$archive.dropFirst().sink { [weak self] _ in self?.changed(.settings) }.store(in: &bag)
@@ -208,6 +209,17 @@ final class CloudSync: ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
             Task { await self?.syncNow() }
         }
+    }
+
+    /// This cloud is disconnected for good (`Clouds.remove`).
+    func stop() {
+        observers.forEach(NotificationCenter.default.removeObserver)
+        observers = []
+        bag = []
+        timer?.cancel()
+        on = false
+        hold = nil
+        syncWatcher()
     }
 
     /// Watch `Store.folder` only while signed in and sync is on — otherwise
@@ -520,8 +532,8 @@ final class CloudSync: ObservableObject {
         guard active(domain), let browser else { return }
         switch domain {
         case .spaces:
-            await pullDoc(domain, as: CloudDocs.Spaces.self, build: { CloudApply.spaces(browser, base: $0) },
-                          merge: CloudMerge.spaces, apply: { CloudApply.apply(spaces: $0, base: $1, in: browser) })
+            await pullDoc(domain, as: CloudDocs.Spaces.self, build: { CloudApply.spaces(browser, base: $0, scope: self.scope) },
+                          merge: CloudMerge.spaces, apply: { CloudApply.apply(spaces: $0, base: $1, in: browser, scope: self.scope) })
         case .settings:
             await pullDoc(domain, as: CloudDocs.Settings.self, build: { CloudApply.settings(browser, base: $0) },
                           merge: CloudMerge.settings, apply: { doc, _ in CloudApply.apply(settings: doc, in: browser) })
@@ -548,8 +560,8 @@ final class CloudSync: ObservableObject {
             if active(.spaces), !pulled.contains(.spaces) {
                 await pull(.spaces)
             } else if active(.spaces) {
-                await pushDoc(domain, as: CloudDocs.Spaces.self, build: { CloudApply.spaces(browser, base: $0) },
-                              merge: CloudMerge.spaces, apply: { CloudApply.apply(spaces: $0, base: $1, in: browser) })
+                await pushDoc(domain, as: CloudDocs.Spaces.self, build: { CloudApply.spaces(browser, base: $0, scope: self.scope) },
+                              merge: CloudMerge.spaces, apply: { CloudApply.apply(spaces: $0, base: $1, in: browser, scope: self.scope) })
             }
             if active(.tabs) { await push(.tabs) }
         case .settings:
@@ -654,8 +666,9 @@ final class CloudSync: ObservableObject {
                 guard let server = self.decode(T.self, base64: doc.payload) else {
                     throw Cloud.Failure(status: 0, code: "decode", message: "The cloud's \(domain.rawValue) didn't read — left alone")
                 }
-                let mark = CloudIntents.shared.tick
                 let base = self.base(domain, as: T.self)
+                await self.arriving(server, base: base)
+                let mark = CloudIntents.shared.tick
                 let local = self.normalized(build(base))
                 let merged: T
                 if let base, local == base { merged = server } else { merged = merge(base, local, server) }
@@ -701,6 +714,7 @@ final class CloudSync: ObservableObject {
         var doc = first
         for _ in 0..<3 {
             guard active(domain) else { return }
+            if let spaces = doc as? CloudDocs.Spaces, spaces.spaces.isEmpty { return } // nothing lives on this cloud yet
             let version = bases[domain.rawValue]?.version ?? 0
             let mark = CloudIntents.shared.tick
             let losses = spacesLosses(domain, from: base(domain, as: T.self), to: doc)
@@ -723,8 +737,9 @@ final class CloudSync: ObservableObject {
                 note("Pushed \(domain.rawValue) v\(answer.version)")
                 if let losses {
                     trail("publish", version: answer.version, losses, held: false)
-                    CloudIntents.shared.clear(through: mark)
+                    clearIntents(through: mark)
                     if case .outgoing? = hold { hold = nil }
+                    Clouds.shared.settled(self)
                 }
                 return
             } catch let failure as Cloud.Failure where failure.status == 409 {
@@ -738,8 +753,9 @@ final class CloudSync: ObservableObject {
                     bases[domain.rawValue] = nil
                     continue
                 }
-                let mark = CloudIntents.shared.tick
                 let base = self.base(domain, as: T.self)
+                await arriving(server, base: base)
+                let mark = CloudIntents.shared.tick
                 let local = normalized(build(base))
                 let merged = merge(base, local, server)
                 if holds(domain, from: local, to: merged, version: current.version, server: server) { return }
@@ -801,7 +817,34 @@ final class CloudSync: ObservableObject {
     private func spacesLosses<T>(_ domain: Domain, from was: T?, to now: T) -> CloudMerge.Losses? {
         guard domain == .spaces, let now = now as? CloudDocs.Spaces else { return nil }
         guard let was = was as? CloudDocs.Spaces else { return CloudMerge.Losses() }
-        return CloudMerge.losses(from: was, to: now)
+        guard let scope else { return CloudMerge.losses(from: was, to: now) }
+        return CloudMerge.losses(from: scope.received(was), to: scope.received(now))
+    }
+
+    // MARK: - one of several clouds (Clouds.swift)
+
+    /// What this cloud's spaces document speaks for here; nil is everything.
+    private var scope: CloudScope? { Clouds.shared.scope(for: self) }
+
+    /// How an account here is told from the others'.
+    func name(_ account: Cloud.Account) -> String { "\(account.email) on \(cloud.link?.host ?? "a cloud")" }
+
+    private func arriving<T>(_ server: T, base: T?) async {
+        guard let server = server as? CloudDocs.Spaces else { return }
+        await Clouds.shared.arriving(server, base: base as? CloudDocs.Spaces, on: self)
+    }
+
+    /// The spaces on the cloud right now, applied nowhere; nil when it can't say.
+    func spacesThere() async -> Set<UUID>? {
+        guard let doc: Doc = try? await cloud.requestJSON("GET", "/v1/sync/docs/spaces"),
+              let spaces = decode(CloudDocs.Spaces.self, base64: doc.payload) else { return nil }
+        return Set(spaces.spaces.map(\.id))
+    }
+
+    /// What this cloud was told, let go; another cloud's notes stay.
+    private func clearIntents(through mark: Int = .max) {
+        let elsewhere = Clouds.shared.others.isEmpty ? [] : Clouds.shared.all.filter { $0 !== self }.flatMap { $0.spacesBase?.groups ?? [] }.map(\.id)
+        CloudIntents.shared.clear(through: mark, scope: scope, sparing: Set(elsewhere))
     }
 
     /// The brake on another device's document: one that would unfile or
@@ -823,7 +866,8 @@ final class CloudSync: ObservableObject {
         guard let losses = spacesLosses(domain, from: local, to: merged) else { return }
         trail("apply", version: version, losses, held: false)
         if case .incoming? = hold { hold = nil }
-        if let mark { CloudIntents.shared.clear(through: mark) }
+        if let mark { clearIntents(through: mark) }
+        Clouds.shared.settled(self)
     }
 
     /// One line in logs/trail.log per spaces publish and apply, held or not.
@@ -856,7 +900,7 @@ final class CloudSync: ObservableObject {
         switch held {
         case .outgoing:
             note("Held spaces undone here")
-            CloudIntents.shared.reset()
+            clearIntents()
         case .incoming(let losses, let version, let payload):
             note("Kept this Mac's spaces over v\(version)")
             CloudIntents.shared.keep(losses.unfiled + losses.removed)
@@ -910,7 +954,7 @@ final class CloudSync: ObservableObject {
 
     /// The other devices' open tabs.
     func refreshDevices(_ known: [Meta]? = nil) async {
-        guard cloud.isSignedIn, on else { return }
+        guard cloud.isSignedIn, on, cloud.isMain else { return }
         let mine = tabsDomain
         await work("devices") {
             let list: [Meta]
@@ -1325,10 +1369,10 @@ final class CloudSync: ObservableObject {
     /// reset when another account signs in (the switches never are).
     private var canvasSwitch = false
 
-    private static var stateFile: URL { Store.file("cloud-sync.json") }
+    var stateFile: URL { Store.file(cloud.slot.map { "cloud-sync-\($0).json" } ?? "cloud-sync.json") }
 
     private func loadState() {
-        guard let saved = Store.readJSON(Saved.self, from: CloudSync.stateFile) else { return }
+        guard let saved = Store.readJSON(Saved.self, from: stateFile) else { return }
         owner = saved.owner
         bases = saved.docs
         remote = saved.remote
@@ -1337,14 +1381,15 @@ final class CloudSync: ObservableObject {
 
     private func saveState() {
         if let account { owner = account }
-        Store.writeJSON(Saved(owner: owner, docs: bases, remote: remote, canvas: canvasSwitch), to: CloudSync.stateFile, mode: 0o600)
+        Store.writeJSON(Saved(owner: owner, docs: bases, remote: remote, canvas: canvasSwitch), to: stateFile, mode: 0o600)
     }
 
-    private func resetState() {
+    private func resetState(atLaunch: Bool = false) {
         bases = [:]
         pulled = []
         hold = nil
-        CloudIntents.shared.reset()
+        // At launch the clouds are still being made: no asking which is whose.
+        if !atLaunch { clearIntents() } else if cloud.isMain { CloudIntents.shared.reset() }
         remote = [:]
         owner = account
         var prefs = cloud.sync
@@ -1379,7 +1424,7 @@ final class CloudSync: ObservableObject {
         guard let browser else { return nil }
         let data: Data?
         switch domain {
-        case .spaces: data = try? encode(CloudApply.spaces(browser, base: base(.spaces, as: CloudDocs.Spaces.self)))
+        case .spaces: data = try? encode(CloudApply.spaces(browser, base: base(.spaces, as: CloudDocs.Spaces.self), scope: scope))
         case .settings: data = try? encode(CloudApply.settings(browser))
         case .bookmarks: data = try? encode(CloudApply.bookmarks(browser))
         case .tabs: data = try? encode(CloudApply.openTabs(device: cloud.deviceName))

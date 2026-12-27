@@ -1194,6 +1194,7 @@ final class Spaces: ObservableObject {
                     for tab in list where tab.icon == nil { tab.adoptIcon() }
                 }
                 CloudSync.shared.start(for: browser) // Fork (cloud): sync starts once yesterday's rows are back
+                Clouds.shared.start(for: browser)
                 FolderSync.shared.start(for: browser) // Fork (icloud): Fork/FolderSync/
                 SharedFolders.shared.start(for: browser) // Fork (ardia folders): Fork/SharedFolders.swift
                 LiveFolders.shared.start() // Fork/LiveFolders.swift
@@ -1653,9 +1654,10 @@ extension Spaces {
 extension Spaces {
     /// Every space in `wanted` exists and wears its fields, in its order;
     /// spaces not in it keep theirs and go after (the caller removes them).
-    func cloudAdopt(_ wanted: [Space]) {
+    /// `beside`: spaces another cloud keeps, which stay where they stand.
+    func cloudAdopt(_ wanted: [Space], beside: Set<UUID> = []) {
         let wantedIDs = Set(wanted.map(\.id))
-        let next = wanted + all.filter { !wantedIDs.contains($0.id) }
+        let next = CloudScope.seated(wanted, among: all, keeping: beside) + all.filter { !wantedIDs.contains($0.id) && !beside.contains($0.id) }
         guard next != all, !next.isEmpty else { return }
         all = next
         for space in all where rows[space.id] == nil { rows[space.id] = [] }

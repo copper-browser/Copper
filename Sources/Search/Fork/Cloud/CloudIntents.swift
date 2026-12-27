@@ -64,7 +64,7 @@ final class CloudIntents {
         guard quiet == 0 else { return }
         tick += 1
         tabs[tab.id] = tick
-        if let key = CloudApply.key(of: tab, base: CloudSync.shared.spacesBase) { keys[key] = tick }
+        if let key = CloudApply.key(of: tab, base: Clouds.shared.base(of: tab)) { keys[key] = tick }
         save()
     }
 
@@ -111,20 +111,22 @@ final class CloudIntents {
 
     /// The document has been built: the tabs noted since take the keys they
     /// are kept under now. One no longer kept was noted by its old key.
-    func resolve(_ keyFor: [Tab.ID: String]) {
+    /// `all`: every tab of this Mac was in it, not one cloud's share of them.
+    func resolve(_ keyFor: [Tab.ID: String], all: Bool = true) {
         guard !tabs.isEmpty else { return }
         for (id, at) in tabs { if let key = keyFor[id] { keys[key] = max(keys[key] ?? 0, at) } }
-        tabs = [:]
+        tabs = all ? [:] : tabs.filter { keyFor[$0.key] == nil }
         save()
     }
 
     /// The server took a document built at `mark`, or kept its own over it:
     /// what was noted by then has been said.
-    func clear(through mark: Int) {
+    /// With several clouds, only what `scope` speaks for, and no folder another one still has.
+    func clear(through mark: Int, scope: CloudScope? = nil, sparing: Set<UUID> = []) {
         let before = (keys.count, folders.count, spaces.count, confirmed)
-        keys = keys.filter { $0.value > mark }
-        folders = folders.filter { $0.value > mark }
-        spaces = spaces.filter { $0.value > mark }
+        keys = keys.filter { $0.value > mark || scope?.speaks(for: $0.key) == false }
+        folders = folders.filter { $0.value > mark || sparing.contains($0.key) }
+        spaces = spaces.filter { $0.value > mark || scope?.others.contains($0.key) == true }
         if let at = confirmed, at <= mark { confirmed = nil }
         if before != (keys.count, folders.count, spaces.count, confirmed) { save() }
     }

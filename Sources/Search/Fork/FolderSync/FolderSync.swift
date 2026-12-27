@@ -625,7 +625,7 @@ extension FolderSync {
                 continue
             }
             ops += run(domain, changed: changed)
-            if domain == .spaces, held == nil, !CloudSync.shared.active(.spaces) { spacesWent = true }
+            if domain == .spaces, held == nil, !Clouds.shared.syncSpaces { spacesWent = true }
         }
         ops += ownDevice()
 
@@ -721,7 +721,7 @@ extension FolderSync {
         case .spaces:
             // One sync at a time owns the spaces: Copper Cloud's keys and
             // intents are kept against its own copy.
-            if CloudSync.shared.active(.spaces) {
+            if Clouds.shared.syncSpaces {
                 note("Spaces sync through Copper Cloud — left to it")
                 return []
             }
