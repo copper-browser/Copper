@@ -1193,8 +1193,8 @@ final class Spaces: ObservableObject {
                 for (space, list) in Spaces.shared.rows where space != Spaces.shared.current {
                     for tab in list where tab.icon == nil { tab.adoptIcon() }
                 }
+                Clouds.shared.start(for: browser) // Fork (clouds): before the main one: where each space lives comes first
                 CloudSync.shared.start(for: browser) // Fork (cloud): sync starts once yesterday's rows are back
-                Clouds.shared.start(for: browser)
                 FolderSync.shared.start(for: browser) // Fork (icloud): Fork/FolderSync/
                 SharedFolders.shared.start(for: browser) // Fork (ardia folders): Fork/SharedFolders.swift
                 LiveFolders.shared.start() // Fork/LiveFolders.swift

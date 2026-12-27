@@ -384,7 +384,10 @@ final class CloudSync: ObservableObject {
             // (history only when its backoff allows: a stream that keeps
             // reconnecting must not hammer a cloud refusing it).
             pulled = []
-            Task { await syncNow(forceHistory: false) }
+            Task {
+                await syncNow(forceHistory: false)
+                Clouds.shared.answered()
+            }
         case "doc":
             guard let domain = event["domain"] as? String else { return }
             let from = (event["device_id"] as? String)?.lowercased()
@@ -666,8 +669,7 @@ final class CloudSync: ObservableObject {
                 guard let server = self.decode(T.self, base64: doc.payload) else {
                     throw Cloud.Failure(status: 0, code: "decode", message: "The cloud's \(domain.rawValue) didn't read — left alone")
                 }
-                let base = self.base(domain, as: T.self)
-                await self.arriving(server, base: base)
+                let base = try await self.arriving(server, base: self.base(domain, as: T.self))
                 let mark = CloudIntents.shared.tick
                 let local = self.normalized(build(base))
                 let merged: T
@@ -691,9 +693,12 @@ final class CloudSync: ObservableObject {
         apply: @escaping (T, T?) -> Void
     ) async {
         await serialized(domain.rawValue) {
+            if domain == .spaces { await Clouds.shared.release(from: self) }
+            defer { if domain == .spaces { Clouds.shared.releaseDone(self) } }
             let base = self.base(domain, as: T.self)
             let local = self.normalized(build(base))
             if let base, local == base {
+                if domain == .spaces { Clouds.shared.settled(self, sent: true) }
                 if domain == .spaces, case .outgoing? = self.hold { self.hold = nil } // nothing left to send
                 return
             }
@@ -739,7 +744,7 @@ final class CloudSync: ObservableObject {
                     trail("publish", version: answer.version, losses, held: false)
                     clearIntents(through: mark)
                     if case .outgoing? = hold { hold = nil }
-                    Clouds.shared.settled(self)
+                    Clouds.shared.settled(self, sent: true, put: true)
                 }
                 return
             } catch let failure as Cloud.Failure where failure.status == 409 {
@@ -753,8 +758,7 @@ final class CloudSync: ObservableObject {
                     bases[domain.rawValue] = nil
                     continue
                 }
-                let base = self.base(domain, as: T.self)
-                await arriving(server, base: base)
+                let base = try await arriving(server, base: self.base(domain, as: T.self))
                 let mark = CloudIntents.shared.tick
                 let local = normalized(build(base))
                 let merged = merge(base, local, server)
@@ -818,7 +822,7 @@ final class CloudSync: ObservableObject {
         guard domain == .spaces, let now = now as? CloudDocs.Spaces else { return nil }
         guard let was = was as? CloudDocs.Spaces else { return CloudMerge.Losses() }
         guard let scope else { return CloudMerge.losses(from: was, to: now) }
-        return CloudMerge.losses(from: scope.received(was), to: scope.received(now))
+        return CloudMerge.losses(from: scope.atStake(was), to: scope.atStake(now))
     }
 
     // MARK: - one of several clouds (Clouds.swift)
@@ -829,16 +833,25 @@ final class CloudSync: ObservableObject {
     /// How an account here is told from the others'.
     func name(_ account: Cloud.Account) -> String { "\(account.email) on \(cloud.link?.host ?? "a cloud")" }
 
-    private func arriving<T>(_ server: T, base: T?) async {
-        guard let server = server as? CloudDocs.Spaces else { return }
-        await Clouds.shared.arriving(server, base: base as? CloudDocs.Spaces, on: self)
+    private func arriving<T>(_ server: T, base: T?) async throws -> T? {
+        guard let server = server as? CloudDocs.Spaces else { return base }
+        return try await Clouds.shared.arriving(server, base: base as? CloudDocs.Spaces, on: self) as? T
     }
 
-    /// The spaces on the cloud right now, applied nowhere; nil when it can't say.
-    func spacesThere() async -> Set<UUID>? {
-        guard let doc: Doc = try? await cloud.requestJSON("GET", "/v1/sync/docs/spaces"),
-              let spaces = decode(CloudDocs.Spaces.self, base64: doc.payload) else { return nil }
-        return Set(spaces.spaces.map(\.id))
+    /// The cloud's spaces document right now, applied nowhere; nil when it can't say.
+    func there() async -> CloudDocs.Spaces? {
+        do {
+            let doc: Doc = try await cloud.requestJSON("GET", "/v1/sync/docs/spaces")
+            return decode(CloudDocs.Spaces.self, base64: doc.payload)
+        } catch {
+            return (error as? Cloud.Failure)?.status == 404 ? CloudDocs.Spaces(spaces: [], tabs: []) : nil
+        }
+    }
+
+    /// Its copy is to be applied here again, though the version is the one known.
+    func pullAgain() {
+        pulled.remove(.spaces)
+        Task { await pull(.spaces) }
     }
 
     /// What this cloud was told, let go; another cloud's notes stay.

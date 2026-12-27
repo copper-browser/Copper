@@ -276,7 +276,12 @@ final class Cloud: ObservableObject {
     /// Atomic, and 0600 from the first byte: written to a private temporary
     /// file and renamed over the old one, so the token is never readable by
     /// anyone else even for the moment between a write and a chmod.
+    /// Let go of for good (`Clouds.remove`, a sign-in cancelled): a sign-in
+    /// still on its way is ended on the server and nothing is written again.
+    var closed = false
+
     private func save() {
+        guard !closed else { return }
         saved.deviceName = deviceName
         saved.link = link
         saved.account = account
@@ -579,6 +584,7 @@ final class Cloud: ObservableObject {
     /// its account or the other way round. A session this Copper had before
     /// is ended on its own instance through its own session.
     private func adoptPaired(link: Link, trust newTrust: CloudTrust, token: String, account: Account) {
+        guard !closed else { return end(token, on: link, trust: newTrust) }
         if let old = self.link, let previous = saved.token, previous != token {
             // Started before the old session is let go, so it is allowed to finish.
             session.dataTask(with: Cloud.logoutRequest(link: old, token: previous)).resume()
@@ -762,6 +768,7 @@ final class Cloud: ObservableObject {
 
     /// Keep a fresh sign-in. A session it replaces is ended on the server.
     func adopt(token: String, account: Account) {
+        if closed { if let link { end(token, on: link, trust: trust) }; return }
         if let link, let previous = saved.token, previous != token {
             let request = Cloud.logoutRequest(link: link, token: previous)
             let session = self.session
@@ -772,6 +779,11 @@ final class Cloud: ObservableObject {
         save()
         startEvents()
         changed()
+    }
+
+    private func end(_ token: String, on link: Link, trust: CloudTrust) {
+        let session = Cloud.makeSession(trust.fresh())
+        Task.detached { _ = try? await session.data(for: Cloud.logoutRequest(link: link, token: token)) }
     }
 
     /// The account's name or email changed on the server.

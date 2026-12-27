@@ -74,7 +74,7 @@ enum CloudApply {
     static func key(of tab: Tab, base: @autoclosure () -> CloudDocs.Spaces?) -> String? {
         if let key = tabKeys[tab.id] { return key }
         let pinned = tab.pin != nil
-        guard let space = pinned ? Spaces.shared.all.first?.id : Spaces.shared.spaceID(of: tab),
+        guard let space = pinned ? spaces(in: Clouds.shared.scope(for: .shared)).first?.id : Spaces.shared.spaceID(of: tab),
               let url = keptURL(of: tab, saved: Sections.shared.isSaved(tab)) else { return nil }
         let s = stem(space: space, pinned: pinned, url: pinned ? tab.home ?? url : url)
         let at = (pinned ? tab.home ?? url : url).absoluteString
