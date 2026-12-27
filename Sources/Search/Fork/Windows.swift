@@ -236,8 +236,8 @@ enum Windows {
         // building pages in a browser nobody can see.
         Agent.shared.stop(ifIn: browser)
         browser.retire()
-        // Fork (pins-awake): a pin made in this window outlives it, page and
-        // all; the first window takes over answering for it.
+        // Fork (pins-awake): the tabs and pins made in this window outlive it,
+        // pages and all; the first window takes over answering for them.
         PinsAwake.shared.rehome(from: browser)
         saved.removeAll { $0.id == id }
         write(now: true)
