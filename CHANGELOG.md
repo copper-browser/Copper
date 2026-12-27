@@ -11,6 +11,8 @@ in [ROADMAP.md](ROADMAP.md).
 
 ## Unreleased
 
+- **A lost session no longer deletes your spaces everywhere.** If Copper started without its saved session while Copper Cloud or iCloud sync was on, it told your other devices that every space was deleted. Now a space only goes when you delete it; the missing ones come back from the cloud.
+
 - Picture-in-picture opens automatically only when you switch tabs in the same Copper window. Turn off Automatic Picture-in-Picture in Settings › Tabs. View › Float Video (⇧⌘P by default) still works.
 
 - **A space's emoji is drawn whole.** Its right side was cut off, so 🟣 looked flat on one side. Fixed everywhere the icon shows: under the pinned tabs, at the foot of the sidebar, in Settings › Spaces and while you swipe between spaces.

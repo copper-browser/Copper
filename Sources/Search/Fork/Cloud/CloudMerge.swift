@@ -222,14 +222,22 @@ enum CloudMerge {
     /// (`CloudIntents`), and the synced copy's word for everything else. A
     /// tab the base has keeps the base's folder unless it was filed or
     /// unfiled here; a kept tab or folder the base has and this Mac lacks
-    /// stays unless it was removed here. A Mac whose live state merely
+    /// stays unless it was removed here, and so does a space. A Mac whose live state merely
     /// drifted — a copied session, folders made on another Mac and never
     /// applied here — otherwise "won" the merge and unfiled every tab on
     /// every device (2026-10-28). What the base never had is new, and goes
     /// as it is.
-    static func intended(_ local: CloudDocs.Spaces, base: CloudDocs.Spaces?, tabs: Set<String>, folders: Set<UUID>) -> CloudDocs.Spaces {
+    static func intended(_ local: CloudDocs.Spaces, base: CloudDocs.Spaces?, tabs: Set<String>, folders: Set<UUID>, spaces: Set<UUID> = []) -> CloudDocs.Spaces {
         guard let base else { return local }
         var out = local
+        // A space missing here stays unless it was deleted here: a lost or
+        // older session.json starts with one new space, and said the rest
+        // were deleted on every device.
+        let have = Set(local.spaces.map(\.id))
+        if base.spaces.contains(where: { !have.contains($0.id) && !spaces.contains($0.id) }) {
+            let mine = Dictionary(local.spaces.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a }), known = Set(base.spaces.map(\.id))
+            out.spaces = base.spaces.compactMap { mine[$0.id] ?? (spaces.contains($0.id) ? nil : $0) } + local.spaces.filter { !known.contains($0.id) }
+        }
         let baseBy = Dictionary((base.tabs + (base.extra ?? [])).map { ($0.key, $0) }, uniquingKeysWith: { a, _ in a })
         for i in out.tabs.indices where !tabs.contains(out.tabs[i].key) {
             if let was = baseBy[out.tabs[i].key] { out.tabs[i].group = was.group }
@@ -237,7 +245,7 @@ enum CloudMerge {
         for i in (out.extra ?? []).indices where !tabs.contains(out.extra![i].key) {
             if let was = baseBy[out.extra![i].key] { out.extra![i].group = was.group }
         }
-        // Only into spaces still here: a space deleted here takes its tabs.
+        // Only into spaces still kept: a space deleted here takes its tabs.
         let here = Set(out.tabs.map(\.key)), alive = Set(out.spaces.map(\.id))
         out.tabs += base.tabs.filter { !here.contains($0.key) && !tabs.contains($0.key) && alive.contains($0.space) }
         let all = out.tabs
