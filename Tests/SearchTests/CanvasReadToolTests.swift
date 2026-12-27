@@ -70,3 +70,8 @@ import WebKit
     buffer.append(Data("\":22222}".utf8))
     #expect(HTTPRequest.take(from: &buffer)?.body == Data("{\"b\":22222}".utf8))
 }
+
+@Test func aLengthNoRequestCanHaveIsWaitedForNotAdded() {
+    var buffer = Data("POST /mcp HTTP/1.1\r\nContent-Length: \(Int.max)\r\n\r\n{}".utf8)
+    #expect(HTTPRequest.take(from: &buffer) == nil)
+}

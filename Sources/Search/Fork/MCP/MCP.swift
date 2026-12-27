@@ -742,7 +742,9 @@ struct HTTPRequest {
             let value = line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
             headers[name] = value
         }
-        let length = max(0, Int(headers["content-length"] ?? "0") ?? 0)
+        // No more than is ever read (`Connection.read` answers 413 past it): a
+        // number near Int.max would overflow the sum below.
+        let length = min(max(0, Int(headers["content-length"] ?? "0") ?? 0), Connection.maxRequest)
         let bodyStart = separator.upperBound
         let bodyEnd = bodyStart + length
         guard buffer.endIndex >= bodyEnd else { return nil }
