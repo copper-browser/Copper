@@ -188,6 +188,7 @@ final class CloudSync: ObservableObject {
         guard browser.primary, !started else { return }
         started = true
         self.browser = browser
+        account = cloud.account?.userId // signed in since this was made (`Clouds.add`): the same account, not a new one
         let center = NotificationCenter.default
         observers.append(center.addObserver(forName: cloud.changeName, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.cloudChanged() }
@@ -437,6 +438,7 @@ final class CloudSync: ObservableObject {
         let outcome = CloudSync.settled(signedIn: cloud.isSignedIn, failure: failure,
                                         answered: cloud.answers > before.answers, before: before.state)
         state = outcome.state
+        if state == .idle, Clouds.shared.waits(self) { state = .error("Waiting for another cloud to say whether a space moved there") }
         if outcome.stamp { lastSync = Date() }
         failure = nil
     }
@@ -744,7 +746,7 @@ final class CloudSync: ObservableObject {
                     trail("publish", version: answer.version, losses, held: false)
                     clearIntents(through: mark)
                     if case .outgoing? = hold { hold = nil }
-                    Clouds.shared.settled(self, sent: true, put: true)
+                    Clouds.shared.settled(self, sent: true)
                 }
                 return
             } catch let failure as Cloud.Failure where failure.status == 409 {
@@ -822,13 +824,16 @@ final class CloudSync: ObservableObject {
         guard domain == .spaces, let now = now as? CloudDocs.Spaces else { return nil }
         guard let was = was as? CloudDocs.Spaces else { return CloudMerge.Losses() }
         guard let scope else { return CloudMerge.losses(from: was, to: now) }
-        return CloudMerge.losses(from: scope.atStake(was), to: scope.atStake(now))
+        return CloudMerge.losses(from: scope.received(was), to: scope.received(now))
     }
 
     // MARK: - one of several clouds (Clouds.swift)
 
     /// What this cloud's spaces document speaks for here; nil is everything.
     private var scope: CloudScope? { Clouds.shared.scope(for: self) }
+
+    /// The account the kept state belongs to, signed in still or not.
+    var lastAccount: UUID? { cloud.account?.userId ?? owner }
 
     /// How an account here is told from the others'.
     func name(_ account: Cloud.Account) -> String { "\(account.email) on \(cloud.link?.host ?? "a cloud")" }
@@ -848,10 +853,14 @@ final class CloudSync: ObservableObject {
         }
     }
 
-    /// Its copy is to be applied here again, though the version is the one known.
+    /// Its copy is to be applied here again, though the version is the one
+    /// known, and then this Mac's goes up.
     func pullAgain() {
         pulled.remove(.spaces)
-        Task { await pull(.spaces) }
+        Task {
+            await pull(.spaces)
+            await push(.spaces)
+        }
     }
 
     /// What this cloud was told, let go; another cloud's notes stay.
@@ -931,7 +940,7 @@ final class CloudSync: ObservableObject {
     private func pushTabs() async {
         guard let domain = tabsDomain else { return }
         await serialized("tabs") {
-            let doc = CloudApply.openTabs(device: self.cloud.deviceName)
+            let doc = CloudApply.openTabs(device: self.cloud.deviceName, scope: self.scope)
             if let was = self.bases[domain].flatMap({ try? JSONDecoder().decode(CloudDocs.Tabs.self, from: $0.payload) }),
                was.tabs == doc.tabs, was.device == doc.device { return }
             await self.work("tabs") { try await self.putOwn(domain, doc) }
@@ -1393,6 +1402,7 @@ final class CloudSync: ObservableObject {
     }
 
     private func saveState() {
+        guard !cloud.closed else { return }
         if let account { owner = account }
         Store.writeJSON(Saved(owner: owner, docs: bases, remote: remote, canvas: canvasSwitch), to: stateFile, mode: 0o600)
     }

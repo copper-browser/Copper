@@ -34,7 +34,7 @@ final class CloudIntents {
     /// dissolved or closed from its menu, a space deleted — which the brake
     /// lets through (CloudSync).
     private(set) var confirmed: Int?
-    private var quiet = 0
+    private(set) var quiet = 0
     private var saving = false
 
     private struct File: Codable {
@@ -84,6 +84,7 @@ final class CloudIntents {
         tick += 1
         spaces[space] = tick
         save()
+        Clouds.shared.deleted(space)
     }
 
     /// Keep mine (CloudSync): these keys stay as they are here.

@@ -779,6 +779,8 @@ final class Spaces: ObservableObject {
     /// that space's row instead. The last space cannot be removed.
     func remove(_ id: UUID, in browser: Browser, movingTabsTo destination: UUID? = nil) {
         guard all.count > 1, let i = all.firstIndex(where: { $0.id == id }) else { return }
+        // Fork (clouds): a cloud keeps one space, as Copper does; only the cloud itself takes it away.
+        guard CloudIntents.shared.quiet > 0 || Clouds.shared.movable(id) else { return }
         let kept = destination.flatMap { d in d != id && all.contains(where: { $0.id == d }) ? d : nil }
         // Where a window standing on this space goes: to the tabs, when they
         // were kept; otherwise to the neighbour the sheet named.

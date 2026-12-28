@@ -651,6 +651,7 @@ final class Cloud: ObservableObject {
     /// Sign out, forget the instance, stop syncing. The server is told about
     /// the sign-out if it can be reached; nothing waits for it.
     func disconnect() {
+        defer { if !isMain { closed = true } }
         if let link, let token = saved.token {
             let request = Cloud.logoutRequest(link: link, token: token)
             let session = self.session
@@ -767,8 +768,8 @@ final class Cloud: ObservableObject {
     // MARK: - account (CloudAuth.swift does the asking)
 
     /// Keep a fresh sign-in. A session it replaces is ended on the server.
-    func adopt(token: String, account: Account) {
-        if closed { if let link { end(token, on: link, trust: trust) }; return }
+    func adopt(token: String, account: Account, on asked: Link? = nil) {
+        if closed { if let link = asked ?? link { end(token, on: link, trust: CloudTrust(pin: link.fingerprint)) }; return }
         if let link, let previous = saved.token, previous != token {
             let request = Cloud.logoutRequest(link: link, token: previous)
             let session = self.session

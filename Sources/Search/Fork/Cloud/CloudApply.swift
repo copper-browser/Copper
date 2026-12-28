@@ -294,7 +294,12 @@ enum CloudApply {
         let synced = Set(base?.spaces.map(\.id) ?? [])
         for space in shelf.all where !wanted.contains(space.id) && synced.contains(space.id) && !blank {
             guard shelf.all.count > 1 else { break }
-            let neighbour = shelf.neighbour(of: space.id)?.id
+            var neighbour = shelf.neighbour(of: space.id)?.id
+            if let scope {
+                // What is left in it goes next door only within its own cloud.
+                neighbour = shelf.all.last { $0.id != space.id && scope.mine.contains($0.id) && wanted.contains($0.id) }?.id
+                if neighbour == nil, shelf.row(space.id).contains(where: { !$0.isBlank }) { Clouds.shared.strand(space.id); continue }
+            }
             shelf.remove(space.id, in: browser, movingTabsTo: neighbour)
         }
     }
@@ -374,7 +379,7 @@ enum CloudApply {
 
     /// Every window's ordinary tabs, and the parked rows' — not pins, not
     /// private or bench tabs, not blank ones.
-    static func openTabs(device: String) -> CloudDocs.Tabs {
+    static func openTabs(device: String, scope: CloudScope? = nil) -> CloudDocs.Tabs {
         var out: [CloudDocs.Tabs.Open] = []
         let names = Dictionary(Spaces.shared.all.map { ($0.id, $0.title) }, uniquingKeysWith: { a, _ in a })
         func add(_ tabs: [Tab], space: String?, active: Tab.ID?) {
@@ -383,10 +388,12 @@ enum CloudApply {
                 out.append(.init(url: url.absoluteString, title: tab.title, space: space, active: tab.id == active ? true : nil))
             }
         }
-        for window in Windows.all {
+        // A space that lives elsewhere is no business of this cloud's.
+        func told(_ space: UUID) -> Bool { scope?.mine.contains(space) ?? true }
+        for window in Windows.all where told(Spaces.shared.current(in: window)) {
             add(window.tabs, space: window.primary ? names[Spaces.shared.current] : nil, active: window.activeID)
         }
-        for space in Spaces.shared.all where space.id != Spaces.shared.current {
+        for space in Spaces.shared.all where space.id != Spaces.shared.current && told(space.id) {
             add(Spaces.shared.parkedRow(space.id) ?? [], space: names[space.id], active: nil)
         }
         return CloudDocs.Tabs(device: device, updated: Date().timeIntervalSince1970, tabs: Array(out.prefix(500)))

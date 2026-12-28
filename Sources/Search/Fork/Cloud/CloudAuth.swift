@@ -100,7 +100,7 @@ extension Cloud {
     }
 
     private func signedIn(path: String, body: [String: Any], verb: String) async throws {
-        guard isLinked else { throw Failure(status: 0, code: "not_linked", message: "Connect to a cloud first") }
+        guard let link else { throw Failure(status: 0, code: "not_linked", message: "Connect to a cloud first") }
         // Signed in already: that session stays until this one works, then
         // `adopt` ends it on the server.
         let answer: Signed
@@ -113,7 +113,8 @@ extension Cloud {
         // the `tabs:<device>` document is written under either way.
         let account = Account(userId: answer.user.id, email: answer.user.email,
                               displayName: answer.user.displayName ?? answer.user.email, deviceId: answer.device?.id ?? deviceId)
-        adopt(token: answer.token, account: account)
+        adopt(token: answer.token, account: account, on: link)
+        guard !closed else { throw CancellationError() }
         CloudLog.note("\(verb) \(account.email)")
         _ = try? await me()
     }
