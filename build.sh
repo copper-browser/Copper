@@ -63,12 +63,10 @@ else
 fi
 
 # Fork (canvas): the canvas page is built next door (Canvas/, bun + Vite) to
-# one self-contained file; a newer build of it replaces the copy the app
-# carries. No bun here is fine — the committed copy is used as it is.
-CANVAS_PAGE="Sources/Search/Fork/Canvas/Resources/canvas.html"
-if [ -f Canvas/dist/canvas.html ] && [ Canvas/dist/canvas.html -nt "$CANVAS_PAGE" ]; then
-  cp Canvas/dist/canvas.html "$CANVAS_PAGE"
-fi
+# one self-contained file, pinned in Canvas/dist. SwiftPM bundles the copy in
+# Resources, so that copy is refreshed on every build: a fresh checkout's file
+# times say nothing about which page is newer.
+cp Canvas/dist/canvas.html Sources/Search/Fork/Canvas/Resources/canvas.html
 
 # Fork (ardia polish): the SDK the app is built with, stamped into the
 # binary's LC_BUILD_VERSION (check: vtool -show-build). SwiftPM's linker line
@@ -92,6 +90,8 @@ chmod 755 "$APP/Contents/Resources/bin/copper"
 if [ -d "$PRODUCTS/Search_Search.bundle" ]; then
   cp -R "$PRODUCTS/Search_Search.bundle" "$APP/Contents/Resources/"
 fi
+find "$APP/Contents/Resources" -name canvas.html -exec cmp -s Canvas/dist/canvas.html {} \; -print | grep -q . \
+  || { echo "error: the app's canvas page is not Canvas/dist/canvas.html" >&2; exit 1; }
 # Fork (voice): the vendored speech runner's Apache-2.0 LICENSE and NOTICE
 # travel with the binary it is compiled into (Settings › Voice credits it).
 mkdir -p "$APP/Contents/Resources/phonon-coreml"

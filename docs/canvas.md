@@ -603,7 +603,7 @@ for the same address is a reminder: `200` with `nudged`), the invites waiting on
 ## The page ↔ host bridge
 
 The page is one self-contained file, `Sources/Search/Fork/Canvas/Resources/canvas.html`
-(`build.sh` copies a newer `Canvas/dist/canvas.html` over it: canvas-app's build at the commit in
+(`build.sh` copies `Canvas/dist/canvas.html` over it on every build: canvas-app's build at the commit in
 `Canvas/CANVAS_APP_REF`, see `Canvas/README.md`), loaded with
 `loadFileURL(…canvas.html?id=<id>, allowingReadAccessTo: <its folder>)`. There is no URL scheme
 handler: `copper://canvas/…` is caught in the browser's navigation delegate

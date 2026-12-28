@@ -177,3 +177,24 @@ private let bloated: CloudDocs.Spaces = {
     gone.tabs.removeAll { $0.url == looseURL }
     #expect(CloudMerge.losses(from: clean, to: gone).removed == [saved(looseURL).key])
 }
+
+// A lost session.json: the Mac starts with one new space while the synced copy
+// is still beside it. Its missing spaces say nothing; only one deleted by hand goes.
+
+@Test func aLostSessionDeletesNoSpaces() {
+    let casual = Space(name: "Casual"), fresh = Space(name: "Home")
+    let base = CloudDocs.Spaces(spaces: [exowatt, casual], tabs: [saved(looseURL)], groups: [])
+    let lost = CloudDocs.Spaces(spaces: [fresh], tabs: [], groups: [])
+    let out = CloudMerge.intended(lost, base: base, tabs: [], folders: [])
+    let server = CloudMerge.spaces(base: base, local: out, server: base)
+    #expect(server.spaces.map(\.id) == [exowatt.id, casual.id, fresh.id])
+    #expect(server.tabs == base.tabs)
+}
+
+@Test func aSpaceDeletedByHandGoesWithItsTabs() {
+    let casual = Space(name: "Casual")
+    let base = CloudDocs.Spaces(spaces: [exowatt, casual], tabs: [saved(looseURL)], groups: [])
+    let after = CloudDocs.Spaces(spaces: [casual], tabs: [], groups: [])
+    let out = CloudMerge.intended(after, base: base, tabs: [], folders: [], spaces: [exowatt.id])
+    #expect(out == after)
+}

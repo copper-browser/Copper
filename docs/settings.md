@@ -231,7 +231,7 @@ each off outside a test world (`DataSettingsTests.probeSeamsAreOffOutsideATestWo
 | `update.log` | `~/Library/Logs/Copper/update.log` | `update.log` in the world's folder | `Updates.logFile(world:folder:home:)` (`Fork/Updates.swift`) |
 | WebKit's spelling switches | written to the app's defaults | set in the launch's volatile domain, never written to disk | `Preferences.tellWebKit` (`Prefs.swift`) |
 | Downloads folder | the chosen folder, or ~/Downloads | the world's `Downloads`, or a chosen folder only if it is inside the world or under /tmp | `Prefs.swift`, `Preferences.testFolder` |
-| Ask where to save | a save sheet | answered by `bench settings browse ask PATH\|cancel\|folder` | `DownloadAsk` (`Fork/SettingsBrowse.swift`) |
+| Ask where to save | a save sheet | answered by `bench settings browse ask PATH\|cancel\|replace\|folder` | `DownloadAsk` (`Fork/SettingsBrowse.swift`) |
 | Terminal-agent setup | your home and bin folders | `SEARCH_SETUP_HOME`, else the world's `setup-home` | `Setup.testHome` (`Fork/MCP/Setup.swift`) |
 | The agent port | editable | shown read-only when `SEARCH_MCP_PORT` sets it: "This run listens on N, set by SEARCH_MCP_PORT." | `Fork/SettingsFork.swift` |
 | Copper's passwords and passkeys | the keychain | a 0600 file in the world when asked (`probe.keychain file`) | `ProbeKeychain` (`Fork/Credentials/ProbeKeychain.swift`) |

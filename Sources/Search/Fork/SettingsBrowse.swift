@@ -51,12 +51,13 @@ enum DownloadAsk {
     /// The names asked about, oldest first.
     private(set) static var asked: [String] = []
     /// `nil` saves into the downloads folder as the panel would offer; a
-    /// path saves there; `cancel` is the panel's Cancel.
+    /// path saves there; `cancel` is the panel's Cancel, `replace` its Replace.
     static var reply: String?
 
     static func answer(_ name: String, in folder: URL) -> URL? {
         asked.append(name)
         if reply == "cancel" { return nil }
+        if reply == "replace" { return folder.appendingPathComponent(name) }
         let into = reply.map { URL(fileURLWithPath: $0, isDirectory: true) } ?? folder
         try? FileManager.default.createDirectory(at: into, withIntermediateDirectories: true)
         var candidate = into.appendingPathComponent(name)
@@ -78,7 +79,7 @@ enum DownloadAsk {
 
 /// `bench settings browse …`:
 ///   folder PATH      the downloads folder, as Change… would set it
-///   ask [PATH|cancel|folder|reset]  how the save panel is answered; the names asked about
+///   ask [PATH|cancel|replace|folder|reset]  how the save panel is answered; the names asked about
 ///   prefs            the Browsing pages' values as Settings shows them
 ///   glyph letters|icons  Tabs show, as its choice sets it
 ///   picture PAGE PATH [WIDTH] [light|dark]  the whole page at a column width
@@ -139,7 +140,7 @@ enum SettingsBrowseBench {
             // way the wheel would, and say where it is and whether anything
             // on the page is wider than its column.
             return scroll(words.count == 2 ? words[1] : "")
-        default: return ["error": "settings browse folder PATH|ask [PATH|cancel|folder|reset]|prefs|picture …|scroll [top|bottom|next|PX]"]
+        default: return ["error": "settings browse folder PATH|ask [PATH|cancel|replace|folder|reset]|prefs|picture …|scroll [top|bottom|next|PX]"]
         }
         return values(browser)
     }

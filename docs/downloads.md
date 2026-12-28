@@ -48,7 +48,9 @@ once it has landed, or `Failed at 2.6 MB`. A 2 pt bar runs under an active row.
   bounces once (`requestUserAttention(.informationalRequest)`). No
   notifications, no badges.
 - Settings › General › Downloads still chooses the folder and whether to ask where to
-  save each file; the save panel flow is unchanged.
+  save each file. Replace in the save panel: the new file arrives beside the
+  old one (`report 2.pdf`) and takes its place when it is complete; a download
+  that fails or is cancelled leaves the old file as it was.
 
 ## Bench
 

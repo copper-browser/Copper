@@ -12,20 +12,35 @@ in [ROADMAP.md](ROADMAP.md).
 ## Unreleased
 
 - **Signing back in to Copper Cloud sticks.** Signing out and in again could sign you out a moment later: a late answer to a request from before the sign-out ended the new session.
+- **A lost session no longer deletes your spaces everywhere.** If Copper started without its saved session while Copper Cloud or iCloud sync was on, it told your other devices that every space was deleted. Now a space only goes when you delete it; the missing ones come back from the cloud.
 
 - Picture-in-picture opens automatically only when you switch tabs in the same Copper window. Turn off Automatic Picture-in-Picture in Settings › Tabs. View › Float Video (⇧⌘P by default) still works.
 
+- **Canvas boards run the current page.** Every release since 10 November shipped October's canvas page by mistake. Boards made before open as they were.
+
 - **A space's emoji is drawn whole.** Its right side was cut off, so 🟣 looked flat on one side. Fixed everywhere the icon shows: under the pinned tabs, at the foot of the sidebar, in Settings › Spaces and while you swipe between spaces.
+
+- **Replace in the save panel replaces the file.** With *Ask where to save* on, choosing Replace deleted the file already there and saved nothing, without a word. Now the new file arrives beside the old one and takes its place once it is complete. If the download fails or you cancel it, the old file is untouched.
 
 - **A folder opens like a drawer.** Its tabs are uncovered from the top as the tabs below slide down, cut off exactly at the moving edge, and covered again as it closes. Before, they appeared one by one and ran ahead of the space opening for them.
 
+- **An MCP server that quits no longer takes Copper with it.** When a local server from `mcp.json` exited, Copper used two full CPU cores until it was restarted, and closed when the agent next called one of its tools. Now the server shows as failed, with the last thing it said, and its tools leave the agent. Reloading servers no longer leaves a core busy either.
+
 - **Recently Cleaned is out of the sidebar.** The row under Today that listed the tabs Copper had tidied away is gone. They are still kept for a week: press ⌘K and type "recently cleaned", then part of a page's name to narrow it down, or pick *Restore All*.
+
+- **A malformed request can no longer close Copper while the agent server is on.**
 
 - **A new Copper shows up by itself, within the quarter hour.** Copper looked for updates every six hours, so you had to go to Settings and check. Now it looks every 15 minutes, and when you come back to it or wake the Mac. A new version downloads quietly and its **Restart to Update** pill appears at the foot of the sidebar. A download that fails is tried again in an hour.
 
+- **Clear History followed by Quit clears it for good.** Quitting within a second and a half left the old history on disk, and it came back at the next launch. The last pages visited before quitting are now kept too.
+
 - **Folders open and close in place.** A click on a folder threw every tab in the sidebar down or up by half of the folder's height, then slid them back while its own tabs faded in over the rest. Now nothing above the folder moves: the tabs below slide to make room. The same for folders inside folders, and at the foot of a long sidebar. With Reduce Motion on, it simply opens. (`docs/fixtures/folder-fold-e2e.py`)
 
+- **Tabs keep working after the window they were opened in closes.** With a second window (⌘N) closed, links that open a new tab did nothing in its tabs, and the pages they moved on to were not saved for the next launch.
+
 - **A heavy page in a window you can't see sleeps too.** The page a window was showing never slept, even with the window behind another app all afternoon: a shop page held 1.3 GB that opens at 370 MB. After half an hour out of sight, a heavy one gives its memory back and is loaded again, where you left it, as the window comes back. Not a pin, a split, or a page in full screen, playing sound, on a call, downloading or holding something you typed.
+
+- **Tabs showing a file from this Mac come back at the next launch.** Saved and pinned ones included; they used to vanish. They stay on this Mac and are not synced.
 
 - **Heavy pages give memory back while you keep them open.** The page on screen and your pins seldom sleep, so what WebKit caches for them only grew: YouTube and X sat past a gigabyte most of the day on a 16 GB Mac. Once a page is heavy (500 MB on 16 GB) and still growing, Copper has it drop what it only cached, at most every ten minutes. Nothing reloads: a YouTube page playing a video went from 794 to 622 MB with its place kept, and Back still finds the page before it with what you typed. Not while you type or scroll, on a call, or sharing the tab.
 

@@ -266,7 +266,8 @@ For anything the synced copy (the base) already has:
   otherwise the base's;
 - a kept tab missing here stays in the document unless it was removed here
   (applying it then opens the tab again here);
-- a folder missing here stays unless it was dissolved here.
+- a folder missing here stays unless it was dissolved here;
+- a space missing here stays, with its kept tabs, unless it was deleted here.
 
 What the base never had is new and goes as it is. An intent is let go once
 the server took the document it was built into (or kept its own over it).

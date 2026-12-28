@@ -159,6 +159,13 @@ struct SavedTabsTests {
         #expect(CloudApply.keptURL(of: kept, saved: false) != nil)
     }
 
+    @Test func aFileOnThisMacIsKeptInTheSessionAndNeverSynced() {
+        let tab = restored("file:///Users/me/notes.html", saved: true)
+        #expect(Session.Entry(tab)?.url == "file:///Users/me/notes.html")
+        #expect(CloudApply.keptURL(of: tab, saved: true) == nil)
+        #expect(Session.Entry(restored("about:blank", saved: true)) == nil)
+    }
+
     @Test func theCrossRemovesAndTheCloudMergeKeepsOnePinPerSiteAndTheAccountsExtra() {
         let home = Space(name: "Home")
         func keep(_ name: String) -> CloudDocs.KeptTab {
