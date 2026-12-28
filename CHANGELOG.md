@@ -15,6 +15,8 @@ in [ROADMAP.md](ROADMAP.md).
 
 - Picture-in-picture opens automatically only when you switch tabs in the same Copper window. Turn off Automatic Picture-in-Picture in Settings › Tabs. View › Float Video (⇧⌘P by default) still works.
 
+- **Canvas boards run the current page.** Every release since 10 November shipped October's canvas page by mistake. Boards made before open as they were.
+
 - **A space's emoji is drawn whole.** Its right side was cut off, so 🟣 looked flat on one side. Fixed everywhere the icon shows: under the pinned tabs, at the foot of the sidebar, in Settings › Spaces and while you swipe between spaces.
 
 - **Replace in the save panel replaces the file.** With *Ask where to save* on, choosing Replace deleted the file already there and saved nothing, without a word. Now the new file arrives beside the old one and takes its place once it is complete. If the download fails or you cancel it, the old file is untouched.
