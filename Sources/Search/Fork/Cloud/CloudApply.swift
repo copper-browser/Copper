@@ -14,6 +14,13 @@ enum CloudApply {
     /// entry has that entry's key from the start.
     private static var tabKeys: [Tab.ID: String] = [:]
 
+    /// The keys of this space's Saved tabs go, so a note kept by tab
+    /// (`CloudIntents.touched`) can't come back under one.
+    static func forget(_ space: UUID) {
+        let stem = space.uuidString.lowercased() + "|saved|"
+        tabKeys = tabKeys.filter { !$0.value.hasPrefix(stem) }
+    }
+
     private struct Kept {
         let tab: Tab
         let space: UUID

@@ -261,10 +261,10 @@ final class Clouds: ObservableObject {
         guard BrowserProfiles.syncs(CloudSync.Domain.spaces.rawValue) else { return }
         let before = (homes, names)
         let main = Cloud.shared.account?.userId
-        if others.isEmpty, Spaces.shared.all.allSatisfy({ homes[$0.id] == nil || homes[$0.id] == main }) {
+        // Not while a space is still leaving, or in doubt: only `homes` says so.
+        if others.isEmpty, leaving.isEmpty, doubted.isEmpty, Spaces.shared.all.allSatisfy({ homes[$0.id] == nil || homes[$0.id] == main }) {
             guard !homes.isEmpty else { return }
             homes = [:]
-            leaving = [:]
         } else if let main {
             for space in Spaces.shared.all where homes[space.id] == nil { homes[space.id] = main }
         }
@@ -322,9 +322,12 @@ final class Clouds: ObservableObject {
     /// Nothing noted about this space counts any more: gone from here, it goes
     /// from the clouds in `leaving` by that alone, and a note that outlived it
     /// would take it from one it comes back from.
-    private func forget(_ space: UUID) {
+    /// `doc`: a cloud's document it is coming back from.
+    private func forget(_ space: UUID, _ doc: CloudDocs.Spaces? = nil) {
         doubted.remove(space)
-        CloudIntents.shared.forget(space)
+        CloudApply.forget(space)
+        let known = (all.map(\.spacesBase) + [doc]).compactMap { $0 }
+        CloudIntents.shared.forget(space, folders: Set(known.flatMap { CloudScope.folders(of: $0, onlyIn: [space]) }))
         save()
     }
 
@@ -401,7 +404,9 @@ final class Clouds: ObservableObject {
             // Not here, and the cloud it was on doesn't have it any more either.
             if self.sync(of: at)?.spacesBase?.spaces.contains(where: { $0.id == space.id }) != true {
                 homes[space.id] = me
-                if !here.contains(space.id) { forget(space.id) }
+                // Its notes are from another life of it — but for a delete not
+                // sent yet, made while there was one cloud and no homes.
+                if !here.contains(space.id), at != nil || CloudIntents.shared.spaces[space.id] == nil { forget(space.id, server) }
             }
         }
         guard var base else { return nil }
@@ -426,7 +431,8 @@ final class Clouds: ObservableObject {
             lost.subtract(found)
             for space in found where homes[space] == me {
                 homes[space] = account
-                leaving[space] = leaving[space]?.subtracting([account])
+                let left = leaving[space, default: []].subtracting([account])
+                leaving[space] = left.isEmpty ? nil : left
             }
             other.pullAgain()
         }

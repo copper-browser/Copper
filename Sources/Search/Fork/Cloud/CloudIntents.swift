@@ -88,7 +88,9 @@ final class CloudIntents {
     }
 
     /// Nothing noted in this space, or of it, counts any more (`Clouds.forget`).
-    func forget(_ space: UUID) {
+    /// `folders`: those that are only in it.
+    func forget(_ space: UUID, folders gone: Set<UUID>) {
+        folders = folders.filter { !gone.contains($0.key) }
         let stem = space.uuidString.lowercased() + "|"
         keys = keys.filter { !$0.key.hasPrefix(stem) || $0.key.hasPrefix(stem + "pin|") } // a pin is only filed there
         spaces[space] = nil
