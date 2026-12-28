@@ -32,6 +32,8 @@ import Foundation
 //   cloud also remove HOST           disconnect it; its spaces stay here
 //   cloud also settle SPACE archive|delete|keep|main|HOST
 //                                    what becomes of a gone cloud's space (Clouds.Fate)
+//   cloud also signin HOST EMAIL PW  sign in again to one that is signed out
+//   cloud also keep|accept           answer a held sync, as its card does
 //   cloud also doc HOST              its spaces document, as it would be pushed
 //   cloud devices                    other devices' open tabs
 //   cloud doc DOMAIN                 this Mac's document for DOMAIN, as it would be pushed
@@ -300,9 +302,18 @@ enum CloudBench {
             guard let fate = fates[words[2]] ?? (words[2] == "main" ? Cloud.shared : named(words[2])?.cloud)?.account.map({ .move($0.userId) }) else { return answer(["error": "no such cloud"]) }
             clouds.settle(space.id, fate, in: browser)
             answer(clouds.status)
+        case "keep", "accept": // the held card's buttons, whichever cloud it is about
+            run { for sync in clouds.all where sync.hold != nil { if words[0] == "accept" { await sync.letHeldThrough() } else { await sync.keepHeldBack() } } }
+        case "signin": // Settings' Sign in, on one that is signed out
+            guard words.count > 3, let sync = named(words[1]) else { return answer(["error": "usage: cloud also signin HOST EMAIL PW"]) }
+            clouds.add(sync)
+            run {
+                try await sync.cloud.signIn(email: words[2], password: words[3])
+                for _ in 0..<50 where !sync.on { try await Task.sleep(nanoseconds: 100_000_000) }
+            }
         case "doc":
             answer(["doc": named(words.last)?.preview(.spaces) ?? NSNull()])
-        default: answer(["error": "unknown: cloud also add|move|remove|settle|doc"])
+        default: answer(["error": "unknown: cloud also add|move|remove|settle|signin|keep|accept|doc"])
         }
     }
 
