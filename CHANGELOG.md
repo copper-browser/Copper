@@ -11,6 +11,7 @@ in [ROADMAP.md](ROADMAP.md).
 
 ## Unreleased
 
+- **Signing back in to Copper Cloud sticks.** Signing out and in again could sign you out a moment later: a late answer to a request from before the sign-out ended the new session.
 - **A lost session no longer deletes your spaces everywhere.** If Copper started without its saved session while Copper Cloud or iCloud sync was on, it told your other devices that every space was deleted. Now a space only goes when you delete it; the missing ones come back from the cloud.
 
 - Picture-in-picture opens automatically only when you switch tabs in the same Copper window. Turn off Automatic Picture-in-Picture in Settings › Tabs. View › Float Video (⇧⌘P by default) still works.
