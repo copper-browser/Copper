@@ -1220,6 +1220,7 @@ final class Browser: NSObject {
     /// quit, before there is a process left to finish the wait on its behalf.
     func flushSession() {
         writeSession(now: true)
+        history.flush() // Fork (history-flush): the save it was waiting out, a clear among them
         Store.flush()
     }
 
