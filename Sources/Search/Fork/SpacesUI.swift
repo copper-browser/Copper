@@ -570,7 +570,7 @@ enum SpaceDelete {
         let spaces = Spaces.shared
         guard spaces.all.count > 1, let space = spaces.all.first(where: { $0.id == id }) else { return }
         let count = spaces.count(of: id, in: browser)
-        let neighbour = spaces.neighbour(of: id)
+        let neighbour = Clouds.shared.neighbour(of: id) // Fork (clouds): never into another cloud's space
         // Settings › Spaces stays up under the sheet: Cancel goes back to it,
         // and after a delete it shows the space you are in.
 

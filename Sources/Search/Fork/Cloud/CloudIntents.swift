@@ -87,6 +87,14 @@ final class CloudIntents {
         Clouds.shared.deleted(space)
     }
 
+    /// Nothing noted in this space, or of it, counts any more (`Clouds.forget`).
+    func forget(_ space: UUID) {
+        let stem = space.uuidString.lowercased() + "|"
+        keys = keys.filter { !$0.key.hasPrefix(stem) || $0.key.hasPrefix(stem + "pin|") } // a pin is only filed there
+        spaces[space] = nil
+        save()
+    }
+
     /// Keep mine (CloudSync): these keys stay as they are here.
     func keep(_ keys: [String]) {
         tick += 1

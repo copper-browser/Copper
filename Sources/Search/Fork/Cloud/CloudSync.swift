@@ -658,6 +658,7 @@ final class CloudSync: ObservableObject {
                 } catch let failure as Cloud.Failure where failure.status == 404 {
                     // Nothing there yet: this Mac's copy goes up as the first.
                     self.bases[domain.rawValue] = nil
+                    if domain == .spaces { Clouds.shared.resolve(self, has: []) }
                     self.pulled.insert(domain)
                     self.saveState()
                     return

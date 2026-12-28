@@ -107,10 +107,13 @@ final class Clouds: ObservableObject {
     @Published private(set) var homes: [UUID: UUID] = [:]
     /// Moved by hand and still to go from the clouds named.
     private(set) var leaving: [UUID: Set<UUID>] = [:]
+    /// Gone from their cloud while the one written down as their home couldn't
+    /// be asked: sent nowhere until it says whether it has them (`resolve`).
+    private var doubted: Set<UUID> = []
     /// Come to a cloud by a move, until it has them: their old one is told then.
     private var arrivals: Set<UUID> = []
-    /// What of a leaving space was last taken along from its old cloud (`carry`).
-    private var carried: [UUID: CloudDocs.Spaces] = [:]
+    /// What of a leaving space was last taken along, by the cloud it is leaving (`carry`).
+    private var carried: [UUID: [UUID: CloudDocs.Spaces]] = [:]
     /// Of `leaving`, safe to go in the push under way, by the cloud it is to (`release`).
     private var released: [ObjectIdentifier: Set<UUID>] = [:]
     /// Spaces this Mac took off their old cloud, and when: see `arriving`.
@@ -125,6 +128,7 @@ final class Clouds: ObservableObject {
         var clouds: [String] = []
         var homes: [UUID: UUID] = [:]
         var leaving: [UUID: Set<UUID>] = [:]
+        var doubted: Set<UUID>?
         var names: [UUID: String] = [:]
     }
 
@@ -142,6 +146,7 @@ final class Clouds: ObservableObject {
         }
         homes = saved.homes
         leaving = saved.leaving
+        doubted = saved.doubted ?? []
         names = saved.names
         others = saved.clouds.map { CloudSync(cloud: Cloud(slot: $0)) }
         // A cloud half added when Copper quit: its sign-in goes.
@@ -172,7 +177,7 @@ final class Clouds: ObservableObject {
     }
 
     private func save() {
-        Store.writeJSON(Saved(clouds: others.compactMap(\.cloud.slot), homes: homes, leaving: leaving, names: names), to: Clouds.file, mode: 0o600)
+        Store.writeJSON(Saved(clouds: others.compactMap(\.cloud.slot), homes: homes, leaving: leaving, doubted: doubted, names: names), to: Clouds.file, mode: 0o600)
     }
 
     var all: [CloudSync] { [CloudSync.shared] + others }
@@ -232,8 +237,8 @@ final class Clouds: ObservableObject {
         guard !others.isEmpty || !homes.isEmpty else { return nil }
         let me = sync.cloud.account?.userId
         let here = Set(Spaces.shared.all.map(\.id))
-        let mine = here.filter { me != nil && homes[$0] == me }
-        return CloudScope(mine: mine, others: here.union(homes.keys).filter { me == nil || homes[$0] != me },
+        let mine = here.filter { me != nil && homes[$0] == me && !doubted.contains($0) }
+        return CloudScope(mine: mine, others: here.union(homes.keys).filter { me == nil || homes[$0] != me || doubted.contains($0) },
                           released: released[ObjectIdentifier(sync), default: []],
                           pins: sync.cloud.isMain)
     }
@@ -267,6 +272,15 @@ final class Clouds: ObservableObject {
         if before != (homes, names) { save() }
     }
 
+    /// Where a deleted space's tabs may go: the nearest space on its own cloud.
+    func neighbour(of space: UUID) -> Space? {
+        let shelf = Spaces.shared
+        guard !homes.isEmpty, let i = shelf.all.firstIndex(where: { $0.id == space }) else { return shelf.neighbour(of: space) }
+        let main = Cloud.shared.account?.userId
+        let near = shelf.all.enumerated().filter { $0.element.id != space && (homes[$0.element.id] ?? main) == (homes[space] ?? main) }
+        return near.min { abs($0.offset - i) < abs($1.offset - i) }?.element
+    }
+
     /// Whether this space may leave where it lives: a cloud keeps one.
     func movable(_ space: UUID) -> Bool {
         guard let from = homes[space], sync(of: from) != nil else { return true }
@@ -280,6 +294,7 @@ final class Clouds: ObservableObject {
         let from = homes[space]
         guard from != home, movable(space), home == Clouds.thisMac || sync(of: home) != nil else { return from == home }
         homes[space] = home
+        doubted.remove(space)
         // This Mac's word on the folders of what is in it, over an old copy there.
         CloudIntents.shared.touched(Spaces.shared.row(space))
         arrivals.insert(space)
@@ -298,9 +313,28 @@ final class Clouds: ObservableObject {
     /// Deleted by hand here (`CloudIntents`): it goes from every cloud that
     /// has it, one it was still leaving too.
     func deleted(_ space: UUID) {
-        guard !homes.isEmpty, let from = homes[space], from != Clouds.thisMac else { return }
-        leaving[space, default: []].formUnion(sync(of: from) == nil ? [] : [from])
+        guard !homes.isEmpty, let from = homes[space] else { return }
+        if sync(of: from) != nil { leaving[space, default: []].insert(from) }
         homes[space] = Clouds.thisMac
+        forget(space)
+    }
+
+    /// Nothing noted about this space counts any more: gone from here, it goes
+    /// from the clouds in `leaving` by that alone, and a note that outlived it
+    /// would take it from one it comes back from.
+    private func forget(_ space: UUID) {
+        doubted.remove(space)
+        CloudIntents.shared.forget(space)
+        save()
+    }
+
+    /// The cloud a doubted space was written down for has answered: it lives
+    /// there if that has it, and otherwise on this Mac, never sent on a guess.
+    func resolve(_ sync: CloudSync, has: Set<UUID>) {
+        let mine = doubted.filter { homes[$0] == sync.cloud.account?.userId }
+        guard !mine.isEmpty else { return }
+        doubted.subtract(mine)
+        for space in mine.subtracting(has) { homes[space] = Clouds.thisMac }
         save()
     }
 
@@ -320,7 +354,7 @@ final class Clouds: ObservableObject {
         for (space, from) in gone {
             leaving[space] = from.count == 1 ? nil : from.subtracting([me])
             moved[space] = Date()
-            carried[space] = nil
+            carried[space]?[me] = nil
         }
         if !gone.isEmpty { save() }
         guard sent else { return }
@@ -359,21 +393,26 @@ final class Clouds: ObservableObject {
         let before = homes
         defer { if homes != before { save() } }
         let here = Set(Spaces.shared.all.map(\.id))
+        resolve(sync, has: Set(server.spaces.map(\.id)))
         // No home: it lives here. One this Mac let go of has none either.
         for space in server.spaces where homes[space.id] != me {
             let at = homes[space.id]
             guard at == nil || !here.contains(space.id), leaving[space.id] == nil else { continue }
             // Not here, and the cloud it was on doesn't have it any more either.
-            if self.sync(of: at)?.spacesBase?.spaces.contains(where: { $0.id == space.id }) != true { homes[space.id] = me }
+            if self.sync(of: at)?.spacesBase?.spaces.contains(where: { $0.id == space.id }) != true {
+                homes[space.id] = me
+                if !here.contains(space.id) { forget(space.id) }
+            }
         }
         guard var base else { return nil }
-        for space in leaving.filter({ $0.value.contains(me) }).keys { carry(space, from: base, to: server) }
+        for space in leaving.filter({ $0.value.contains(me) }).keys { carry(space, off: me, from: base, to: server) }
         // Gone from here: moved to another cloud, or deleted.
         var lost = Set(base.spaces.map(\.id)).subtracting(server.spaces.map(\.id)).filter { homes[$0] == me && here.contains($0) }
         // Another cloud has ended this Mac's session: it can't be asked, but the
         // person can, by the card that says so (`gone`).
         if !lost.isEmpty, let out = all.first(where: { $0 !== sync && !$0.cloud.isSignedIn && $0.lastAccount != nil })?.lastAccount {
             for space in lost { homes[space] = out }
+            doubted.formUnion(lost)
             lost = []
         }
         for other in all where !lost.isEmpty && other !== sync && other.active(.spaces) {
@@ -420,13 +459,13 @@ final class Clouds: ObservableObject {
     /// into the space here, which its new cloud then takes. Only added or
     /// edited: what they removed there stays here, and what was removed here
     /// stays removed. Once for each version of it.
-    private func carry(_ space: UUID, from base: CloudDocs.Spaces, to server: CloudDocs.Spaces) {
+    private func carry(_ space: UUID, off old: UUID, from base: CloudDocs.Spaces, to server: CloudDocs.Spaces) {
         guard let browser, server.spaces.contains(where: { $0.id == space }), Spaces.shared.all.contains(where: { $0.id == space }) else { return }
         let rest = Set((Spaces.shared.all + base.spaces + server.spaces).map(\.id)).subtracting([space])
         let only = CloudScope(mine: [space], others: rest, pins: false)
-        let was = carried[space] ?? only.received(base), now = only.received(server)
+        let was = carried[space]?[old] ?? only.received(base), now = only.received(server)
         guard was != now else { return }
-        carried[space] = now
+        carried[space, default: [:]][old] = now
         for key in released.keys { released[key]?.remove(space) }
         let here = CloudApply.live(browser, base: was, scope: only)
         var merged = CloudMerge.spaces(base: was, local: here, server: now)
