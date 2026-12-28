@@ -23,6 +23,8 @@ in [ROADMAP.md](ROADMAP.md).
 
 - **A folder opens like a drawer.** Its tabs are uncovered from the top as the tabs below slide down, cut off exactly at the moving edge, and covered again as it closes. Before, they appeared one by one and ran ahead of the space opening for them.
 
+- **An MCP server that quits no longer takes Copper with it.** When a local server from `mcp.json` exited, Copper used two full CPU cores until it was restarted, and closed when the agent next called one of its tools. Now the server shows as failed, with the last thing it said, and its tools leave the agent. Reloading servers no longer leaves a core busy either.
+
 - **Recently Cleaned is out of the sidebar.** The row under Today that listed the tabs Copper had tidied away is gone. They are still kept for a week: press ⌘K and type "recently cleaned", then part of a page's name to narrow it down, or pick *Restore All*.
 
 - **A new Copper shows up by itself, within the quarter hour.** Copper looked for updates every six hours, so you had to go to Settings and check. Now it looks every 15 minutes, and when you come back to it or wake the Mac. A new version downloads quietly and its **Restart to Update** pill appears at the foot of the sidebar. A download that fails is tried again in an hour.
