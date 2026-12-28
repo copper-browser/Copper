@@ -284,9 +284,13 @@ enum CloudMerge {
         let nowBy = Dictionary((now.tabs + (now.extra ?? [])).map { ($0.key, $0) }, uniquingKeysWith: { a, _ in a })
         // A copy folded away (oneSavedPerAddress) takes nothing: its address is still kept.
         let still = Set(now.tabs.filter { !$0.pinned }.map { "\($0.space.uuidString)|\($0.url)" })
+        // Nor does a pin under another key: pins are keyed by a space they
+        // don't belong to, and that space can go.
+        let pinned = Set((now.tabs + (now.extra ?? [])).filter(\.pinned).map(\.url))
         var out = Losses()
         for tab in was.tabs + (now.extra == nil ? [] : was.extra ?? []) {
             guard let after = nowBy[tab.key] else {
+                if tab.pinned, pinned.contains(tab.url) { continue }
                 if tab.pinned || tab.group != nil || !still.contains("\(tab.space.uuidString)|\(tab.url)") { out.removed.append(tab.key) }
                 continue
             }

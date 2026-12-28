@@ -20,6 +20,9 @@ import Security
 @MainActor
 final class Cloud: ObservableObject {
     static let shared = Cloud()
+    /// Which of several clouds this is (Clouds.swift): nil is the main one.
+    let slot: String?
+    var isMain: Bool { slot == nil }
 
     /// Where the instance is and how to know it is the one meant.
     struct Link: Codable, Equatable {
@@ -238,15 +241,20 @@ final class Cloud: ObservableObject {
         var sync = SyncPrefs()
     }
 
-    static var file: URL { Store.file("cloud.json") }
+    var file: URL { Store.file(slot.map { "cloud-\($0).json" } ?? "cloud.json") }
+    /// The main cloud posts `didChange` and `event`; another one its own, so
+    /// canvases, addons and AI keys only ever hear the main one.
+    var changeName: Notification.Name { slot.map { Notification.Name("Cloud.didChange.\($0)") } ?? Cloud.didChange }
+    var eventName: Notification.Name { slot.map { Notification.Name("Cloud.event.\($0)") } ?? Cloud.event }
 
     private var saved: Saved
     private var session: URLSession
     private var trust: CloudTrust
     private var events: Task<Void, Never>?
 
-    private init() {
-        let loaded = (try? Data(contentsOf: Cloud.file)).flatMap { try? JSONDecoder().decode(Saved.self, from: $0) }
+    init(slot: String? = nil) {
+        self.slot = slot
+        let loaded = (try? Data(contentsOf: Store.file(slot.map { "cloud-\($0).json" } ?? "cloud.json"))).flatMap { try? JSONDecoder().decode(Saved.self, from: $0) }
         let fresh = loaded == nil
         saved = loaded ?? Saved(deviceId: UUID(), deviceName: Cloud.defaultDeviceName())
         link = saved.link
@@ -268,11 +276,16 @@ final class Cloud: ObservableObject {
     /// Atomic, and 0600 from the first byte: written to a private temporary
     /// file and renamed over the old one, so the token is never readable by
     /// anyone else even for the moment between a write and a chmod.
+    /// Let go of for good (`Clouds.remove`, a sign-in cancelled): a sign-in
+    /// still on its way is ended on the server and nothing is written again.
+    var closed = false
+
     private func save() {
+        guard !closed else { return }
         saved.deviceName = deviceName
         saved.link = link
         saved.account = account
-        Store.writeJSON(saved, to: Cloud.file, mode: 0o600)
+        Store.writeJSON(saved, to: file, mode: 0o600)
     }
 
 
@@ -571,6 +584,7 @@ final class Cloud: ObservableObject {
     /// its account or the other way round. A session this Copper had before
     /// is ended on its own instance through its own session.
     private func adoptPaired(link: Link, trust newTrust: CloudTrust, token: String, account: Account) {
+        guard !closed else { return end(token, on: link, trust: newTrust) }
         if let old = self.link, let previous = saved.token, previous != token {
             // Started before the old session is let go, so it is allowed to finish.
             session.dataTask(with: Cloud.logoutRequest(link: old, token: previous)).resume()
@@ -637,6 +651,7 @@ final class Cloud: ObservableObject {
     /// Sign out, forget the instance, stop syncing. The server is told about
     /// the sign-out if it can be reached; nothing waits for it.
     func disconnect() {
+        defer { if !isMain { closed = true } }
         if let link, let token = saved.token {
             let request = Cloud.logoutRequest(link: link, token: token)
             let session = self.session
@@ -753,7 +768,8 @@ final class Cloud: ObservableObject {
     // MARK: - account (CloudAuth.swift does the asking)
 
     /// Keep a fresh sign-in. A session it replaces is ended on the server.
-    func adopt(token: String, account: Account) {
+    func adopt(token: String, account: Account, on asked: Link? = nil) {
+        if closed { if let link = asked ?? link { end(token, on: link, trust: CloudTrust(pin: link.fingerprint)) }; return }
         if let link, let previous = saved.token, previous != token {
             let request = Cloud.logoutRequest(link: link, token: previous)
             let session = self.session
@@ -764,6 +780,11 @@ final class Cloud: ObservableObject {
         save()
         startEvents()
         changed()
+    }
+
+    private func end(_ token: String, on link: Link, trust: CloudTrust) {
+        let session = Cloud.makeSession(trust.fresh())
+        Task.detached { _ = try? await session.data(for: Cloud.logoutRequest(link: link, token: token)) }
     }
 
     /// The account's name or email changed on the server.
@@ -908,7 +929,7 @@ final class Cloud: ObservableObject {
     }
 
     private func changed() {
-        NotificationCenter.default.post(name: Cloud.didChange, object: self)
+        NotificationCenter.default.post(name: changeName, object: self)
     }
 
     /// `{"error": code, "message": text}`, or the status line when the body
@@ -979,7 +1000,7 @@ final class Cloud: ObservableObject {
                 let session = self.session
                 let trust = self.trust
                 let outcome = await CloudEvents.read(session: session, request: request) { data in
-                    Task { @MainActor in Cloud.shared.deliver(data) }
+                    Task { @MainActor in self.deliver(data) }
                 }
                 if Task.isCancelled { return }
                 switch outcome {
@@ -1010,7 +1031,7 @@ final class Cloud: ObservableObject {
             // Back after a gap: the instance may have been upgraded meanwhile.
             Task { await loadInfo(force: true) }
         }
-        NotificationCenter.default.post(name: Cloud.event, object: self, userInfo: ["event": event])
+        NotificationCenter.default.post(name: eventName, object: self, userInfo: ["event": event])
     }
 }
 

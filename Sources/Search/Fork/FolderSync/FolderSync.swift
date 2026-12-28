@@ -625,7 +625,7 @@ extension FolderSync {
                 continue
             }
             ops += run(domain, changed: changed)
-            if domain == .spaces, held == nil, !CloudSync.shared.active(.spaces) { spacesWent = true }
+            if domain == .spaces, held == nil, !Clouds.shared.syncSpaces { spacesWent = true }
         }
         ops += ownDevice()
 
@@ -721,14 +721,14 @@ extension FolderSync {
         case .spaces:
             // One sync at a time owns the spaces: Copper Cloud's keys and
             // intents are kept against its own copy.
-            if CloudSync.shared.active(.spaces) {
+            if Clouds.shared.syncSpaces {
                 note("Spaces sync through Copper Cloud — left to it")
                 return []
             }
             return document(domain, records: SyncRecords.records, doc: SyncRecords.spaces,
-                            build: { CloudApply.spaces(browser, base: $0) },
+                            build: { CloudApply.spaces(browser, base: $0, scope: Clouds.shared.folderScope) },
                             merge: CloudMerge.spaces,
-                            apply: { CloudApply.apply(spaces: $0, base: $1, in: browser) },
+                            apply: { CloudApply.apply(spaces: $0, base: $1, in: browser, scope: Clouds.shared.folderScope) },
                             brake: { CloudMerge.losses(from: $0, to: $1) })
         case .settings:
             return document(domain, records: SyncRecords.records, doc: SyncRecords.settings,
@@ -1025,7 +1025,7 @@ extension FolderSync {
         switch hold {
         case .outgoing:
             let base = state.based.contains(.spaces) ? SyncRecords.spaces(state.base.filter { mine($0.key) }) : nil
-            applying { CloudApply.apply(spaces: SyncRecords.spaces(server), base: base, in: browser) }
+            applying { CloudApply.apply(spaces: SyncRecords.spaces(server), base: base, in: browser, scope: Clouds.shared.folderScope) }
             CloudIntents.shared.reset()
             note("Held spaces undone here")
         case .incoming(let losses, _, _):

@@ -779,6 +779,8 @@ final class Spaces: ObservableObject {
     /// that space's row instead. The last space cannot be removed.
     func remove(_ id: UUID, in browser: Browser, movingTabsTo destination: UUID? = nil) {
         guard all.count > 1, let i = all.firstIndex(where: { $0.id == id }) else { return }
+        // Fork (clouds): a cloud keeps one space, as Copper does; only the cloud itself takes it away.
+        guard CloudIntents.shared.quiet > 0 || Clouds.shared.movable(id) else { return }
         let kept = destination.flatMap { d in d != id && all.contains(where: { $0.id == d }) ? d : nil }
         // Where a window standing on this space goes: to the tabs, when they
         // were kept; otherwise to the neighbour the sheet named.
@@ -1193,6 +1195,7 @@ final class Spaces: ObservableObject {
                 for (space, list) in Spaces.shared.rows where space != Spaces.shared.current {
                     for tab in list where tab.icon == nil { tab.adoptIcon() }
                 }
+                Clouds.shared.start(for: browser) // Fork (clouds): before the main one: where each space lives comes first
                 CloudSync.shared.start(for: browser) // Fork (cloud): sync starts once yesterday's rows are back
                 FolderSync.shared.start(for: browser) // Fork (icloud): Fork/FolderSync/
                 SharedFolders.shared.start(for: browser) // Fork (ardia folders): Fork/SharedFolders.swift
@@ -1653,9 +1656,10 @@ extension Spaces {
 extension Spaces {
     /// Every space in `wanted` exists and wears its fields, in its order;
     /// spaces not in it keep theirs and go after (the caller removes them).
-    func cloudAdopt(_ wanted: [Space]) {
+    /// `beside`: spaces another cloud keeps, which stay where they stand.
+    func cloudAdopt(_ wanted: [Space], beside: Set<UUID> = []) {
         let wantedIDs = Set(wanted.map(\.id))
-        let next = wanted + all.filter { !wantedIDs.contains($0.id) }
+        let next = CloudScope.seated(wanted, among: all, keeping: beside) + all.filter { !wantedIDs.contains($0.id) && !beside.contains($0.id) }
         guard next != all, !next.isEmpty else { return }
         all = next
         for space in all where rows[space.id] == nil { rows[space.id] = [] }

@@ -14,6 +14,13 @@ enum CloudApply {
     /// entry has that entry's key from the start.
     private static var tabKeys: [Tab.ID: String] = [:]
 
+    /// The keys of this space's Saved tabs go, so a note kept by tab
+    /// (`CloudIntents.touched`) can't come back under one.
+    static func forget(_ space: UUID) {
+        let stem = space.uuidString.lowercased() + "|saved|"
+        tabKeys = tabKeys.filter { !$0.value.hasPrefix(stem) }
+    }
+
     private struct Kept {
         let tab: Tab
         let space: UUID
@@ -21,21 +28,26 @@ enum CloudApply {
         let url: URL
     }
 
-    /// The pinned and Saved tabs of every space, in row order.
-    private static func kept() -> [Kept] {
+    /// The spaces one cloud's document speaks for; all of them without a scope.
+    private static func spaces(in scope: CloudScope?) -> [Space] {
+        Spaces.shared.all.filter { scope?.mine.contains($0.id) ?? true }
+    }
+
+    /// The pinned and Saved tabs of every space (of `scope`'s), in row order.
+    private static func kept(_ scope: CloudScope? = nil) -> [Kept] {
         let spaces = Spaces.shared
         var out: [Kept] = []
         // Pins belong to no space: key them once, under the first space, not
         // under whichever one the window shows — switching spaces re-keyed
         // every pin, and a document still holding the old keys opened them
         // all again as new pins.
-        if let anchor = spaces.all.first?.id {
+        if scope?.pins ?? true, let anchor = self.spaces(in: scope).first?.id {
             for tab in spaces.pins {
                 guard let url = keptURL(of: tab, saved: false) else { continue }
                 out.append(Kept(tab: tab, space: anchor, pinned: true, url: url))
             }
         }
-        for space in spaces.all {
+        for space in self.spaces(in: scope) {
             // The canonical row, never `browser.tabs`: `current` follows the
             // key window, so with a second window in front the main window's
             // tabs are another space's row — that space's tabs were listed
@@ -69,7 +81,7 @@ enum CloudApply {
     static func key(of tab: Tab, base: @autoclosure () -> CloudDocs.Spaces?) -> String? {
         if let key = tabKeys[tab.id] { return key }
         let pinned = tab.pin != nil
-        guard let space = pinned ? Spaces.shared.all.first?.id : Spaces.shared.spaceID(of: tab),
+        guard let space = pinned ? spaces(in: Clouds.shared.scope(for: .shared)).first?.id : Spaces.shared.spaceID(of: tab),
               let url = keptURL(of: tab, saved: Sections.shared.isSaved(tab)) else { return nil }
         let s = stem(space: space, pinned: pinned, url: pinned ? tab.home ?? url : url)
         let at = (pinned ? tab.home ?? url : url).absoluteString
@@ -83,20 +95,23 @@ enum CloudApply {
 
     /// This Mac's spaces document as it may be sent: its live state, held to
     /// what was changed here by hand (`CloudMerge.intended`).
-    static func spaces(_ browser: Browser, base: CloudDocs.Spaces?) -> CloudDocs.Spaces {
-        let doc = live(browser, base: base)
+    /// With several clouds, `scope`'s part of it (Clouds.swift).
+    static func spaces(_ browser: Browser, base: CloudDocs.Spaces?, scope: CloudScope? = nil) -> CloudDocs.Spaces {
+        let doc = live(browser, base: base, scope: scope)
         let intents = CloudIntents.shared
-        intents.resolve(tabKeys)
-        return CloudMerge.intended(doc, base: base, tabs: Set(intents.keys.keys), folders: Set(intents.folders.keys), spaces: Set(intents.spaces.keys))
+        intents.resolve(tabKeys, all: scope == nil)
+        let keys = Set(intents.keys.keys), folders = Set(intents.folders.keys), deleted = Set(intents.spaces.keys)
+        return scope?.sent(doc, base: base, keys: keys, folders: folders, deleted: deleted)
+            ?? CloudMerge.intended(doc, base: base, tabs: keys, folders: folders, spaces: deleted)
     }
 
     /// This Mac's spaces document, as it is here. `base` is the last one
     /// synced: a tab it already had keeps that entry's key, address and title.
-    static func live(_ browser: Browser, base: CloudDocs.Spaces?) -> CloudDocs.Spaces {
+    static func live(_ browser: Browser, base: CloudDocs.Spaces?, scope: CloudScope? = nil) -> CloudDocs.Spaces {
         // Pins sync one per site (CloudMerge.onePinPerSite); copies an older
         // build opened here close before this Mac says what it has.
         Spaces.shared.cloudFoldPins(browser: browser)
-        let list = kept()
+        let list = kept(scope)
         let baseBy = Dictionary((base.map { $0.tabs + ($0.extra ?? []) } ?? []).map { ($0.key, $0) }, uniquingKeysWith: { a, _ in a })
         var used = Set<String>()
         var keyFor: [Tab.ID: String] = [:]
@@ -150,7 +165,8 @@ enum CloudApply {
             keyFor[item.tab.id] = key
             used.insert(key)
         }
-        tabKeys = keyFor
+        // Another cloud's tabs keep the keys its own documents gave them.
+        tabKeys = scope.map { scope in tabKeys.filter { !scope.speaks(for: $0.value) }.merging(keyFor) { $1 } } ?? keyFor
         let tabs = list.compactMap { item -> CloudDocs.KeptTab? in
             guard let key = keyFor[item.tab.id] else { return nil }
             let group = Groups.shared.membership[item.tab.id]
@@ -163,7 +179,11 @@ enum CloudApply {
         // Sorted, not in row order: dragging a pin along the row is this
         // Mac's business, and two Macs that order a row differently must
         // not take turns sending their order back and forth.
-        let folders = Groups.shared.all.map {
+        let filed = Set(tabs.compactMap(\.group)), held = Set(Groups.shared.membership.values)
+        let folders = Groups.shared.all.filter { folder in
+            guard let scope else { return true }
+            return filed.contains(folder.id) || folder.space.map(scope.mine.contains) ?? (scope.pins && !held.contains(folder.id))
+        }.map {
             CloudDocs.Folder(id: $0.id, name: $0.name, hue: $0.hue, space: $0.space, slot: $0.slot)
         }
         // One pin per site in `tabs`, which every build agrees on — the one
@@ -177,16 +197,19 @@ enum CloudApply {
         }
         let sent = tabs.filter { !$0.pinned || lead[CloudMerge.site($0.url)] == $0.key }
         let extra = CloudMerge.extras(tabs.filter { $0.pinned && lead[CloudMerge.site($0.url)] != $0.key }, folded: [], kept: sent)
-        return CloudDocs.Spaces(spaces: Spaces.shared.all, tabs: sent.sorted { $0.key < $1.key }, groups: folders,
+        return CloudDocs.Spaces(spaces: spaces(in: scope), tabs: sent.sorted { $0.key < $1.key }, groups: folders,
                                 extra: extra.isEmpty && base?.extra == nil ? nil : extra)
     }
 
     /// Make this Mac's spaces the merged document's: spaces added, edited,
     /// ordered, and those gone removed (their Today tabs move to a
     /// neighbour); kept tabs opened, asleep, or closed.
-    static func apply(spaces doc: CloudDocs.Spaces, base: CloudDocs.Spaces?, in browser: Browser) {
+    static func apply(spaces doc: CloudDocs.Spaces, base: CloudDocs.Spaces?, in browser: Browser, scope: CloudScope? = nil) {
         guard browser.primary else { return }
-        var doc = doc
+        let blank = doc.spaces.isEmpty
+        var doc = scope?.received(doc) ?? doc
+        let base = base.map { scope?.received($0) ?? $0 }
+        let elsewhere = scope?.others ?? []
         doc.tabs = CloudMerge.oneSavedPerAddress(CloudMerge.onePinPerSite(doc.tabs))
         let shelf = Spaces.shared
         let wanted = Set(doc.spaces.map(\.id))
@@ -194,7 +217,7 @@ enum CloudApply {
         // document that isn't here, is that space: it takes the document's
         // id (the merge already counted it so), its tabs and all.
         if base == nil {
-            for (old, new) in CloudMerge.sameNamed(local: shelf.all, server: doc.spaces) where wanted.contains(new) {
+            for (old, new) in CloudMerge.sameNamed(local: shelf.all.filter { !elsewhere.contains($0.id) }, server: doc.spaces) where wanted.contains(new) {
                 shelf.cloudRekey(old, to: new)
                 tabKeys = tabKeys.mapValues { key in
                     let prefix = old.uuidString.lowercased()
@@ -204,19 +227,19 @@ enum CloudApply {
         }
         // As it is here, not as it may be sent: a kept tab missing here
         // that the document still has opens again.
-        let local = live(browser, base: base)
+        let local = live(browser, base: base, scope: scope)
         let localKeys = Dictionary((local.tabs + (local.extra ?? [])).map { ($0.key, $0) }, uniquingKeysWith: { a, _ in a })
         // nil: an older build's document, which says nothing of a site's other pins.
         let docExtra = doc.extra ?? []
         let docKeys = Set((doc.tabs + docExtra).map(\.key))
         let localExtra = Set((local.extra ?? []).map(\.key))
 
-        if !doc.spaces.isEmpty { shelf.cloudAdopt(doc.spaces) }
+        if !doc.spaces.isEmpty { shelf.cloudAdopt(doc.spaces, beside: elsewhere) }
 
         // Kept tabs gone from the document: close them here.
         let byKey = Dictionary(tabKeys.map { ($0.value, $0.key) }, uniquingKeysWith: { a, _ in a })
         var live: [Tab.ID: Tab] = [:]
-        for item in kept() { live[item.tab.id] = item.tab }
+        for item in kept(scope) { live[item.tab.id] = item.tab }
         // Only ones the base had: a tab kept here since the last sync is new,
         // not deleted, and never closed by a document that hasn't seen it.
         let baseKeys = Set(base.map { $0.tabs + ($0.extra ?? []) }?.map(\.key) ?? [])
@@ -267,7 +290,7 @@ enum CloudApply {
             let gone = Set(base?.groups?.map(\.id) ?? []).subtracting(folders.map(\.id))
             Groups.shared.cloudAdopt(folders, removed: gone)
             let byKey = Dictionary((doc.tabs + docExtra).map { ($0.key, $0) }, uniquingKeysWith: { a, _ in a })
-            for item in kept() {
+            for item in kept(scope) {
                 guard let key = tabKeys[item.tab.id], let entry = byKey[key] else { continue }
                 Groups.shared.cloudFile(item.tab, in: entry.group)
             }
@@ -276,9 +299,14 @@ enum CloudApply {
         // Spaces gone from the document, last: their kept tabs are already
         // closed, and whatever is left in Today goes next door.
         let synced = Set(base?.spaces.map(\.id) ?? [])
-        for space in shelf.all where !wanted.contains(space.id) && synced.contains(space.id) && !doc.spaces.isEmpty {
+        for space in shelf.all where !wanted.contains(space.id) && synced.contains(space.id) && !blank {
             guard shelf.all.count > 1 else { break }
-            let neighbour = shelf.neighbour(of: space.id)?.id
+            var neighbour = shelf.neighbour(of: space.id)?.id
+            if let scope {
+                // What is left in it goes next door only within its own cloud.
+                neighbour = shelf.all.last { $0.id != space.id && scope.mine.contains($0.id) && wanted.contains($0.id) }?.id
+                if neighbour == nil, shelf.row(space.id).contains(where: { !$0.isBlank }) { Clouds.shared.strand(space.id); continue }
+            }
             shelf.remove(space.id, in: browser, movingTabsTo: neighbour)
         }
     }
@@ -358,7 +386,7 @@ enum CloudApply {
 
     /// Every window's ordinary tabs, and the parked rows' — not pins, not
     /// private or bench tabs, not blank ones.
-    static func openTabs(device: String) -> CloudDocs.Tabs {
+    static func openTabs(device: String, scope: CloudScope? = nil) -> CloudDocs.Tabs {
         var out: [CloudDocs.Tabs.Open] = []
         let names = Dictionary(Spaces.shared.all.map { ($0.id, $0.title) }, uniquingKeysWith: { a, _ in a })
         func add(_ tabs: [Tab], space: String?, active: Tab.ID?) {
@@ -367,10 +395,12 @@ enum CloudApply {
                 out.append(.init(url: url.absoluteString, title: tab.title, space: space, active: tab.id == active ? true : nil))
             }
         }
-        for window in Windows.all {
+        // A space that lives elsewhere is no business of this cloud's.
+        func told(_ space: UUID) -> Bool { scope?.mine.contains(space) ?? true }
+        for window in Windows.all where told(Spaces.shared.current(in: window)) {
             add(window.tabs, space: window.primary ? names[Spaces.shared.current] : nil, active: window.activeID)
         }
-        for space in Spaces.shared.all where space.id != Spaces.shared.current {
+        for space in Spaces.shared.all where space.id != Spaces.shared.current && told(space.id) {
             add(Spaces.shared.parkedRow(space.id) ?? [], space: names[space.id], active: nil)
         }
         return CloudDocs.Tabs(device: device, updated: Date().timeIntervalSince1970, tabs: Array(out.prefix(500)))

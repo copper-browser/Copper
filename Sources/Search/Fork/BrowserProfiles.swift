@@ -181,7 +181,7 @@ enum BrowserProfiles {
     /// The same file for every profile, in the world's folder.
     static let shared: [String] = [
         "session.json", "session.previous.json", "windows.json", "groups.json", "bookmarks.json",
-        "profiles.json", "cloud.json", "cloud-sync.json", "cloud-intents.json", "cloud-intelligence.json",
+        "profiles.json", "cloud.json", "cloud-sync.json", "cloud-intents.json", "cloud-homes.json", "cloud-intelligence.json",
         "folder-sync.json", "agent.json", "mcp.json", "intelligence.json", "claude.json", "themes",
         "canvas", "easels", "hidden.json", "air-traffic.json", "live-folders.json", "shared-folders.json",
         "Extensions", "Shield", "shield-custom.txt", "addons", "updates.json", "updates", "secrets", "icons",
