@@ -523,9 +523,11 @@ struct SpaceMenu: View {
             Divider()
             Button("New Profile…") { SpaceEditing.shared.open(space.id) }
         }
+        CloudHomeMenu(space: space) // Fork (clouds): Fork/Cloud/CloudsUI.swift
         if spaces.all.count > 1 {
             Divider()
             Button("Delete Space…", role: .destructive) { SpaceDelete.ask(space.id, in: browser) }
+                .disabled(!Clouds.shared.movable(space.id)) // Fork (clouds): a cloud keeps one
         }
     }
 }
@@ -569,6 +571,10 @@ enum SpaceDelete {
     static func ask(_ id: UUID, in browser: Browser) {
         let spaces = Spaces.shared
         guard spaces.all.count > 1, let space = spaces.all.first(where: { $0.id == id }) else { return }
+        guard Clouds.shared.movable(id) else { // Fork (clouds)
+            browser.announce("“\(space.title)” is the only space on \(Clouds.shared.home(of: id)), so it stays")
+            return
+        }
         let count = spaces.count(of: id, in: browser)
         let neighbour = Clouds.shared.neighbour(of: id) // Fork (clouds): never into another cloud's space
         // Settings › Spaces stays up under the sheet: Cancel goes back to it,

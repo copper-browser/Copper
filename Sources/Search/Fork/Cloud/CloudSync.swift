@@ -341,6 +341,7 @@ final class CloudSync: ObservableObject {
     // MARK: - the account changing
 
     private func cloudChanged() {
+        Clouds.shared.objectWillChange.send() // a cloud gone, or back (`Clouds.gone`)
         let now = cloud.account?.userId
         guard now != account else {
             if !cloud.isLinked { state = .idle }
@@ -788,6 +789,8 @@ final class CloudSync: ObservableObject {
         /// Another device's document, `version`, would take this away here.
         case incoming(CloudMerge.Losses, version: Int64, payload: Data)
 
+        var outgoing: Bool { if case .outgoing = self { return true } else { return false } }
+
         var losses: CloudMerge.Losses {
             switch self { case .outgoing(let l), .incoming(let l, _, _): return l }
         }
@@ -811,7 +814,9 @@ final class CloudSync: ObservableObject {
         }
     }
 
-    @Published private(set) var hold: Hold?
+    @Published private(set) var hold: Hold? {
+        didSet { if hold != oldValue { Clouds.shared.objectWillChange.send() } } // the card watches every cloud
+    }
     /// The person said yes to what was held: once past the brake.
     private var letThrough = false
     /// Domains pulled since launch or since the stream last connected
@@ -836,8 +841,12 @@ final class CloudSync: ObservableObject {
     /// The account the kept state belongs to, signed in still or not.
     var lastAccount: UUID? { cloud.account?.userId ?? owner }
 
-    /// How an account here is told from the others'.
-    func name(_ account: Cloud.Account) -> String { "\(account.email) on \(cloud.link?.host ?? "a cloud")" }
+    /// How this cloud is told from the others: where it is, and as whom only
+    /// when two accounts are on one instance.
+    func name(_ account: Cloud.Account) -> String {
+        let host = cloud.link?.host ?? "a cloud"
+        return Clouds.shared.all.contains { $0 !== self && $0.cloud.isSignedIn && $0.cloud.link?.host == host } ? "\(account.email) on \(host)" : host
+    }
 
     private func arriving<T>(_ server: T, base: T?) async throws -> T? {
         guard let server = server as? CloudDocs.Spaces else { return base }

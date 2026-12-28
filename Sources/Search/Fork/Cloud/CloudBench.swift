@@ -30,6 +30,10 @@ import Foundation
 //   cloud also move SPACE HOST|main|mac
 //                                    this space lives there now (SPACE: its name or id)
 //   cloud also remove HOST           disconnect it; its spaces stay here
+//   cloud also settle SPACE archive|delete|keep|main|HOST
+//                                    what becomes of a gone cloud's space (Clouds.Fate)
+//   cloud also signin HOST EMAIL PW  sign in again to one that is signed out
+//   cloud also keep|accept           answer a held sync, as its card does
 //   cloud also doc HOST              its spaces document, as it would be pushed
 //   cloud devices                    other devices' open tabs
 //   cloud doc DOMAIN                 this Mac's document for DOMAIN, as it would be pushed
@@ -270,7 +274,7 @@ enum CloudBench {
         case nil: answer(clouds.status)
         case "add":
             guard words.count > 1, let code = Cloud.parseCode(words[1]) else { return answer(["error": "usage: cloud also add CODE [signin|signup EMAIL PW [NAME]]"]) }
-            let draft = clouds.draft()
+            let draft = clouds.add()
             run {
                 switch code {
                 case .pairing(let pairing): try await draft.cloud.pair(pairing)
@@ -280,7 +284,8 @@ enum CloudBench {
                     else { try await draft.cloud.signIn(email: words[3], password: words[4]) }
                 default: throw Cloud.Failure(status: 0, code: "usage", message: "a link code needs signin|signup EMAIL PW")
                 }
-                try await clouds.keep(draft, in: browser)
+                // As the page does it: signing in is what adds it.
+                for _ in 0..<50 where !draft.on && clouds.problem == nil { try await Task.sleep(nanoseconds: 100_000_000) }
             }
         case "move":
             guard words.count > 2, let space = Spaces.shared.all.first(where: { $0.name == words[1] || $0.id.uuidString.lowercased() == words[1].lowercased() }),
@@ -291,9 +296,24 @@ enum CloudBench {
             guard let sync = named(words.last) else { return answer(["error": "usage: cloud also remove HOST"]) }
             clouds.remove(sync)
             answer(clouds.status)
+        case "settle":
+            guard words.count > 2, let space = Spaces.shared.all.first(where: { $0.name == words[1] }) else { return answer(["error": "usage: cloud also settle SPACE archive|delete|keep|main|HOST"]) }
+            let fates: [String: Clouds.Fate] = ["archive": .archive, "delete": .delete, "keep": .keep]
+            guard let fate = fates[words[2]] ?? (words[2] == "main" ? Cloud.shared : named(words[2])?.cloud)?.account.map({ .move($0.userId) }) else { return answer(["error": "no such cloud"]) }
+            clouds.settle(space.id, fate, in: browser)
+            answer(clouds.status)
+        case "keep", "accept": // the held card's buttons, whichever cloud it is about
+            run { for sync in clouds.all where sync.hold != nil { if words[0] == "accept" { await sync.letHeldThrough() } else { await sync.keepHeldBack() } } }
+        case "signin": // Settings' Sign in, on one that is signed out
+            guard words.count > 3, let sync = named(words[1]) else { return answer(["error": "usage: cloud also signin HOST EMAIL PW"]) }
+            clouds.add(sync)
+            run {
+                try await sync.cloud.signIn(email: words[2], password: words[3])
+                for _ in 0..<50 where !sync.on { try await Task.sleep(nanoseconds: 100_000_000) }
+            }
         case "doc":
             answer(["doc": named(words.last)?.preview(.spaces) ?? NSNull()])
-        default: answer(["error": "unknown: cloud also add|move|remove|doc"])
+        default: answer(["error": "unknown: cloud also add|move|remove|settle|signin|keep|accept|doc"])
         }
     }
 

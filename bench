@@ -389,6 +389,8 @@
     ./bench voice seed listening|listen-expanded|listen-paused|listen-stopped   test world: Listen's card, for pictures
     ./bench cloud status|link CODE|signup EMAIL PW NAME|signin EMAIL PW|signout|disconnect
     ./bench cloud sync on DOMAINS|off|now|set DOMAIN on|off   (spaces,settings,bookmarks,tabs,history|all)
+    ./bench cloud also [add CODE …|move SPACE HOST|main|mac|remove HOST|settle SPACE archive|delete|keep|main|HOST|doc HOST]
+                                       the clouds beside the main one, and where each space lives
     ./bench cloud devices|doc DOMAIN|log|selftest|wstest|picture PATH [dark] [CODE]|bookmark URL [TITLE]|pin URL|open URL
     ./bench cloud pair CODE [--trust FP] [--sync DOMAINS|none]   link + sign in with a pairing code (#p=, or a bare cp_… when linked)
     ./bench cloud pairing-code|pairing-codes|revoke-pairing ID|current

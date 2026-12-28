@@ -1668,6 +1668,13 @@ extension Spaces {
         keep()
     }
 
+    /// Each folder's tabs side by side in a space's row, as a launch puts them.
+    func gather(_ id: UUID) {
+        rows[id] = Folders.gathered(row(id)) { Groups.shared.group(of: $0)?.name }
+        publish(id)
+        keep()
+    }
+
     /// The same space under another Mac's id (the first sync of two fresh
     /// installs, each with its own "Home"): its row, the windows on it and
     /// their remembered active tabs all follow the new id.

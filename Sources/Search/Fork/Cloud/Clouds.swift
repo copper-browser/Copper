@@ -120,7 +120,15 @@ final class Clouds: ObservableObject {
     private var moved: [UUID: Date] = [:]
     /// Clouds whose news waits for another one to answer.
     private var stalled: Set<ObjectIdentifier> = []
+    /// The cloud being added in Settings › Cloud, until it is signed in.
+    @Published private(set) var adding: CloudSync?
+    private var signIn: NSObjectProtocol?
     private weak var browser: Browser?
+    @Published private(set) var problem: String?
+    /// Notices put off until the next launch.
+    @Published private(set) var later: Set<UUID> = []
+    /// The space `archive` files tabs in; lives on this Mac only.
+    private var archive: UUID?
     /// What each account was called, for when it is gone.
     private(set) var names: [UUID: String] = [:]
 
@@ -130,6 +138,7 @@ final class Clouds: ObservableObject {
         var leaving: [UUID: Set<UUID>] = [:]
         var doubted: Set<UUID>?
         var names: [UUID: String] = [:]
+        var archive: UUID?
     }
 
     private static var file: URL { Store.file("cloud-homes.json") }
@@ -148,6 +157,7 @@ final class Clouds: ObservableObject {
         leaving = saved.leaving
         doubted = saved.doubted ?? []
         names = saved.names
+        archive = saved.archive
         others = saved.clouds.map { CloudSync(cloud: Cloud(slot: $0)) }
         // A cloud half added when Copper quit: its sign-in goes.
         for slot in found where !saved.clouds.contains(slot) {
@@ -172,12 +182,13 @@ final class Clouds: ObservableObject {
             }.compactMap(\.lastAccount)
             homes[space.id] = on.count == 1 ? on[0] : Clouds.thisMac
         }
+        problem = "Copper lost its list of where each space lives and worked it out again — check it below"
         CloudLog.note("Where each space lives was lost and is worked out again")
         save()
     }
 
     private func save() {
-        Store.writeJSON(Saved(clouds: others.compactMap(\.cloud.slot), homes: homes, leaving: leaving, doubted: doubted, names: names), to: Clouds.file, mode: 0o600)
+        Store.writeJSON(Saved(clouds: others.compactMap(\.cloud.slot), homes: homes, leaving: leaving, doubted: doubted, names: names, archive: archive), to: Clouds.file, mode: 0o600)
     }
 
     var all: [CloudSync] { [CloudSync.shared] + others }
@@ -196,15 +207,46 @@ final class Clouds: ObservableObject {
 
     // MARK: - clouds
 
-    /// Another cloud, linked to nothing yet. Kept once it signs in (`keep`).
-    func draft() -> CloudSync { CloudSync(cloud: Cloud(slot: String(UUID().uuidString.prefix(8)).lowercased())) }
+    /// Another cloud, linked to nothing yet — or one signed out, to sign in
+    /// again. Settings shows its form; signing in, however long it takes and
+    /// whatever is on screen by then, makes it one of the clouds.
+    @discardableResult
+    func add(_ again: CloudSync? = nil) -> CloudSync {
+        if let adding { discard(adding) }
+        problem = nil
+        let sync = again ?? CloudSync(cloud: Cloud(slot: String(UUID().uuidString.prefix(8)).lowercased()))
+        adding = sync
+        signIn = NotificationCenter.default.addObserver(forName: sync.cloud.changeName, object: nil, queue: .main) { [weak sync] _ in
+            MainActor.assumeIsolated {
+                guard let sync, sync.cloud.isSignedIn, Clouds.shared.adding === sync else { return }
+                Clouds.shared.added()
+                Task { await Clouds.shared.keep(sync) }
+            }
+        }
+        return sync
+    }
 
-    /// A signed-in draft becomes one of the clouds, and its spaces arrive.
-    func keep(_ sync: CloudSync, in browser: Browser) async throws {
-        guard let account = sync.cloud.account else { return }
+    private func added() {
+        adding = nil
+        signIn.map(NotificationCenter.default.removeObserver)
+        signIn = nil
+    }
+
+    /// Cancel: a draft goes; one of the clouds signing in again stays as it was.
+    func discard(_ sync: CloudSync) {
+        added()
+        if !others.contains(where: { $0 === sync }) { drop(sync) }
+    }
+
+    private func keep(_ sync: CloudSync) async {
+        guard let account = sync.cloud.account, let browser else { return }
+        CloudSSO.shared.dismissOffer()
         if let have = self.sync(of: account.userId), have !== sync {
+            others.removeAll { $0 === sync }
             drop(sync)
-            throw Cloud.Failure(status: 0, code: "already_linked", message: "This Mac is already signed in to \(sync.name(account)) — pick another cloud or account")
+            save()
+            problem = "This Mac is already signed in to \(have.name(account)) — pick another cloud or account"
+            return
         }
         if !others.contains(where: { $0 === sync }) { others.append(sync) }
         settleHomes()
@@ -216,6 +258,7 @@ final class Clouds: ObservableObject {
     /// Disconnect one of the others. Its spaces stay here until the person
     /// says where they go (`orphans`).
     func remove(_ sync: CloudSync) {
+        if adding === sync { added() }
         settleHomes()
         others.removeAll { $0 === sync }
         drop(sync)
@@ -280,6 +323,14 @@ final class Clouds: ObservableObject {
         let near = shelf.all.enumerated().filter { $0.element.id != space && (homes[$0.element.id] ?? main) == (homes[space] ?? main) }
         return near.min { abs($0.offset - i) < abs($1.offset - i) }?.element
     }
+
+    /// Where a space lives, in words: a new one's home is the main cloud.
+    func home(of space: UUID) -> String {
+        let home = homes[space] ?? Cloud.shared.account?.userId
+        return home == Clouds.thisMac ? "This Mac only" : home.flatMap { names[$0] } ?? "Main cloud"
+    }
+
+    func lives(_ space: UUID, at home: UUID) -> Bool { (homes[space] ?? Cloud.shared.account?.userId) == home }
 
     /// Whether this space may leave where it lives: a cloud keeps one.
     func movable(_ space: UUID) -> Bool {
@@ -418,6 +469,7 @@ final class Clouds: ObservableObject {
         if !lost.isEmpty, let out = all.first(where: { $0 !== sync && !$0.cloud.isSignedIn && $0.lastAccount != nil })?.lastAccount {
             for space in lost { homes[space] = out }
             doubted.formUnion(lost)
+            later.remove(out) // asked again: there is more to say
             lost = []
         }
         for other in all where !lost.isEmpty && other !== sync && other.active(.spaces) {
@@ -487,6 +539,98 @@ final class Clouds: ObservableObject {
         Task { await new.push(.spaces) }
     }
 
+    // MARK: - a cloud that is gone
+
+    /// A cloud this Mac is no longer signed in to, with spaces that lived there.
+    struct Gone: Identifiable, Equatable {
+        let id: UUID
+        let name: String
+        let spaces: [Space]
+    }
+
+    /// What may become of such a space.
+    enum Fate: Hashable {
+        case move(UUID), archive, delete, keep
+    }
+
+    /// Signed out or disconnected, by hand or by the server — never just out
+    /// of reach: an offline cloud is still this Mac's.
+    var gone: [Gone] {
+        guard BrowserProfiles.syncs(CloudSync.Domain.spaces.rawValue) else { return [] }
+        let stray = Spaces.shared.all.filter { homes[$0.id].map { $0 != Clouds.thisMac && sync(of: $0) == nil } ?? false }
+        return Dictionary(grouping: stray) { homes[$0.id]! }
+            .map { Gone(id: $0.key, name: names[$0.key] ?? "a cloud", spaces: $0.value) }.sorted { $0.name < $1.name }
+    }
+
+    func putOff(_ gone: Gone) { later.insert(gone.id) }
+
+    /// The clouds a space may move to, by account.
+    var homesOnOffer: [(id: UUID, name: String)] {
+        all.compactMap { sync in sync.cloud.account.map { ($0.userId, sync.name($0)) } }
+    }
+
+    /// The person's word on a space whose cloud is gone. Nothing here reaches
+    /// that cloud: its own copy stays, and comes back if this Mac signs in again.
+    func settle(_ id: UUID, _ fate: Fate, in browser: Browser) {
+        guard Spaces.shared.all.contains(where: { $0.id == id }) else { return }
+        switch fate {
+        case .move(let home): move(id, to: home)
+        case .keep: move(id, to: Clouds.thisMac)
+        case .archive:
+            CloudIntents.shared.quietly { file(away: id, in: browser) }
+            letGo(id)
+        case .delete:
+            let shelf = Spaces.shared
+            if shelf.all.count == 1 { shelf.add(named: "Home", in: browser) }
+            CloudIntents.shared.quietly {
+                shelf.remove(id, in: browser)
+                Groups.shared.cloudAdopt([], removed: Set(Groups.shared.all.filter { $0.space == id }.map(\.id)))
+            }
+            letGo(id)
+        }
+        save()
+    }
+
+    /// Gone from this Mac only: no cloud loses it, not one it was still leaving.
+    private func letGo(_ space: UUID) {
+        guard !Spaces.shared.all.contains(where: { $0.id == space }) else { return }
+        leaving[space] = nil
+        forget(space)
+    }
+
+    /// Every tab of the space into one folder, named like it, in the Archive
+    /// space — asleep, its own folders inside that one.
+    private func file(away id: UUID, in browser: Browser) {
+        let shelf = Spaces.shared, groups = Groups.shared
+        guard let space = shelf.all.first(where: { $0.id == id }), id != archive else { return }
+        let at = archive.flatMap { a in homes[a] == Clouds.thisMac ? shelf.all.first { $0.id == a }?.id : nil } ?? {
+            let made = Space(name: "Archive", icon: "sf:folder")
+            homes[made.id] = Clouds.thisMac
+            shelf.cloudAdopt(shelf.all + [made])
+            archive = made.id
+            return made.id
+        }()
+        func folder(_ name: String) -> UUID {
+            let made = groups.adding(named: name, hue: nil)
+            groups.imported(made.id, collapsed: true, space: at, slot: nil)
+            return made.id
+        }
+        var name = space.title, n = 2
+        while groups.all.contains(where: { $0.space == at && $0.name == name }) { name = "\(space.title) \(n)"; n += 1 }
+        let root = folder(name)
+        var inside: [UUID: UUID] = [:]
+        for tab in shelf.row(id) {
+            guard !tab.isBlank else { shelf.drop(tab); continue }
+            Sections.shared.restore(tab, saved: true, seen: nil)
+            let into = groups.group(of: tab).map { old in inside[old.id] ?? folder(name + Folders.mark + old.name) }
+            if let into, let old = groups.group(of: tab) { inside[old.id] = into }
+            groups.cloudFile(tab, in: into ?? root)
+        }
+        shelf.remove(id, in: browser, movingTabsTo: at)
+        shelf.gather(at)
+        groups.cloudAdopt([], removed: Set(inside.keys).union(groups.all.filter { $0.space == id }.map(\.id)))
+    }
+
     /// The synced copy a tab's space lives in, for `CloudIntents`.
     func base(of tab: Tab) -> CloudDocs.Spaces? {
         guard tab.pin == nil, let space = Spaces.shared.spaceID(of: tab), let sync = sync(of: homes[space]) else { return CloudSync.shared.spacesBase }
@@ -496,7 +640,8 @@ final class Clouds: ObservableObject {
     /// For the bench.
     var status: [String: Any] {
         func called(_ id: UUID?) -> String { id == Clouds.thisMac ? "this Mac" : id.flatMap { names[$0] } ?? "main" }
-        return ["others": others.map { ["name": $0.cloud.account.map($0.name) ?? $0.cloud.link?.host ?? "", "sync": $0.status] },
+        return ["gone": gone.map { ["name": $0.name, "spaces": $0.spaces.map(\.title)] }, "ask": ask?.text ?? "", "problem": problem ?? "",
+                "others": others.map { ["name": $0.cloud.account.map($0.name) ?? $0.cloud.link?.host ?? "", "sync": $0.status] },
                 "homes": Spaces.shared.all.map { ["space": $0.title, "id": $0.id.uuidString.lowercased(), "home": called(homes[$0.id]), "leaving": leaving[$0.id] != nil] }]
     }
 }

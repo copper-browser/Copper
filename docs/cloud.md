@@ -382,6 +382,52 @@ The per-domain state — the last-synced copy of each document and the history
 cursors — lives in `cloud-sync.json` (0600) beside `cloud.json`; signing in as
 another account starts it over.
 
+## Several clouds
+
+One Copper can be signed in to several clouds (`Fork/Cloud/Clouds.swift`). The first is the
+**main** one and does everything on this page. Every other one syncs **spaces only**, and each
+space lives on exactly one cloud, or on this Mac only.
+
+- **Add one:** Settings › Cloud › Other clouds › *Add…*, with any of the codes above. The spaces
+  already there arrive; the ones here stay where they are.
+- **Choose where a space lives:** Settings › Cloud › *Where each space lives*, or right-click the
+  space › *Cloud*. A new space starts on the main cloud. A cloud keeps at least one space, so the
+  last one there can't move or be deleted.
+- **What moving does:** the space goes to the new cloud first and leaves the old one only when the
+  new one, asked at that moment, has all of it. What another device added on the old cloud
+  meanwhile comes along. If the new cloud already has the space, with other tabs in it, both sets
+  stay: a move never deletes a tab, so one you closed since can come back. A device signed in to the old cloud alone loses the space; one with more
+  than ten kept tabs there asks first (the brake). A Mac signed in to both keeps it, Today tabs and
+  all; if it can't reach the new cloud yet, spaces on the old one wait until it can.
+- **If a space ends up on both clouds** (another device changed or kept it while it was moving), it
+  stays where this Mac says it lives, and the other copy is left alone.
+- **Open tabs** the main cloud shows your other devices leave out spaces that live elsewhere.
+  History has no space: all of it goes to the main cloud, if you sync it.
+- **What doesn't move:** settings, bookmarks, history, open tabs, canvases, addons, AI keys and
+  pins belong to the main cloud. Another cloud's own pins stay on it, untouched and not shown.
+
+**When a cloud is gone** (you disconnect it, or it ends your session), its spaces stay on this Mac
+and sync nowhere. A card in the sidebar says so, and Settings › Cloud asks about each one:
+
+| Choice | What happens |
+|---|---|
+| Move to another cloud | It lives there now |
+| Archive to a folder | Its tabs, Today's too, go to a folder with its name in the *Archive* space, which stays on this Mac |
+| Delete from this Mac | The space and its tabs go |
+| Keep on this Mac only | It stays as it is and syncs nowhere |
+
+None of them touches the copy on that cloud: sign in again and its spaces come back. A cloud that is
+only out of reach is not gone; nothing is asked. With a single cloud nothing here applies, and
+disconnecting it leaves everything in place as before.
+
+Where each space lives is this Mac's own (`cloud-homes.json`), never in the synced documents, which
+older Coppers would strip. If that file is lost, a space is put back on the one cloud whose synced
+copy has it, and any other stays on this Mac until you choose. Spaces that live on another cloud, or
+on this Mac only, are left out of iCloud sync too. Another cloud's sign-in and sync state are `cloud-<id>.json` and
+`cloud-sync-<id>.json` (0600), kept like the main one's. What each document says about spaces that
+live elsewhere is `CloudScope`; the rules that keep a space from being lost between two clouds are
+at the top of `Clouds.swift`.
+
 ## Security model
 
 - **Pinning.** A self-signed instance's link code carries the SHA-256 of its
@@ -506,6 +552,10 @@ defaults write com.collinrijock.copper.test.one bench -bool true   # before laun
 open -n -g --env SEARCH_PROBE=one --env SEARCH_HEADLESS=1 --env SEARCH_MCP_PORT=4151 build/Copper.app
 ./bench --world one cloud status
 ```
+
+Several clouds: `./bench cloud also` (state), `cloud also add CODE [signin|signup EMAIL PW]`,
+`cloud also move SPACE HOST|main|mac`, `cloud also remove HOST`, `cloud also settle SPACE
+archive|delete|keep|main|HOST`, `cloud also doc HOST`.
 
 ## For the canvas and other callers
 

@@ -373,7 +373,7 @@ final class CloudSSO: ObservableObject {
     /// does); `open` what shows the provider's page (the system browser —
     /// the bench hands its own). Cancels a sign-in already under way.
     func start(_ target: Target, trusting: String? = nil, domains: Set<CloudSync.Domain>? = nil, sync: Bool = true,
-               in browser: Browser? = nil, open: ((URL) -> Bool)? = nil) {
+               in browser: Browser? = nil, on cloud: Cloud? = nil, open: ((URL) -> Bool)? = nil) {
         stop()
         self.target = target
         seen = nil
@@ -381,7 +381,7 @@ final class CloudSSO: ObservableObject {
         phase = .starting
         let opener = open ?? { NSWorkspace.shared.open($0) }
         flow = Task { @MainActor [weak self, weak browser] in
-            await self?.run(target, trusting: trusting, domains: domains, sync: sync, browser: browser, open: opener)
+            await self?.run(target, trusting: trusting, domains: domains, sync: sync, browser: browser, cloud: cloud ?? .shared, open: opener)
         }
     }
 
@@ -403,7 +403,7 @@ final class CloudSSO: ObservableObject {
     }
 
     private func run(_ target: Target, trusting: String?, domains: Set<CloudSync.Domain>?, sync: Bool,
-                     browser: Browser?, open: @escaping (URL) -> Bool) async {
+                     browser: Browser?, cloud: Cloud, open: @escaping (URL) -> Bool) async {
         let loopback = CloudLoopback()
         self.loopback = loopback
         arm()
@@ -441,7 +441,7 @@ final class CloudSSO: ObservableObject {
                 let answer: Cloud.Paired
                 do {
                     answer = try await Cloud.exchangeSSO(url: target.url, pin: pin, provider: provider, code: code, verifier: verifier,
-                                                         redirect: redirect, device: Self.device())
+                                                         redirect: redirect, device: Self.device(cloud))
                 } catch {
                     let text = (error as? Cloud.Failure)?.message ?? error.localizedDescription
                     reply(CloudLoopback.page(ok: false, heading: "Copper couldn't sign you in", line: Self.sentence(text) + " Return to Copper to try again."))
@@ -451,14 +451,14 @@ final class CloudSSO: ObservableObject {
                 reply(CloudLoopback.page(ok: true, heading: "You're signed in — return to Copper",
                                          line: "Copper is signed in to \(Cloud.hostText(target.url)) as \(answer.user.email). You can close this tab."))
                 Self.bringForward(browser)
-                try await Cloud.shared.adoptSignedIn(answer, url: target.url, pin: pin, trust: CloudTrust(pin: pin)) { link, account in
+                try await cloud.adoptSignedIn(answer, url: target.url, pin: pin, trust: CloudTrust(pin: pin)) { link, account in
                     "Signed in to \(link.host) with \(provider.name) as \(account.email)\(answer.created == true ? " (new account)" : "")"
                 }
                 offer = nil
                 loopback.close()
                 if self.loopback === loopback { self.loopback = nil }
                 phase = .idle
-                if sync { await CloudPairing.syncAfterSignIn(domains) }
+                if sync, cloud.isMain { await CloudPairing.syncAfterSignIn(domains) }
                 return
             }
         } catch {
@@ -631,8 +631,8 @@ final class CloudSSO: ObservableObject {
     }
 
     /// The device as the server is told about it.
-    private static func device() -> [String: String] {
-        ["id": Cloud.shared.deviceId.uuidString.lowercased(), "name": Cloud.shared.deviceName]
+    private static func device(_ cloud: Cloud) -> [String: String] {
+        ["id": cloud.deviceId.uuidString.lowercased(), "name": cloud.deviceName]
     }
 
     /// Copper in front again, on the window the sign-in started from.
