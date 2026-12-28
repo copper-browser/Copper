@@ -23,6 +23,8 @@ final class Downloads: ObservableObject {
         var name: String
         var from: String
         var file: URL?
+        /// The file it takes the place of once it is whole; `file` is beside it until then.
+        var replacing: URL?
         var total: Int64?
         var done: Int64
         var speed: Double
@@ -127,16 +129,24 @@ final class Downloads: ObservableObject {
         objectWillChange.send()
     }
 
-    func destined(_ download: WKDownload, to url: URL) {
+    func destined(_ download: WKDownload, to url: URL, replacing old: URL? = nil) {
         guard let index = items.firstIndex(where: { $0.download === download }) else { return }
         items[index].file = url
-        items[index].name = url.lastPathComponent
+        items[index].replacing = old
+        items[index].name = (old ?? url).lastPathComponent
     }
 
-    func finished(_ download: WKDownload) {
-        guard let index = items.firstIndex(where: { $0.download === download }) else { return }
+    /// Where the file is now.
+    @discardableResult
+    func finished(_ download: WKDownload) -> URL? {
+        guard let index = items.firstIndex(where: { $0.download === download }) else { return nil }
         let itemID = items[index].id
-        let file = items[index].file ?? download.progress.fileURL
+        var file = items[index].file ?? download.progress.fileURL
+        if let old = items[index].replacing, let new = file {
+            // One step, so there is a whole file there at every moment. Refused
+            // (a folder, a locked file), both stay and the row names the new one.
+            if rename(new.path, old.path) == 0 { file = old } else { items[index].name = new.lastPathComponent }
+        }
         items[index].file = file
         items[index].done = max(items[index].done, download.progress.completedUnitCount)
         if let total = knownTotal(download.progress) { items[index].total = total }
@@ -151,6 +161,7 @@ final class Downloads: ObservableObject {
         pulseWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.2, execute: work)
         if !NSApp.isActive { NSApp.requestUserAttention(.informationalRequest) }
+        return file
     }
 
     func failed(_ download: WKDownload, error: Error, resumeData: Data?) {
@@ -202,6 +213,8 @@ final class Downloads: ObservableObject {
         let oldID = item.id
         let completion: @MainActor @Sendable (WKDownload) -> Void = { [weak browser, weak self] download in
             browser?.keep(download)
+            // Resumed, WebKit asks for no destination: it goes on to the one it had.
+            if item.resumeData != nil, let file = item.file { self?.destined(download, to: file, replacing: item.replacing) }
             self?.items.removeAll { $0.id == oldID }
         }
         if let resume = item.resumeData, #available(macOS 11.3, *) {

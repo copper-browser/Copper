@@ -11,11 +11,15 @@ in [ROADMAP.md](ROADMAP.md).
 
 ## Unreleased
 
+- **A lost session no longer deletes your spaces everywhere.** If Copper started without its saved session while Copper Cloud or iCloud sync was on, it told your other devices that every space was deleted. Now a space only goes when you delete it; the missing ones come back from the cloud.
+
 - Picture-in-picture opens automatically only when you switch tabs in the same Copper window. Turn off Automatic Picture-in-Picture in Settings › Tabs. View › Float Video (⇧⌘P by default) still works.
 
 - **Canvas boards run the current page.** Every release since 10 November shipped October's canvas page by mistake. Boards made before open as they were.
 
 - **A space's emoji is drawn whole.** Its right side was cut off, so 🟣 looked flat on one side. Fixed everywhere the icon shows: under the pinned tabs, at the foot of the sidebar, in Settings › Spaces and while you swipe between spaces.
+
+- **Replace in the save panel replaces the file.** With *Ask where to save* on, choosing Replace deleted the file already there and saved nothing, without a word. Now the new file arrives beside the old one and takes its place once it is complete. If the download fails or you cancel it, the old file is untouched.
 
 - **A folder opens like a drawer.** Its tabs are uncovered from the top as the tabs below slide down, cut off exactly at the moving edge, and covered again as it closes. Before, they appeared one by one and ran ahead of the space opening for them.
 
