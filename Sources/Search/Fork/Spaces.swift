@@ -785,6 +785,7 @@ final class Spaces: ObservableObject {
         let landing = kept ?? neighbour(of: id)?.id ?? all[i == 0 ? 1 : i - 1].id
         // Deleting a space is asked for: the cloud's brake lets it through.
         CloudIntents.shared.touched(rows[id] ?? [])
+        CloudIntents.shared.deleted(id)
         CloudIntents.shared.confirm()
         let row = rows.removeValue(forKey: id) ?? []
         // Pins kept to it are not lost with it: they are in every space now.

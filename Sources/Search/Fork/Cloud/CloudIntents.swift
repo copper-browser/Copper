@@ -2,7 +2,7 @@ import Foundation
 
 // What the person changed by hand on this Mac in the spaces document since
 // the cloud last took it: kept tabs filed, unfiled, saved, unsaved, pinned,
-// unpinned, moved or removed, and folders dissolved. Only these may differ
+// unpinned, moved or removed, folders dissolved and spaces deleted. Only these may differ
 // from the synced copy in what this Mac sends (`CloudMerge.intended`); the
 // rest of its live state says nothing, so a Mac whose state drifted can't
 // undo another's folders.
@@ -25,6 +25,8 @@ final class CloudIntents {
     private(set) var keys: [String: Int] = [:]
     /// Folders dissolved here.
     private(set) var folders: [UUID: Int] = [:]
+    /// Spaces deleted here.
+    private(set) var spaces: [UUID: Int] = [:]
     /// Tabs changed since the document was last built, to key then.
     // shortcut: not saved across a relaunch (tab ids aren't); their old key, resolved when noted, is.
     private var tabs: [Tab.ID: Int] = [:]
@@ -39,6 +41,8 @@ final class CloudIntents {
         var keys: [String]
         var folders: [UUID]
         var confirmed: Bool
+        /// Nil in a file from before spaces were noted.
+        var spaces: [UUID]?
     }
 
     private static var file: URL { Store.file("cloud-intents.json") }
@@ -48,6 +52,7 @@ final class CloudIntents {
               let saved = try? JSONDecoder().decode(File.self, from: data) else { return }
         keys = Dictionary(saved.keys.map { ($0, 0) }, uniquingKeysWith: { a, _ in a })
         folders = Dictionary(saved.folders.map { ($0, 0) }, uniquingKeysWith: { a, _ in a })
+        spaces = Dictionary((saved.spaces ?? []).map { ($0, 0) }, uniquingKeysWith: { a, _ in a })
         confirmed = saved.confirmed ? 0 : nil
     }
 
@@ -70,6 +75,14 @@ final class CloudIntents {
         guard quiet == 0 else { return }
         tick += 1
         folders[folder] = tick
+        save()
+    }
+
+    /// A space deleted here (its tabs are noted by the caller).
+    func deleted(_ space: UUID) {
+        guard quiet == 0 else { return }
+        tick += 1
+        spaces[space] = tick
         save()
     }
 
@@ -108,17 +121,19 @@ final class CloudIntents {
     /// The server took a document built at `mark`, or kept its own over it:
     /// what was noted by then has been said.
     func clear(through mark: Int) {
-        let before = (keys.count, folders.count, confirmed)
+        let before = (keys.count, folders.count, spaces.count, confirmed)
         keys = keys.filter { $0.value > mark }
         folders = folders.filter { $0.value > mark }
+        spaces = spaces.filter { $0.value > mark }
         if let at = confirmed, at <= mark { confirmed = nil }
-        if before != (keys.count, folders.count, confirmed) { save() }
+        if before != (keys.count, folders.count, spaces.count, confirmed) { save() }
     }
 
     /// Another account, or Undo here: nothing noted counts any more.
     func reset() {
         keys = [:]
         folders = [:]
+        spaces = [:]
         tabs = [:]
         confirmed = nil
         save()
@@ -132,7 +147,7 @@ final class CloudIntents {
             MainActor.assumeIsolated {
                 let me = CloudIntents.shared
                 me.saving = false
-                let saved = File(keys: Array(me.keys.keys).sorted(), folders: Array(me.folders.keys), confirmed: me.confirmed != nil)
+                let saved = File(keys: Array(me.keys.keys).sorted(), folders: Array(me.folders.keys), confirmed: me.confirmed != nil, spaces: Array(me.spaces.keys))
                 Store.writeJSON(saved, to: CloudIntents.file)
             }
         }

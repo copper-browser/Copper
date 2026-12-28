@@ -87,7 +87,7 @@ enum CloudApply {
         let doc = live(browser, base: base)
         let intents = CloudIntents.shared
         intents.resolve(tabKeys)
-        return CloudMerge.intended(doc, base: base, tabs: Set(intents.keys.keys), folders: Set(intents.folders.keys))
+        return CloudMerge.intended(doc, base: base, tabs: Set(intents.keys.keys), folders: Set(intents.folders.keys), spaces: Set(intents.spaces.keys))
     }
 
     /// This Mac's spaces document, as it is here. `base` is the last one
