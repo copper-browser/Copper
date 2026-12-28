@@ -27,6 +27,8 @@ in [ROADMAP.md](ROADMAP.md).
 
 - **Recently Cleaned is out of the sidebar.** The row under Today that listed the tabs Copper had tidied away is gone. They are still kept for a week: press ⌘K and type "recently cleaned", then part of a page's name to narrow it down, or pick *Restore All*.
 
+- **A malformed request can no longer close Copper while the agent server is on.**
+
 - **A new Copper shows up by itself, within the quarter hour.** Copper looked for updates every six hours, so you had to go to Settings and check. Now it looks every 15 minutes, and when you come back to it or wake the Mac. A new version downloads quietly and its **Restart to Update** pill appears at the foot of the sidebar. A download that fails is tried again in an hour.
 
 - **Folders open and close in place.** A click on a folder threw every tab in the sidebar down or up by half of the folder's height, then slid them back while its own tabs faded in over the rest. Now nothing above the folder moves: the tabs below slide to make room. The same for folders inside folders, and at the foot of a long sidebar. With Reduce Motion on, it simply opens. (`docs/fixtures/folder-fold-e2e.py`)
