@@ -260,13 +260,16 @@ final class PinsAwake {
     }
 
     /// A ⌘N window closed (Windows.closed). A tab answers to the window it
-    /// was made in — its links, its sign-in windows, its process going away
-    /// all go there — and a pin made in that window is still every window's,
-    /// its page still loaded: the first window answers for it from now on.
+    /// was made in — its links, its sign-in windows, its process going away,
+    /// its new addresses all go there — and stays in its space, or the pins,
+    /// when that window goes: the first window answers for it from now on.
     func rehome(from gone: Browser) {
         let main = Windows.main
         guard main !== gone else { return }
-        for tab in Spaces.shared.pins where tab.delegate == nil || tab.delegate === gone { main.prepare(tab) }
+        for tab in Spaces.shared.everyTab where tab.delegate == nil || tab.delegate === gone {
+            // Still waiting to be wired on its first load: it goes on waiting.
+            if tab.onBuild == nil { main.prepare(tab) } else { main.prepareLater(tab) }
+        }
     }
 
     /// One at a time, each in the Room until it has loaded.
