@@ -549,7 +549,7 @@
                                        switch restart Copper in the profile; ask/--ask put the
                                        confirmation up for `settings confirm answer`; stores lists every
                                        WebKit store and whose it is; picture draws a confirmation to a PNG
-    ./bench settings browse folder PATH|ask [PATH|cancel|folder|reset]|prefs
+    ./bench settings browse folder PATH|ask [PATH|cancel|replace|folder|reset]|prefs
                                        Downloads' Change… as a pick of PATH; how "Ask where to save" is
                                        answered in a test run, and the names it was asked about; the
                                        Browsing pages' values (test runs only)
