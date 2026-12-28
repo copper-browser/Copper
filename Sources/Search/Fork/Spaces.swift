@@ -1356,7 +1356,7 @@ extension Session.Entry {
         // its web view happens to be showing.
         // A canvas is a real page too (Fork/Canvas): it comes back from its own history.
         guard let url = tab.pending ?? tab.address,
-              url.scheme?.hasPrefix("http") == true || CanvasLinks.isCanvas(url)
+              url.scheme?.hasPrefix("http") == true || url.isFileURL || CanvasLinks.isCanvas(url)
         else { return nil }
         self.init(url: url.absoluteString, title: tab.title, pin: tab.pin)
         name = tab.customName // Fork (tab-names)
